@@ -3,6 +3,8 @@ import os
 import time
 import datetime
 import subprocess
+import socket
+import json
 import cv2
 import numpy as np
 
@@ -21,6 +23,51 @@ RECORDING_DIR = r"C:\Users\Dylan\Videos\MonaiRecordings"
 
 os.makedirs(SNAPSHOT_DIR, exist_ok=True)
 os.makedirs(RECORDING_DIR, exist_ok=True)
+
+# -------------------------------------------------------------
+# Dynamic IP Discovery Thread (Listens for Camera Heartbeat UDP 50555)
+# -------------------------------------------------------------
+class HeartbeatListenerThread(QThread):
+    camera_found_signal = Signal(str, str) # ip, dev_id
+
+    def __init__(self, port=50555):
+        super().__init__()
+        self.port = port
+        self._running = True
+
+    def run(self):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(("", self.port))
+            sock.settimeout(2.0)
+        except Exception as e:
+            print(f"[Discovery] Could not bind UDP {self.port}: {e}")
+            return
+
+        while self._running:
+            try:
+                data, addr = sock.recvfrom(2048)
+                if not data:
+                    continue
+                try:
+                    payload = json.loads(data.decode("utf-8", errors="ignore"))
+                    cam_ip = payload.get("ip") or addr[0]
+                    dev_id = payload.get("devId", "MonaiBaby")
+                    self.camera_found_signal.emit(cam_ip, dev_id)
+                except Exception:
+                    pass
+            except socket.timeout:
+                continue
+            except Exception:
+                time.sleep(1)
+        try:
+            sock.close()
+        except Exception:
+            pass
+
+    def stop(self):
+        self._running = False
 
 # -------------------------------------------------------------
 # Video Receiver Thread (Decodes H.264 asynchronously)
@@ -124,6 +171,12 @@ class MonaiConsole(QMainWindow):
         self.thread.stats_signal.connect(self.update_stats)
         self.thread.connection_signal.connect(self.update_connection_status)
         self.thread.start()
+
+        # Start Dynamic IP Auto-Discovery Thread (UDP :50555)
+        self.current_camera_ip = None
+        self.discovery_thread = HeartbeatListenerThread(port=50555)
+        self.discovery_thread.camera_found_signal.connect(self.on_camera_discovered)
+        self.discovery_thread.start()
 
         # Timer for live recording duration counter
         self.rec_timer = QTimer(self)
@@ -335,7 +388,8 @@ class MonaiConsole(QMainWindow):
         diag_layout = QVBoxLayout()
         diag_layout.setSpacing(6)
 
-        diag_layout.addWidget(QLabel("<b>Camera Host:</b> 192.168.1.209"))
+        self.cam_ip_label = QLabel("<b>Camera Host:</b> <span style='color:#38bdf8;'>Auto-Discovering (UDP :50555)...</span>")
+        diag_layout.addWidget(self.cam_ip_label)
         diag_layout.addWidget(QLabel("<b>Protocol:</b> Tuya WebRTC P2P (UDP)"))
         diag_layout.addWidget(QLabel("<b>RTSP Port:</b> 8554 (MediaMTX)"))
         diag_layout.addWidget(QLabel("<b>WebRTC Port:</b> 1984 (go2rtc)"))
@@ -449,8 +503,17 @@ class MonaiConsole(QMainWindow):
         except Exception:
             pass
 
+    @Slot(str, str)
+    def on_camera_discovered(self, cam_ip, dev_id):
+        if cam_ip != self.current_camera_ip:
+            self.current_camera_ip = cam_ip
+            self.cam_ip_label.setText(f"<b>Camera Host:</b> <span style='color:#10b981; font-weight:bold;'>{cam_ip} (Auto-Discovered)</span>")
+            self.statusBar().showMessage(f"● Camera Auto-Discovered on LAN: {cam_ip} ({dev_id})", 8000)
+
     def closeEvent(self, event):
         self.thread.stop()
+        if hasattr(self, 'discovery_thread'):
+            self.discovery_thread.stop()
         event.accept()
 
 def main():
