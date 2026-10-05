@@ -1,0 +1,6 @@
+# Monai Baby Monitor - Python Dependencies
+PySide6>=6.8.0
+cryptography>=43.0.0
+requests>=2.32.0
+pyyaml>=6.0.2
+pyinstaller>=6.11.0

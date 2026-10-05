@@ -1,0 +1,18 @@
+rtsp: yes
+rtspTransports: [tcp, udp]
+rtspAddress: :8554
+
+webrtc: yes
+webrtcAddress: :9889
+
+hls: yes
+hlsAddress: :9888
+
+rtmp: no
+srt: no
+moq: no
+
+paths:
+  MonaiBabyCamera:
+    runOnInit: python stream_bridge.py
+    runOnInitRestart: yes
