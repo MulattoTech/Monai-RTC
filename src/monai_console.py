@@ -514,6 +514,8 @@ class MonaiConsole(QMainWindow):
         self.thread.stop()
         if hasattr(self, 'discovery_thread'):
             self.discovery_thread.stop()
+            self.discovery_thread.wait(1000)
+        self.thread.wait(1000)
         event.accept()
 
 def main():
