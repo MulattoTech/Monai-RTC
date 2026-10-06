@@ -39,6 +39,7 @@ class HeartbeatListenerThread(QThread):
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
             sock.bind(("", self.port))
             sock.settimeout(2.0)
         except Exception as e:

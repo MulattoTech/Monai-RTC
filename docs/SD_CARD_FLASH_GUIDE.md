@@ -57,13 +57,14 @@ Every 10 seconds, the camera queries its active Wi-Fi interface and broadcasts a
   "ts": 1791165432
 }
 ```
-* **Destination 1:** Direct unicast to PC `192.168.1.243:50555`
-* **Destination 2:** LAN subnet broadcast `255.255.255.255:50555`
+* **Destination 1:** Subnet-directed broadcast (e.g. `192.168.1.255:50555`) — hits `MulattoTechBox` even if the PC's IP address changes!
+* **Destination 2:** Direct hostname resolution (`MulattoTechBox:50555` and `MulattoTechBox.local:50555`)
+* **Destination 3:** Global LAN broadcast fallback (`255.255.255.255:50555`)
 
 ### In `MonaiConsole.exe`:
-The native desktop console includes an integrated background UDP listener on port `50555`. 
-* When the camera boots up, `MonaiConsole.exe` intercepts the beacon and automatically rebinds the RTSP video stream to the new IP.
-* **You never have to manually look up or configure an IP address.**
+The native desktop console includes an integrated background UDP listener on port `50555` with `SO_BROADCAST` enabled. 
+* When the camera boots up, `MonaiConsole.exe` intercepts the beacon and automatically rebinds the RTSP video stream to the new camera IP.
+* **Neither the camera nor the PC needs a static IP or DHCP reservation.** Hostname resolution and subnet-directed broadcasting guarantee instant discovery.
 
 ---
 

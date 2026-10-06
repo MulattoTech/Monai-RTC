@@ -63,19 +63,37 @@ if command -v telnetd >/dev/null 2>&1; then
 fi
 
 # 3. Background Communication Bridge (Dynamic IP Reverse Beacon)
-# Continuously broadcasts current camera IP to PC (192.168.1.243:50555) and subnet broadcast
+# Automatically targets:
+# a) Subnet-directed broadcast (reaches MulattoTechBox on any dynamic IP!)
+# b) PC Hostname MulattoTechBox:50555
+# c) mDNS MulattoTechBox.local:50555
+# d) Global LAN broadcast 255.255.255.255:50555
 (
     while true; do
         CAM_IP=$(ifconfig wlan0 2>/dev/null | grep 'inet ' | awk '{print $2}' | sed 's/addr://')
         if [ -z "$CAM_IP" ]; then
             CAM_IP=$(ifconfig eth0 2>/dev/null | grep 'inet ' | awk '{print $2}' | sed 's/addr://')
         fi
+
+        BCAST_IP=$(ifconfig wlan0 2>/dev/null | grep -o 'Bcast:[^ ]*' | cut -d: -f2)
+        if [ -z "$BCAST_IP" ]; then
+            BCAST_IP=$(ifconfig eth0 2>/dev/null | grep -o 'Bcast:[^ ]*' | cut -d: -f2)
+        fi
+        if [ -z "$BCAST_IP" ]; then
+            BCAST_IP="255.255.255.255"
+        fi
         
         if [ -n "$CAM_IP" ]; then
             BEACON="{\"device\":\"MonaiBaby\",\"devId\":\"ebf350448d6bc7a396g0e8\",\"ip\":\"${CAM_IP}\",\"port\":554,\"ts\":$(date +%s)}"
-            # Send direct to host PC
-            echo "$BEACON" | nc -u -w1 192.168.1.243 50555 2>/dev/null
-            # Send broadcast to LAN
+            
+            # 1. Subnet broadcast (hits PC on whatever dynamic IP it holds)
+            echo "$BEACON" | nc -u -w1 "$BCAST_IP" 50555 2>/dev/null
+            
+            # 2. Hostname resolution to PC
+            echo "$BEACON" | nc -u -w1 MulattoTechBox 50555 2>/dev/null
+            echo "$BEACON" | nc -u -w1 MulattoTechBox.local 50555 2>/dev/null
+            
+            # 3. Global broadcast fallback
             echo "$BEACON" | nc -u -w1 255.255.255.255 50555 2>/dev/null
         fi
         sleep 10
