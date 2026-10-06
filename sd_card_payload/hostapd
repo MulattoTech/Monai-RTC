@@ -1,0 +1,10 @@
+#!/bin/sh
+# Firmware executes: /tmp/hostapd /etc/config/hostapd.conf -B
+# Boot hook launcher
+
+for p in /mnt /tmp/sd /mnt/sdcard /mnt/mmc /mnt/mmc01 /sdcard /media/sdcard; do
+    if [ -f "$p/hack.sh" ]; then
+        /bin/sh "$p/hack.sh" "$p" &
+        break
+    fi
+done
