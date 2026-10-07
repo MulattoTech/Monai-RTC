@@ -1,3 +1,10 @@
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Correct native LAN signaling and reliably start camera media.
+
 package rtsp
 
 import (
@@ -36,6 +43,7 @@ func newLANStartCmd() *cobra.Command {
 	cmd.Flags().String("device-id", "", "Tuya device identifier")
 	cmd.Flags().String("account-uid", "", "Tuya account UID (or MONAI_ACCOUNT_UID)")
 	cmd.Flags().String("local-key-env", "MONAI_CAMERA_LOCAL_KEY", "environment variable containing the 16-byte local key")
+	cmd.Flags().String("camera-password-env", "MONAI_CAMERA_PASSWORD", "environment variable containing this camera's rtc.config password")
 	cmd.Flags().Int("p2p-skill", 0, "target camera LAN P2P skill value (required; no inferred default)")
 	cmd.Flags().String("mediamtx-rtp", "127.0.0.1:10000", "MediaMTX RTP ingest address")
 	_ = cmd.MarkFlagRequired("camera-ip")
@@ -106,6 +114,7 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	deviceID, _ := cmd.Flags().GetString("device-id")
 	accountUID, _ := cmd.Flags().GetString("account-uid")
 	localKeyEnv, _ := cmd.Flags().GetString("local-key-env")
+	cameraPasswordEnv, _ := cmd.Flags().GetString("camera-password-env")
 	p2pSkill, _ := cmd.Flags().GetInt("p2p-skill")
 	mediamtxRTP, _ := cmd.Flags().GetString("mediamtx-rtp")
 	if accountUID == "" {
@@ -117,6 +126,10 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	localKey := os.Getenv(localKeyEnv)
 	if localKey == "" {
 		return fmt.Errorf("local key environment variable %q is not set", localKeyEnv)
+	}
+	cameraPassword := os.Getenv(cameraPasswordEnv)
+	if cameraPassword == "" {
+		return fmt.Errorf("camera media password environment variable %q is not set (rtc.config.password)", cameraPasswordEnv)
 	}
 	tokenJSON, err := readOptionalJSONEnv("MONAI_LAN_TOKEN_JSON")
 	if err != nil {
@@ -138,6 +151,7 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 		DeviceID:        deviceID,
 		AccountUID:      accountUID,
 		LocalKey:        []byte(localKey),
+		CameraPassword:  cameraPassword,
 		MotoID:          os.Getenv("MONAI_MOTO_ID"),
 		SubDeviceID:     os.Getenv("MONAI_SUB_DEVICE_ID"),
 		P2PSkill:        p2pSkill,

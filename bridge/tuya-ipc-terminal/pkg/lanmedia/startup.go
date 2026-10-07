@@ -1,0 +1,198 @@
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Correct native LAN signaling and reliably start camera media.
+
+package lanmedia
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/pion/rtp"
+)
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Reliably request native video over the negotiated media transport.
+
+// MediaStartConfig supplies rtc.config.password and the device local key. These
+// are used only to build the encrypted AUTH PDU and must never be logged.
+type MediaStartConfig struct {
+	CameraPassword string
+	LocalKey       []byte
+}
+
+type mediaStartSender struct {
+	mu       sync.Mutex
+	packets  [][]byte
+	acked    []bool
+	key      []byte
+	done     chan struct{}
+	complete bool
+}
+
+func newMediaStartSender(packets [][]byte, key []byte) *mediaStartSender {
+	return &mediaStartSender{packets: packets, acked: make([]bool, len(packets)), key: key, done: make(chan struct{})}
+}
+
+func (s *mediaStartSender) pending() [][]byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var pending [][]byte
+	for i, p := range s.packets {
+		if !s.acked[i] {
+			pending = append(pending, p)
+		}
+	}
+	return pending
+}
+
+// observe accepts cumulative UNA on any valid conv=0 segment and selective ACKs.
+// Validate the entire authenticated datagram before changing sender state.
+func (s *mediaStartSender) observe(datagram []byte) {
+	body, err := verifyAndStripDatagramHMAC(datagram, s.key)
+	if err != nil {
+		return
+	}
+	var acknowledged []int
+	for len(body) > 0 {
+		if len(body) < kcpHeaderLength || binary.LittleEndian.Uint32(body[:4]) != MediaControlConversation {
+			return
+		}
+		length := binary.LittleEndian.Uint32(body[20:24])
+		if uint64(length) > uint64(len(body)-kcpHeaderLength) {
+			return
+		}
+		command := body[4]
+		if command != kcpPush && command != kcpACK && command != kcpWAsk && command != kcpWIns {
+			return
+		}
+		una := binary.LittleEndian.Uint32(body[16:20])
+		if una > uint32(len(s.packets)) {
+			return
+		}
+		for i := 0; i < int(una); i++ {
+			acknowledged = append(acknowledged, i)
+		}
+		if command == kcpACK {
+			sn := binary.LittleEndian.Uint32(body[12:16])
+			if sn < uint32(len(s.packets)) {
+				acknowledged = append(acknowledged, int(sn))
+			}
+		}
+		body = body[kcpHeaderLength+int(length):]
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, i := range acknowledged {
+		s.acked[i] = true
+	}
+	for _, acked := range s.acked {
+		if !acked {
+			return
+		}
+	}
+	if !s.complete {
+		s.complete = true
+		close(s.done)
+	}
+}
+
+func (s *mediaStartSender) run(ctx context.Context, conn net.Conn, retry, timeout time.Duration) error {
+	ticker := time.NewTicker(retry)
+	defer ticker.Stop()
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	for {
+		for _, packet := range s.pending() {
+			if ctx.Err() != nil {
+				return nil
+			}
+			n, err := conn.Write(packet)
+			if err != nil {
+				return err
+			}
+			if n != len(packet) {
+				return io.ErrShortWrite
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-s.done:
+			return nil
+		case <-deadline.C:
+			return errors.New("camera did not acknowledge media-start commands")
+		case <-ticker.C:
+		}
+	}
+}
+
+type mediaStartConn struct {
+	net.Conn
+	sender *mediaStartSender
+}
+
+func (c mediaStartConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if n > 0 {
+		c.sender.observe(p[:n])
+	}
+	return n, err
+}
+
+// ServeMediaConnWithStartup sends AUTH/version/open-video while receiving the
+// camera's control and media channels. KCP receipt does not prove AUTH succeeded;
+// only authenticated, decoded video can establish stream health.
+// This method owns and closes conn on return, cancellation, or startup failure.
+func (r *UDPReceiver) ServeMediaConnWithStartup(ctx context.Context, conn net.Conn, mediaKey []byte, config MediaStartConfig, onVideo, onAudio func(*rtp.Packet) error) error {
+	if conn == nil {
+		return errors.New("ICE media connection is required")
+	}
+	packets, err := BuildMediaStartDatagrams(config.CameraPassword, config.LocalKey, mediaKey)
+	if err != nil {
+		return err
+	}
+	sender := newMediaStartSender(packets, mediaKey)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer conn.Close()
+	stopClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopClose()
+	sendErr := make(chan error, 1)
+	go func() {
+		err := sender.run(ctx, conn, 250*time.Millisecond, 5*time.Second)
+		sendErr <- err
+		if err != nil {
+			_ = conn.Close()
+		}
+	}()
+	readErr := r.ServeMediaConn(ctx, mediaStartConn{conn, sender}, mediaKey, onVideo, onAudio)
+	var startupErr error
+	var senderStopped bool
+	select {
+	case startupErr = <-sendErr:
+		senderStopped = true
+	default:
+	}
+	cancel()
+	_ = conn.Close()
+	if !senderStopped {
+		<-sendErr
+	}
+	if startupErr != nil && readErr != nil {
+		return startupErr
+	}
+	return readErr
+}

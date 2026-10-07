@@ -28,17 +28,17 @@ Generic Tuya tools like `go2rtc` fail when querying the Monai Baby Monitor becau
 
 ## 🗺️ Sprint Roadmap (100% Completion Issues)
 
-Every open task is tracked with dedicated specifications and non-binding suggestion guidelines:
+GitHub issues #1–#7 are closed as of 2026-10-07. Their live acceptance is still pending: the isolated LAN repair connects signaling and ICE, but authenticated camera video and RTSP playback have not yet been demonstrated. The table tracks that acceptance boundary.
 
 | Issue | Task Title | Primary Component | Status |
 | :---: | :--- | :--- | :---: |
-| **[#1](https://github.com/MulattoTech/Monai-RTC/issues/1)** | **Task 1: Implement Tuya LAN Protocol 32 Handshake** | `bridge/pkg/tuya` | 🟢 OPEN |
-| **[#2](https://github.com/MulattoTech/Monai-RTC/issues/2)** | **Task 2: Ingest and Demux Incoming UDP H.264/H.265 NALUs** | `bridge/pkg/rtsp` | 🟢 OPEN |
-| **[#3](https://github.com/MulattoTech/Monai-RTC/issues/3)** | **Task 3: Feed Demuxed Video into MediaMTX Server (:8554)** | `bridge/pkg/rtsp` | 🟢 OPEN |
-| **[#4](https://github.com/MulattoTech/Monai-RTC/issues/4)** | **Task 4: Autonomous Heartbeat & Self-Healing Watchdog** | `bridge/pkg/tuya` | 🟢 OPEN |
-| **[#5](https://github.com/MulattoTech/Monai-RTC/issues/5)** | **Task 5: Intercept and Forward Audio Stream (G.711u/AAC)** | `bridge/pkg/utils`| 🟢 OPEN |
-| **[#6](https://github.com/MulattoTech/Monai-RTC/issues/6)** | **Task 6: Verify Latency, PTZ Steering, and HUD Telemetry** | `src/monai_console`| 🟢 OPEN |
-| **[#7](https://github.com/MulattoTech/Monai-RTC/issues/7)** | **Task 7: Package as Autonomous Windows Service / Daemon** | `deploy/service` | 🟢 OPEN |
+| **[#1](https://github.com/MulattoTech/Monai-RTC/issues/1)** | **Task 1: Implement Tuya LAN Protocol 32 Handshake** | `bridge/pkg/tuya` | Signaling/ICE verified; media AUTH pending |
+| **[#2](https://github.com/MulattoTech/Monai-RTC/issues/2)** | **Task 2: Ingest and Demux Incoming UDP H.264/H.265 NALUs** | `bridge/pkg/rtsp` | Live acceptance pending |
+| **[#3](https://github.com/MulattoTech/Monai-RTC/issues/3)** | **Task 3: Feed Demuxed Video into MediaMTX Server (:8554)** | `bridge/pkg/rtsp` | Live acceptance pending |
+| **[#4](https://github.com/MulattoTech/Monai-RTC/issues/4)** | **Task 4: Autonomous Heartbeat & Self-Healing Watchdog** | `bridge/pkg/tuya` | Live acceptance pending |
+| **[#5](https://github.com/MulattoTech/Monai-RTC/issues/5)** | **Task 5: Intercept and Forward Audio Stream (G.711u/AAC)** | `bridge/pkg/utils`| Live acceptance pending |
+| **[#6](https://github.com/MulattoTech/Monai-RTC/issues/6)** | **Task 6: Verify Latency, PTZ Steering, and HUD Telemetry** | `src/monai_console`| Live acceptance pending |
+| **[#7](https://github.com/MulattoTech/Monai-RTC/issues/7)** | **Task 7: Package as Autonomous Windows Service / Daemon** | `deploy/service` | Installed service acceptance pending |
 
 ---
 
@@ -98,12 +98,12 @@ cd bridge/tuya-ipc-terminal
 go build -o tuya-ipc-terminal.exe .
 ```
 
-PowerShell launch (set the Monai account UID from the matching Monai app session, and keep the camera key in the environment):
+PowerShell launch after provisioning the User environment variables below. `MONAI_CAMERA_PASSWORD` is this camera's `rtc.config.password`, obtained from its paired Monai app configuration. It is separate from the local key and account login password. Keep all credential values outside the repository and shell command history.
 ```powershell
-$env:MONAI_ACCOUNT_UID = '<monai-account-uid>'
-$env:MONAI_CAMERA_LOCAL_KEY = '<camera-local-key>'
-$p2pSkill = [int](Read-Host 'Target camera P2P skill from Monai signaling')
-.\tuya-ipc-terminal.exe rtsp lan-start --camera-ip 192.168.1.209 --device-id ebbf5f6d98fba329a5ia3j --p2p-skill $p2pSkill
+foreach ($name in @('MONAI_ACCOUNT_UID', 'MONAI_CAMERA_LOCAL_KEY', 'MONAI_CAMERA_PASSWORD', 'MONAI_CAMERA_P2P_SKILL', 'MONAI_MOTO_ID')) {
+    [Environment]::SetEnvironmentVariable($name, [Environment]::GetEnvironmentVariable($name, 'User'), 'Process')
+}
+.\tuya-ipc-terminal.exe rtsp lan-start --camera-ip 192.168.1.209 --device-id ebbf5f6d98fba329a5ia3j --p2p-skill $env:MONAI_CAMERA_P2P_SKILL
 ```
 
 To verify the MediaMTX RTP ingest and RTSP playback transport independently of the camera, run this synthetic smoke test from the repository root:
@@ -114,7 +114,7 @@ It starts an isolated temporary MediaMTX instance on loopback, sends synthetic H
 
 ### Windows service package
 
-The `deploy/windows` folder contains WinSW service definitions and elevated install/uninstall scripts. Build the bridge with `bridge/tuya-ipc-terminal/build_windows.ps1`, place `mediamtx.exe` at the repository root, and place the WinSW x64 executable at `tools/WinSW-x64.exe`. Configure `MONAI_ACCOUNT_UID`, `MONAI_CAMERA_LOCAL_KEY`, and the confirmed positive `MONAI_CAMERA_P2P_SKILL` as machine environment variables before installing; the installer rejects a missing or invalid P2P skill. The service definition passes that value to `lan-start` and expands the account/key from the machine environment. Then run `deploy/windows/install_services.ps1` from elevated PowerShell. Logs roll under `logs/`. Installation and reboot behavior still require machine-level verification.
+The `deploy/windows` folder contains WinSW definitions and install/uninstall scripts. The service package still needs its media-password provisioning/preflight updated and live validation before installation. The bridge now requires `MONAI_CAMERA_PASSWORD` in addition to the account UID, local key and P2P skill; User environment variables are not sufficient for a service running under another account. No installed service or reboot behavior is claimed here. See the architecture document and current project state before deployment.
 
 ### 5. Launch Monai Desktop Console
 ```bash

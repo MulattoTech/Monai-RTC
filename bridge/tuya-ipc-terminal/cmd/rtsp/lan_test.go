@@ -1,4 +1,11 @@
 // [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Correct native LAN signaling and reliably start camera media.
+
+// [AI-CONTRIBUTION]
 // Agent / Persona: Antigravity
 // Model: Gemini 3.8 Flash
 // Date: 2026-10-07
@@ -27,6 +34,31 @@ func TestLANStartUsesOneMediaMTXRTPIngestAddress(t *testing.T) {
 	cmd := newLANStartCmd()
 	if cmd.Flags().Lookup("mediamtx-audio-rtp") != nil {
 		t.Fatal("LAN stream must use one MediaMTX RTP ingest address for all tracks")
+	}
+}
+
+func TestLANStartAcceptsOnlyEnvironmentReferenceForMediaPassword(t *testing.T) {
+	cmd := newLANStartCmd()
+	f := cmd.Flags().Lookup("camera-password-env")
+	if f == nil || f.DefValue != "MONAI_CAMERA_PASSWORD" {
+		t.Fatal("camera password environment flag is missing")
+	}
+	if cmd.Flags().Lookup("camera-password") != nil {
+		t.Fatal("camera password must not appear in process arguments")
+	}
+}
+
+func TestLANStartRejectsMissingMediaPasswordBeforeNetwork(t *testing.T) {
+	t.Setenv("MONAI_ACCOUNT_UID", "synthetic")
+	t.Setenv("MONAI_CAMERA_LOCAL_KEY", "0123456789abcdef")
+	t.Setenv("MONAI_CAMERA_PASSWORD", "")
+	cmd := newLANStartCmd()
+	_ = cmd.Flags().Set("camera-ip", "invalid")
+	_ = cmd.Flags().Set("device-id", "synthetic")
+	_ = cmd.Flags().Set("p2p-skill", "3")
+	err := runLANStart(cmd, nil)
+	if err == nil || !strings.Contains(err.Error(), "MONAI_CAMERA_PASSWORD") {
+		t.Fatalf("missing environment configuration error: %v", err)
 	}
 }
 

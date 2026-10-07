@@ -1,3 +1,10 @@
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Correct native LAN signaling and reliably start camera media.
+
 package lanmedia
 
 import (
@@ -116,6 +123,24 @@ func (b *RTPMediaBridge) ServeICEConn(ctx context.Context, conn net.Conn, mediaK
 	return b.receiver.ServeMediaConn(ctx, conn, mediaKey, func(packet *rtp.Packet) error {
 		return b.publisher.WriteRTP(packet)
 	}, func(packet *rtp.Packet) error {
+		if b.audio == nil {
+			return nil
+		}
+		return b.audio.WriteRTP(packet)
+	})
+}
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Start native video before publishing the authenticated camera media.
+func (b *RTPMediaBridge) ServeICEConnWithStartup(ctx context.Context, conn net.Conn, mediaKey []byte, config MediaStartConfig) error {
+	if b == nil || b.receiver == nil || b.publisher == nil {
+		return errors.New("RTP media bridge is closed")
+	}
+	return b.receiver.ServeMediaConnWithStartup(ctx, conn, mediaKey, config, b.publisher.WriteRTP, func(packet *rtp.Packet) error {
 		if b.audio == nil {
 			return nil
 		}

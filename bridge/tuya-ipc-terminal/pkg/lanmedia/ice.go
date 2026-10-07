@@ -1,3 +1,10 @@
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Correct native LAN signaling and reliably start camera media.
+
 package lanmedia
 
 import (
@@ -5,6 +12,7 @@ import (
 	"crypto/rand"
 	"encoding/base32"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -117,10 +125,10 @@ func NewEndpoint(cameraIP string) (*Endpoint, error) {
 
 // [AI-CONTRIBUTION]
 // Agent / Persona: Codex
-// Model: gpt-6.1-sol
-// Date: 2026-10-06
+// Model: GPT-6
+// Date: 2026-10-07
 // Task / Issue: #1
-// Objective: Gather candidates and serialize the captured Tuya AES/KCP media SDP.
+// Objective: Declare the native BUNDLE media association and hex-encode the SDP media key.
 func (e *Endpoint) gather() error {
 	candidates := make(chan ice.Candidate, 16)
 	complete := make(chan struct{})
@@ -162,7 +170,7 @@ gatherLoop:
 		return err
 	}
 	var sdp strings.Builder
-	fmt.Fprintf(&sdp, "v=0\r\no=- %s 2 IN IP4 %s\r\ns=Monai LAN\r\nc=IN IP4 0.0.0.0\r\nt=0 0\r\na=ice-options:trickle\r\na=ice-ufrag:%s\r\na=ice-pwd:%s\r\nm=application 9 imm 6001\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\na=rtpmap:6001 AES/KCP 330\r\na=aes-key:%s\r\n", sessionID, e.localIP.String(), e.localUfrag, e.localPwd, string(e.mediaKey))
+	fmt.Fprintf(&sdp, "v=0\r\no=- %s 2 IN IP4 %s\r\ns=Monai LAN\r\nc=IN IP4 0.0.0.0\r\nt=0 0\r\na=group:BUNDLE 0\r\na=ice-options:trickle\r\na=ice-ufrag:%s\r\na=ice-pwd:%s\r\nm=application 9 imm 6001\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\na=rtpmap:6001 AES/KCP 330\r\na=aes-key:%s\r\n", sessionID, e.localIP.String(), e.localUfrag, e.localPwd, hex.EncodeToString(e.mediaKey))
 	for _, candidate := range localCandidates {
 		fmt.Fprintf(&sdp, "a=%s\r\n", strings.TrimPrefix(candidate, "a="))
 	}
@@ -212,10 +220,10 @@ func (e *Endpoint) MediaKey() []byte {
 
 // [AI-CONTRIBUTION]
 // Agent / Persona: Codex
-// Model: gpt-6.1-sol
-// Date: 2026-10-06
+// Model: GPT-6
+// Date: 2026-10-07
 // Task / Issue: #1
-// Objective: Read ICE credentials and candidates from the camera's command-32 answer SDP.
+// Objective: Read ICE credentials and accept the live camera's tuya answer transport.
 func (e *Endpoint) SetRemoteSDP(answer string) error {
 	if e == nil || e.agent == nil {
 		return errors.New("ICE endpoint is closed")
@@ -224,7 +232,7 @@ func (e *Endpoint) SetRemoteSDP(answer string) error {
 	for _, line := range strings.Split(strings.ReplaceAll(answer, "\r\n", "\n"), "\n") {
 		line = strings.TrimSpace(line)
 		switch {
-		case strings.HasPrefix(line, "m=application ") && strings.Contains(line, " imm "):
+		case strings.HasPrefix(line, "m=application ") && (strings.Contains(line, " imm ") || strings.Contains(line, " tuya ")):
 			hasIMMMedia = true
 		case strings.HasPrefix(line, "a=rtpmap:") && strings.Contains(line, " AES/KCP "):
 			hasKCPCodec = true
@@ -249,15 +257,18 @@ func (e *Endpoint) SetRemoteSDP(answer string) error {
 
 // [AI-CONTRIBUTION]
 // Agent / Persona: Codex
-// Model: gpt-6.1-sol
-// Date: 2026-10-06
+// Model: GPT-6
+// Date: 2026-10-07
 // Task / Issue: #1
-// Objective: Add a trickled camera ICE candidate to the negotiated session.
+// Objective: Add trickled ICE candidates and pass the empty completion marker to Pion.
 func (e *Endpoint) AddRemoteCandidate(raw string) error {
 	if e == nil || e.agent == nil {
 		return errors.New("ICE endpoint is closed")
 	}
 	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return e.agent.AddRemoteCandidate(nil)
+	}
 	raw = strings.TrimPrefix(raw, "a=")
 	raw = strings.TrimSuffix(raw, "\r")
 	candidate, err := ice.UnmarshalCandidate(raw)
@@ -272,10 +283,10 @@ func (e *Endpoint) AddRemoteCandidate(raw string) error {
 
 // [AI-CONTRIBUTION]
 // Agent / Persona: Codex
-// Model: gpt-6.1-sol
-// Date: 2026-10-06
+// Model: GPT-6
+// Date: 2026-10-07
 // Task / Issue: #1
-// Objective: Establish the direct ICE-selected UDP path to the camera.
+// Objective: Accept the controlling camera's nomination and avoid its observed STUN 487 role conflict.
 func (e *Endpoint) Dial(ctx context.Context) (*ice.Conn, error) {
 	if e == nil || e.agent == nil {
 		return nil, errors.New("ICE endpoint is closed")
@@ -283,7 +294,7 @@ func (e *Endpoint) Dial(ctx context.Context) (*ice.Conn, error) {
 	if e.remoteUfrag == "" || e.remotePwd == "" {
 		return nil, errors.New("remote ICE credentials have not been set")
 	}
-	conn, err := e.agent.Dial(ctx, e.remoteUfrag, e.remotePwd)
+	conn, err := e.agent.Accept(ctx, e.remoteUfrag, e.remotePwd)
 	if err != nil {
 		return nil, fmt.Errorf("establish camera ICE media connection: %w", err)
 	}

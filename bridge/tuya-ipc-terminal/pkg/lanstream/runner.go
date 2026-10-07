@@ -1,3 +1,10 @@
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Correct native LAN signaling and reliably start camera media.
+
 package lanstream
 
 import (
@@ -38,6 +45,7 @@ type Config struct {
 	DeviceID        string
 	AccountUID      string
 	LocalKey        []byte
+	CameraPassword  string
 	MotoID          string
 	SubDeviceID     string
 	P2PSkill        int
@@ -148,8 +156,14 @@ func Run(ctx context.Context, config Config) error {
 		return err
 	}
 	defer iceConn.Close()
-	serveErr := make(chan error, 1)
-	go func() { serveErr <- mediaBridge.ServeICEConn(ctx, iceConn, mediaKey) }()
+	serveErr, stopMedia := startMediaWorker(ctx, iceConn, func(mediaCtx context.Context) error {
+		return mediaBridge.ServeICEConnWithStartup(mediaCtx, iceConn, mediaKey, lanmedia.MediaStartConfig{
+			CameraPassword: config.CameraPassword, LocalKey: config.LocalKey,
+		})
+	})
+	// This defer runs before clear(mediaKey), closing and joining every media
+	// reader/sender before its session key or publisher can be released.
+	defer stopMedia()
 	mediaStarted := time.Now()
 	heartbeatTicker := time.NewTicker(5 * time.Second)
 	defer heartbeatTicker.Stop()
@@ -172,6 +186,27 @@ func Run(ctx context.Context, config Config) error {
 				return fmt.Errorf("camera media stream stalled for more than %s", mediaStallTimeout)
 			}
 		}
+	}
+}
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Synchronize receiver shutdown with session-key lifetime.
+func startMediaWorker(ctx context.Context, conn net.Conn, serve func(context.Context) error) (<-chan error, func()) {
+	mediaCtx, cancel := context.WithCancel(ctx)
+	errs := make(chan error, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		errs <- serve(mediaCtx)
+	}()
+	return errs, func() {
+		cancel()
+		_ = conn.Close()
+		<-done
 	}
 }
 
@@ -302,6 +337,9 @@ func (config Config) validate() error {
 	}
 	if config.P2PSkill <= 0 {
 		return errors.New("target camera P2P skill is required")
+	}
+	if config.CameraPassword == "" || len(config.CameraPassword) > 63 {
+		return errors.New("camera media password from rtc.config is required and must be at most 63 bytes")
 	}
 	for name, raw := range map[string]json.RawMessage{
 		"LAN token":     config.TokenJSON,

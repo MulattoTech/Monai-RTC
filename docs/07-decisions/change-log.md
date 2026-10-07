@@ -6,6 +6,12 @@ Skip when: You only need the active task or current state.
 
 ## 2026-10-07
 
+- Live progress in isolated `codex/lan-wire-repair`: the target now returns a Type32 answer and candidates and establishes direct ICE. Corrected bare command-32 plaintext, hexadecimal SDP AES key, BUNDLE/mid association, target `tuya` transport, end-of-candidates and the ICE role. This supersedes the earlier answer-timeout blocker.
+- Implemented conversation-0 AUTH/version/open-stream, authenticated cumulative/selective ACK tracking and bounded retransmission. Corrected lost-ACK duplicate handling and idle ICE cancellation; the runner joins media teardown before clearing the session key. The existing primary inline-answer fix is preserved in the isolated checkout.
+- Local evidence: startup/receive tests include a real Pion ICE pair and passed repeated runs; independent review accepted the teardown fix. No live media AUTH or camera video has been verified.
+- Final local checks on the combined implementation: full Go suite, vet, Windows executable build, CLI help and whitespace checks passed. Camera media remains an external acceptance gap, not a passing result.
+- Current blocker: exact target `rtc.config.password` unavailable; connected phone remains locked. Await unlocked Monai live view or Antigravity's local target configuration record. Credentials stay outside the repository. Changes are not yet integrated or published.
+
 - Security correction: Removed the camera local key from the tracked camera profile, README example, architecture notes, and hardware test scripts. The hardware tests now require `MONAI_CAMERA_LOCAL_KEY`; the service contract checks that no key is embedded in the profile or scripts.
 - Verification: The contract test failed while `config/cameras.json` still held a key, then passed after cleanup. A local scan against the prior configured value found no occurrences in tracked working files; Python syntax checks pass.
 - Remaining risk: GitHub `main` still serves a camera config containing this key; the repository is currently private, and repository history may retain it. No remote write, history rewrite, or camera re-pair/rotation was performed.
