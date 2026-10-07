@@ -11,6 +11,33 @@ This section supersedes earlier unverified roadmap statements below. Corrected L
 
 The owner expressly authorized plaintext target camera recovery material in this private repository. `private/camera-credentials.json`, `restore_camera_credentials.ps1`, and `research/trace_monai_runtime.py` preserve recovery and discovery. Never print values. The runtime uses Windows Credential Manager for the camera password.
 
+### Verified browser and resolution extension
+
+Measured camera output: SD(2)=848x480, HD(4)=1920x1080, UHD(8)=3840x2160. The native publisher translates proprietary PT95/millisecond timestamps to standard PT96/90kHz. MediaMTX's gortsplib identifies H265 only on dynamic payload types 96..127 ([format implementation](https://github.com/bluenviron/gortsplib/blob/main/pkg/format/format.go)); leaving PT95 produced a Generic track and the unsupported-codec reader error.
+
+AMD AMF H264 relay publishes full resolution and 480p with forced IDR frames every second. MediaMTX owns relay restart; the relay also restarts when requested camera quality changes. The served page reports decoded dimensions, switches derived feeds, and reconnects after stalls. Both modes were confirmed on the wife's computer. Updated Qt6 runtime decoded 117 4K frames/10s. Browser selection and global camera quality are separate controls.
+
+### App capability inventory
+
+Evidence: official Monai APK (`C:/Tools/Dev/monai-service/research/monai_base.apk`, classes3.dex/classes6.dex). Static class names are discovery evidence, not working native controls.
+
+| Capability | App evidence | Implementation boundary |
+| --- | --- | --- |
+| Live/clarity | IPCDevice.startPreview/setVideoClarity/getSupportClaritys | Native video and 2/4/8 quality verified |
+| PTZ | IPCDevice.startMoveCamera/stopMoveCamera; PTZDPModel ptz_control/ptz_stop | DP119 ACK observed; exact schema and motor/stop acceptance pending |
+| Talk/listen | IPCDevice.setMute/startAudioTalk/stopAudioTalk | Audio codec/rate and native control still needed |
+| Snapshot/record | IPCDevice.snapshot/startRecord/stopRecord | Qt local save exists; recording acceptance and robust lifecycle pending |
+| Playback | HDPlaybackActivity; IPCDevice.queryRecordDaysByMonth/queryRecordTimeSliceByDay | P2P media plus cloud/device metadata; not implemented |
+| Cry detection/comfort | CryDetectionActivity; AISettingsActivity.parseCriesAndComfort; DP250 | Payload schema/defaults need runtime evidence |
+| Face covering | FaceDetectionActivity; parseFaceDetection; DP251 references | Payload schema/defaults need runtime evidence |
+| Sleep | SleepModeActivity.writeSleepDp249; sleep timelines/APIs | DP249 plus cloud analytics |
+| Soothing/music | CrySoothingActivity.publishComfortToDP/publishTimesToDP; DP248 references | Device payload plus cloud music/config |
+| Ambient/night light | AmbientLightSettingActivity.writeDp255WithMutation; DP132 night mode log | DP255 JSON and DP132 mapping need target readback |
+| Volume/tracking/fence | sendVolumeDp; AutoTrackingBottomSheet; BTVirtualFenceActivity | Target schema and payloads pending |
+| Privacy/alerts | checkPrivacyPeriod/parsePrivacyPeriods; NotificationSettingsActivity | Cloud configuration and notifications |
+
+AISettingsActivity has syncMonitorConfigToServer and syncServerConfigToDevice: app parity includes cloud-dependent behavior. No generic safe restore-default operation is established. Back up current settings, resolve exact schemas and documented defaults, and preserve pairing. Do not replace missing AI integration with a cosmetic toggle.
+
 ### Expanded console and browser requirements
 
 - Keep native HEVC for the desktop/NVR. Add an H264 browser path for browsers that cannot negotiate HEVC; preserve aspect ratio and measure decoded resolution.

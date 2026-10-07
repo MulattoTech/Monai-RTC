@@ -81,6 +81,30 @@ func mediaStartAuthPDUForTest(password string, localKey []byte) []byte {
 	copy(p[40:103], []byte(wirePassword))
 	return p
 }
+
+func TestMediaStartClarity(t *testing.T) {
+	key := []byte("0123456789abcdef")
+	for _, clarity := range []int{2, 4, 8} {
+		packets, err := BuildMediaStartDatagrams("password", key, key, clarity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := verifyAndStripDatagramHMAC(packets[2], key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pdu, err := decryptSegmentCBC(body[24:], key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if binary.LittleEndian.Uint32(pdu[12:16]) != 9 || binary.LittleEndian.Uint32(pdu[24:28]) != uint32(clarity) {
+			t.Fatalf("clarity %d not encoded in command 9", clarity)
+		}
+	}
+	if _, err := BuildMediaStartDatagrams("password", key, key, 7); err == nil {
+		t.Fatal("invalid clarity accepted")
+	}
+}
 func mediaStartVersionPDUForTest() []byte {
 	return []byte{0x78, 0x56, 0x34, 0x12, 0, 0, 0, 0, 0, 0, 0, 0, 0x0a, 0, 0, 0, 4, 0, 0, 0, 0, 0, 1, 0}
 }

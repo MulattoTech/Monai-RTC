@@ -28,13 +28,13 @@ Generic Tuya tools like `go2rtc` fail when querying the Monai Baby Monitor becau
 
 ## 🗺️ Sprint Roadmap (100% Completion Issues)
 
-Native video is verified independently of the phone and diagnostic Android instance: 382 decoded 1920x1080 frames in 30 seconds through a fresh Windows Credential Manager-backed bridge. Camera video is HEVC/H265 PT95. Browser H264 compatibility, real quality selection, PTZ, audio, and full Qt6 app parity remain active work. Issue closure does not establish every acceptance criterion.
+Native video is verified independently of the phone and diagnostic Android instance: 382 decoded 1920x1080 frames in 30 seconds through a fresh Windows Credential Manager-backed bridge. Camera video is HEVC/H265 PT95. Browser H264 compatibility and camera quality selection now work at measured 480p, 1080p, and 4K. The owner confirmed both browser modes on another computer. PTZ physical acceptance, audio, and full Qt6 app parity remain active work. Issue closure does not establish every acceptance criterion.
 
 | Issue | Task Title | Primary Component | Status |
 | :---: | :--- | :--- | :---: |
 | **[#1](https://github.com/MulattoTech/Monai-RTC/issues/1)** | **Task 1: Implement Tuya LAN Protocol 32 Handshake** | `bridge/pkg/tuya` | Native signaling, ICE and media AUTH verified |
-| **[#2](https://github.com/MulattoTech/Monai-RTC/issues/2)** | **Task 2: Ingest and Demux Incoming UDP H.264/H.265 NALUs** | `bridge/pkg/rtsp` | Live acceptance pending |
-| **[#3](https://github.com/MulattoTech/Monai-RTC/issues/3)** | **Task 3: Feed Demuxed Video into MediaMTX Server (:8554)** | `bridge/pkg/rtsp` | Live acceptance pending |
+| **[#2](https://github.com/MulattoTech/Monai-RTC/issues/2)** | **Task 2: Ingest and Demux Incoming UDP H.264/H.265 NALUs** | `bridge/pkg/rtsp` | Native video and browser playback verified |
+| **[#3](https://github.com/MulattoTech/Monai-RTC/issues/3)** | **Task 3: Feed Demuxed Video into MediaMTX Server (:8554)** | `bridge/pkg/rtsp` | Native video and browser playback verified |
 | **[#4](https://github.com/MulattoTech/Monai-RTC/issues/4)** | **Task 4: Autonomous Heartbeat & Self-Healing Watchdog** | `bridge/pkg/tuya` | Live acceptance pending |
 | **[#5](https://github.com/MulattoTech/Monai-RTC/issues/5)** | **Task 5: Intercept and Forward Audio Stream (G.711u/AAC)** | `bridge/pkg/utils`| Live acceptance pending |
 | **[#6](https://github.com/MulattoTech/Monai-RTC/issues/6)** | **Task 6: Verify Latency, PTZ Steering, and HUD Telemetry** | `src/monai_console`| Live acceptance pending |
@@ -115,6 +115,18 @@ To verify the MediaMTX RTP ingest and RTSP playback transport independently of t
 pwsh -NoProfile -File deploy/windows/tests/mediamtx_rtsp_smoke_test.ps1 -MediaMTXPath (Get-Command mediamtx.exe).Source
 ```
 It starts an isolated temporary MediaMTX instance on loopback, sends synthetic HEVC PT95 RTP to the same configured RTP source port, sets up the video RTSP track, checks `DESCRIBE`/`SETUP`/`PLAY`, and removes its temporary files. A pass verifies transport wiring only; it does not verify camera signaling, decoded video, or the camera's audio codec mapping.
+
+### Browser viewing and camera quality
+
+Run MediaMTX from the repository root using `mediamtx.yml`; it starts and restarts the H264 relay automatically. AMD AMF and the installed FFmpeg are used on this PC. For another installation, set `MONAI_FFMPEG` and adjust the script path in MediaMTX configuration. `libx264` is an explicit script encoder fallback.
+
+Run `./deploy_browser.ps1` to install the tracked page into the local home portal. Open `http://MulattoTechBox/camera.html` and choose full resolution or 480p. Both modes are verified on the owner's wife's computer. The player reports actual decoded dimensions.
+
+Native camera quality: `./start_bridge.ps1 -Clarity 8` requests 4K (default), `4` requests 1080p, `2` requests 480p. The native Qt6 dropdown sends the same camera command through the local bridge control endpoint. Changing camera quality affects all viewers; browser quality selection affects only that viewer.
+
+The camera's HEVC PT95 millisecond timestamps become standard RTP PT96/90kHz for MediaMTX. The native RTSP path retains HEVC; derived browser paths use H264.
+
+For phones on the same Wi-Fi, use **http://192.168.1.243/camera.html**. The bare Windows hostname may not resolve on Android. Pixel playback has been confirmed. PTZ arrows move while pressed, stop on release, and have a 1.5-second movement cap.
 
 ### Windows service package
 

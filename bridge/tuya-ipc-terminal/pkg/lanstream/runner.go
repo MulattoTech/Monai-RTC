@@ -33,6 +33,14 @@ const (
 	mediaWatchdogInterval = 100 * time.Millisecond
 )
 
+func stallTimeoutForClarity(clarity int) time.Duration {
+	// UHD keyframes/retransmission bursts can exceed the SD/HD watchdog budget.
+	if clarity == 8 {
+		return 3 * time.Second
+	}
+	return mediaStallTimeout
+}
+
 // [AI-CONTRIBUTION]
 // Agent / Persona: Codex
 // Model: gpt-6.1-sol
@@ -51,6 +59,7 @@ type Config struct {
 	SubDeviceID     string
 	P2PSkill        int
 	StreamType      int
+	Clarity         int
 	TokenJSON       json.RawMessage
 	TCPTokenJSON    json.RawMessage
 	LogJSON         json.RawMessage
@@ -163,7 +172,7 @@ func Run(ctx context.Context, config Config) error {
 	log.Print("Direct LAN ICE established; authenticating and starting camera media")
 	serveErr, stopMedia := startMediaWorker(ctx, iceConn, func(mediaCtx context.Context) error {
 		return mediaBridge.ServeICEConnWithStartup(mediaCtx, iceConn, mediaKey, lanmedia.MediaStartConfig{
-			CameraPassword: config.CameraPassword, LocalKey: config.LocalKey,
+			CameraPassword: config.CameraPassword, LocalKey: config.LocalKey, Clarity: config.Clarity,
 		})
 	})
 	// This defer runs before clear(mediaKey), closing and joining every media
@@ -188,8 +197,8 @@ func Run(ctx context.Context, config Config) error {
 				return fmt.Errorf("send camera heartbeat: %w", err)
 			}
 		case <-mediaWatchdog.C:
-			if mediaHasStalled(mediaBridge.Stats(), mediaStarted, time.Now(), mediaStallTimeout) {
-				return fmt.Errorf("camera media stream stalled for more than %s", mediaStallTimeout)
+			if mediaHasStalled(mediaBridge.Stats(), mediaStarted, time.Now(), stallTimeoutForClarity(config.Clarity)) {
+				return fmt.Errorf("camera media stream stalled for more than %s", stallTimeoutForClarity(config.Clarity))
 			}
 		}
 	}

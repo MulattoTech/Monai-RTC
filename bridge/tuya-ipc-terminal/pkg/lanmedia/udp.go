@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -53,15 +54,17 @@ type UDPStats struct {
 // Task / Issue: #2
 // Objective: Bind the local UDP endpoint before LAN signaling advertises it.
 type UDPReceiver struct {
-	conn              *net.UDPConn
-	closeOnce         sync.Once
-	closeErr          error
-	mu                sync.Mutex
-	stats             UDPStats
-	haveVideoSequence bool
-	lastVideoSequence uint16
-	loggedSPS         bool
-	loggedPPS         bool
+	conn               *net.UDPConn
+	closeOnce          sync.Once
+	closeErr           error
+	mu                 sync.Mutex
+	stats              UDPStats
+	haveVideoSequence  bool
+	lastVideoSequence  uint16
+	loggedSPS          bool
+	loggedPPS          bool
+	diagnosticControls int
+	diagnosticAudio    bool
 }
 
 // [AI-CONTRIBUTION]
@@ -253,10 +256,20 @@ func (r *UDPReceiver) processDatagram(datagram, mediaKey []byte, receivers map[u
 	for _, message := range messages {
 		r.bump(func(stats *UDPStats) { stats.KCPMessages++ })
 		if conversation != VideoConversation && conversation != AudioConversation {
+			if os.Getenv("MONAI_MEDIA_DIAGNOSTICS") == "1" && r.diagnosticControls < 12 && len(message) >= 20 {
+				r.diagnosticControls++
+				log.Printf("camera control response: conv=%d header=%x bytes=%d", conversation, message[:20], len(message))
+			}
 			continue
 		}
 		callback := onVideo
 		if conversation == AudioConversation {
+			if os.Getenv("MONAI_MEDIA_DIAGNOSTICS") == "1" && !r.diagnosticAudio {
+				if offset, ok := locateIMMHeader(message); ok {
+					log.Printf("camera audio wrapper: %x", message[:offset])
+					r.diagnosticAudio = true
+				}
+			}
 			callback = onAudio
 		}
 		if callback == nil {

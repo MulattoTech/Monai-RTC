@@ -42,6 +42,8 @@ func newLANStartCmd() *cobra.Command {
 	}
 	cmd.Flags().String("camera-ip", "", "camera IPv4 address")
 	cmd.Flags().String("signaling", "lan", "signaling transport: lan (verified native camera path) or mqtt")
+	cmd.Flags().Int("clarity", 4, "camera clarity: 2 SD, 4 HD, 8 UHD (actual dimensions depend on hardware)")
+	cmd.Flags().String("control-address", "127.0.0.1:10001", "local desktop quality control address; empty disables")
 	cmd.Flags().Bool("once", false, "perform one bounded stream attempt without reconnecting")
 	cmd.Flags().Int("tcp-port", 6668, "camera LAN signaling TCP port")
 	cmd.Flags().String("device-id", "", "Tuya device identifier")
@@ -71,6 +73,8 @@ func newPTZCmd() *cobra.Command {
 	cmd.Flags().Int("tcp-port", 6668, "camera LAN signaling TCP port")
 	cmd.Flags().String("dp-id", "119", "data point identifier")
 	cmd.Flags().String("value", "", "data point value")
+	cmd.Flags().Duration("duration", 250*time.Millisecond, "maximum PTZ movement, 100ms to 2s")
+	cmd.Flags().Bool("stop-on-stdin", false, "stop movement when stdin receives data or closes")
 	cmd.Flags().String("local-key-env", "MONAI_CAMERA_LOCAL_KEY", "environment variable containing the 16-byte local key")
 	_ = cmd.MarkFlagRequired("camera-ip")
 	_ = cmd.MarkFlagRequired("value")
@@ -88,6 +92,17 @@ func runPTZ(cmd *cobra.Command, _ []string) error {
 	tcpPort, _ := cmd.Flags().GetInt("tcp-port")
 	dpID, _ := cmd.Flags().GetString("dp-id")
 	value, _ := cmd.Flags().GetString("value")
+	duration, _ := cmd.Flags().GetDuration("duration")
+	stopOnStdin, _ := cmd.Flags().GetBool("stop-on-stdin")
+	if dpID != "119" {
+		return errors.New("PTZ movement requires DP119")
+	}
+	var released <-chan struct{}
+	if stopOnStdin {
+		stop := make(chan struct{})
+		released = stop
+		go func() { var b [1]byte; _, _ = cmd.InOrStdin().Read(b[:]); close(stop) }()
+	}
 	localKeyEnv, _ := cmd.Flags().GetString("local-key-env")
 	localKey := os.Getenv(localKeyEnv)
 	if localKey == "" {
@@ -100,10 +115,7 @@ func runPTZ(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	defer session.Close()
-	if err := session.SendDPControl(ctx, dpID, value); err != nil {
-		return err
-	}
-	return nil
+	return tuya.MovePTZ(ctx, session.SendDPControl, value, duration, released)
 }
 
 // [AI-CONTRIBUTION]
@@ -123,6 +135,10 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	mediamtxRTP, _ := cmd.Flags().GetString("mediamtx-rtp")
 	signaling, _ := cmd.Flags().GetString("signaling")
 	once, _ := cmd.Flags().GetBool("once")
+	clarity, _ := cmd.Flags().GetInt("clarity")
+	if clarity != 2 && clarity != 4 && clarity != 8 {
+		return errors.New("clarity must be 2, 4 or 8")
+	}
 	if signaling != "mqtt" && signaling != "lan" {
 		return errors.New("signaling must be mqtt or lan")
 	}
@@ -165,6 +181,7 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 		SubDeviceID:     os.Getenv("MONAI_SUB_DEVICE_ID"),
 		P2PSkill:        p2pSkill,
 		StreamType:      0,
+		Clarity:         clarity,
 		TokenJSON:       tokenJSON,
 		TCPTokenJSON:    tcpTokenJSON,
 		LogJSON:         logJSON,
@@ -196,6 +213,10 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	}
 	if once {
 		return lanstream.Run(ctx, config)
+	}
+	controlAddress, _ := cmd.Flags().GetString("control-address")
+	if controlAddress != "" {
+		return lanstream.RunControlled(ctx, config, controlAddress)
 	}
 	return lanstream.RunWithReconnect(ctx, config)
 }

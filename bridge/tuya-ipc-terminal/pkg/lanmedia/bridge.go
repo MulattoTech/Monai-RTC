@@ -101,7 +101,7 @@ func (b *RTPMediaBridge) Serve(ctx context.Context, cameraIP net.IP, mediaKey []
 		return errors.New("RTP media bridge is closed")
 	}
 	return b.receiver.ServeMedia(ctx, cameraIP, mediaKey, func(packet *rtp.Packet) error {
-		return b.publisher.WriteRTP(packet)
+		return b.publishVideo(packet)
 	}, func(packet *rtp.Packet) error {
 		if b.audio == nil {
 			return nil
@@ -121,7 +121,7 @@ func (b *RTPMediaBridge) ServeICEConn(ctx context.Context, conn net.Conn, mediaK
 		return errors.New("RTP media bridge is closed")
 	}
 	return b.receiver.ServeMediaConn(ctx, conn, mediaKey, func(packet *rtp.Packet) error {
-		return b.publisher.WriteRTP(packet)
+		return b.publishVideo(packet)
 	}, func(packet *rtp.Packet) error {
 		if b.audio == nil {
 			return nil
@@ -140,12 +140,31 @@ func (b *RTPMediaBridge) ServeICEConnWithStartup(ctx context.Context, conn net.C
 	if b == nil || b.receiver == nil || b.publisher == nil {
 		return errors.New("RTP media bridge is closed")
 	}
-	return b.receiver.ServeMediaConnWithStartup(ctx, conn, mediaKey, config, b.publisher.WriteRTP, func(packet *rtp.Packet) error {
+	return b.receiver.ServeMediaConnWithStartup(ctx, conn, mediaKey, config, b.publishVideo, func(packet *rtp.Packet) error {
 		if b.audio == nil {
 			return nil
 		}
 		return b.audio.WriteRTP(packet)
 	})
+}
+
+// This camera's PT95 IMM video uses milliseconds: live 20fps samples advanced
+// 49/50/51 ticks per frame. Standard H265 RTP requires a 90kHz clock. Scale the
+// full timestamp so fragments stay together and uint32 wrap remains consistent.
+func monaiVideoRTP(packet *rtp.Packet) *rtp.Packet {
+	if packet == nil || packet.PayloadType != 95 {
+		return packet
+	}
+	copyPacket := *packet
+	copyPacket.Timestamp *= 90
+	// PT95 is proprietary/reserved. MediaMTX recognizes H265 only on a
+	// dynamic payload type (96..127), enabling VPS/SPS/PPS caching in SDP.
+	copyPacket.PayloadType = 96
+	return &copyPacket
+}
+
+func (b *RTPMediaBridge) publishVideo(packet *rtp.Packet) error {
+	return b.publisher.WriteRTP(monaiVideoRTP(packet))
 }
 
 // [AI-CONTRIBUTION]

@@ -187,7 +187,7 @@ func RunMQTT(ctx context.Context, config Config, session *tuya.SessionData) erro
 	defer media.Close()
 	serveErr, stopMedia := startMediaWorker(mediaCtx, conn, func(ctx context.Context) error {
 		return media.ServeICEConnWithStartup(ctx, conn, mediaKey, lanmedia.MediaStartConfig{
-			CameraPassword: config.CameraPassword, LocalKey: config.LocalKey,
+			CameraPassword: config.CameraPassword, LocalKey: config.LocalKey, Clarity: config.Clarity,
 		})
 	})
 	defer stopMedia()
@@ -204,7 +204,7 @@ func RunMQTT(ctx context.Context, config Config, session *tuya.SessionData) erro
 		case <-ctx.Done():
 			return nil
 		case <-watchdog.C:
-			if mediaHasStalled(media.Stats(), started, time.Now(), mediaStallTimeout) {
+			if mediaHasStalled(media.Stats(), started, time.Now(), stallTimeoutForClarity(config.Clarity)) {
 				return errors.New("camera media stalled after MQTT signaling")
 			}
 		}

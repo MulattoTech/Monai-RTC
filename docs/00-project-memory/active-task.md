@@ -9,11 +9,11 @@ delivery_status: not-requested
 owner: codex-monai-stream
 branch: main
 base_sha: b163c66cc4d79c631e04d994f495926ca94e3c92
-revision: 25
+revision: 27
 verification_head: none
 verification_source_hash: none
 verified_at: none
-updated_at: 2026-10-07T21:59:45Z
+updated_at: 2026-10-07T22:32:54Z
 ---
 
 # Active Task
@@ -66,7 +66,7 @@ Skip when: The task is unrelated to the current execution context.
 - Last Failure: none
 - Failure Class: none
 - Attempted Fix: none
-- Next Concrete Action: Native independent HEVC video proven; publish verified foundation and owner-authorized private recovery now. Assisted read-only browser and media audits; sole writer codex-monai-stream. Then implement H264 browser relay, camera clarity 2/4/8 with measured dimensions, PTZ, full capability-driven Qt6 controls/AI/settings. User explicitly authorizes main push and credential backup.
+- Next Concrete Action: User accepted 4K/480p browser on wife PC, Pixel via LAN IP, and bounded press/release PTZ. Full Go tests/vet and9Python tests pass. Publish browser quality and PTZ milestone. Continue audio PT99 metadata query, native/browser listen, microphone selection/talk, actual DP248 music schema and full AI/settings parity. Root is sole writer; chore agents read-only research.
 
 ## Record
 

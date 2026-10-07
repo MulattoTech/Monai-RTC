@@ -85,7 +85,7 @@ function Send-RtpNal(
 ) {
     $packet = [byte[]]::new(12 + $Nal.Length)
     $packet[0] = 0x80
-    $packet[1] = 0xDF # marker plus the camera's verified HEVC payload type 95
+    $packet[1] = 0xE0 # marker plus the standard HEVC output payload type 96
     $packet[2] = [byte](($Sequence -shr 8) -band 255)
     $packet[3] = [byte]($Sequence -band 255)
     $packet[4] = [byte](($Timestamp -shr 24) -band 255)
@@ -107,13 +107,17 @@ New-Item -ItemType Directory -Path $tempRoot | Out-Null
 
 try {
     $config = Get-Content -Raw -LiteralPath $configPath
+    # Isolated transport verification must never start the production relay
+    # or contend for the production control API listener.
+    $config = $config -replace '(?m)^\s+runOnInit(?:Restart)?:[^\r\n]*\r?\n', ''
+    $config = $config.Replace('api: yes', 'api: no')
     $replacements = [ordered]@{
         'rtspAddress: :8554' = "rtspAddress: 127.0.0.1:$rtspPort"
         'rtspTransports: [tcp, udp]' = 'rtspTransports: [tcp]'
         'webrtc: yes' = 'webrtc: no'
         'hls: yes' = 'hls: no'
         'source: udp+rtp://127.0.0.1:10000' = "source: udp+rtp://127.0.0.1:$videoPort"
-        'm=video 10000 RTP/AVP 95' = "m=video $videoPort RTP/AVP 95"
+        'm=video 10000 RTP/AVP 96' = "m=video $videoPort RTP/AVP 96"
     }
     foreach ($entry in $replacements.GetEnumerator()) {
         if (-not $config.Contains($entry.Key)) { throw "Expected MediaMTX setting is missing: $($entry.Key)" }
@@ -171,7 +175,7 @@ try {
     $audioSection = [regex]::Match($describe.Body, '(?ims)^m=audio\b.*?(?=^m=|\z)')
     if (-not $videoSection.Success) { throw 'DESCRIBE response SDP has no video track.' }
     if ($audioSection.Success) { throw 'The verified video-only source must not advertise an unverified audio codec.' }
-    if ($videoSection.Value -notmatch 'a=rtpmap:95 H265/90000') { throw 'DESCRIBE does not advertise the verified HEVC payload type.' }
+    if ($videoSection.Value -notmatch 'a=rtpmap:96 H265/90000') { throw 'DESCRIBE does not advertise the verified HEVC payload type.' }
     $videoTrack = [regex]::Match($videoSection.Value, '(?im)^a=control:(trackID=\d+)')
     if (-not $videoTrack.Success) { throw 'DESCRIBE response SDP has no video control URL.' }
     Write-Verbose "DESCRIBE video=$($videoTrack.Groups[1].Value)"
@@ -211,7 +215,7 @@ try {
         $channel = $stream.ReadByte()
         $length = ([int]$stream.ReadByte() -shl 8) -bor [int]$stream.ReadByte()
         $frame = Read-Exact $stream $length
-        if ($channel -eq 0 -and $frame.Length -ge 12 -and ($frame[0] -band 0xc0) -eq 0x80 -and ($frame[1] -band 0x7f) -eq 95) {
+        if ($channel -eq 0 -and $frame.Length -ge 12 -and ($frame[0] -band 0xc0) -eq 0x80 -and ($frame[1] -band 0x7f) -eq 96) {
             $receivedVideoRtp = $true
         }
     }

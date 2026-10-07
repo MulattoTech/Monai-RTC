@@ -61,6 +61,7 @@ type lanFrame struct {
 // Task / Issue: #1
 // Objective: Own the authenticated TCP session used for IPC_LAN_302 signaling.
 type Lan302Session struct {
+	offerSessionID    string
 	conn              net.Conn
 	sessionKey        []byte
 	sequence          uint32
@@ -378,15 +379,15 @@ func BuildLan302Offer(config Lan302OfferConfig) ([]byte, error) {
 // Date: 2026-10-07
 // Task / Issue: #6
 // Objective: Build a Tuya 3.5 DP control request for local camera controls.
-func BuildLanDPControl(dpID, value string) ([]byte, error) {
+func BuildLanDPControl(dpID string, value any) ([]byte, error) {
 	if dpID == "" {
 		return nil, errors.New("DP identifier is required")
 	}
 	return json.Marshal(struct {
-		Protocol int                          `json:"protocol"`
-		Type     string                       `json:"t"`
-		Data     map[string]map[string]string `json:"data"`
-	}{Protocol: 5, Type: "int", Data: map[string]map[string]string{
+		Protocol int                       `json:"protocol"`
+		Type     string                    `json:"t"`
+		Data     map[string]map[string]any `json:"data"`
+	}{Protocol: 5, Type: "int", Data: map[string]map[string]any{
 		"dps": {dpID: value},
 	}})
 }
@@ -397,19 +398,31 @@ func BuildLanDPControl(dpID, value string) ([]byte, error) {
 // Date: 2026-10-07
 // Task / Issue: #6
 // Objective: Send one Tuya 3.5 DP control command over a fresh local session.
-func (s *Lan302Session) SendDPControl(ctx context.Context, dpID, value string) error {
+func (s *Lan302Session) SendDPControl(ctx context.Context, dpID string, value any) error {
 	payload, err := BuildLanDPControl(dpID, value)
 	if err != nil {
 		return err
 	}
-	reply, err := s.exchange(ctx, lanCmdControlNew, payload)
-	if err != nil {
-		return fmt.Errorf("send camera DP control: %w", err)
+	ctx, cancel := s.timeoutContext(ctx, lanCommandTimeout)
+	defer cancel()
+	if err := s.writeCommand(ctx, lanCmdControlNew, payload); err != nil {
+		return err
 	}
-	if reply.Command != lanCmdControlNew {
-		return fmt.Errorf("unexpected DP control response command %d", reply.Command)
+	for {
+		reply, err := s.readFrame(ctx)
+		if err != nil {
+			return fmt.Errorf("read camera DP acknowledgement: %w", err)
+		}
+		// Direction changes also generate asynchronous STATUS frames. These
+		// can arrive before the subsequent stop's CONTROL_NEW acknowledgement.
+		if reply.Command == lanCmdStatus {
+			continue
+		}
+		if reply.Command != lanCmdControlNew {
+			return fmt.Errorf("unexpected DP control response command %d", reply.Command)
+		}
+		return verifyLanReturnCode(reply.Payload)
 	}
-	return verifyLanReturnCode(reply.Payload)
 }
 
 // [AI-CONTRIBUTION]
@@ -426,12 +439,22 @@ func (s *Lan302Session) OfferAndAwaitAnswer(ctx context.Context, config Lan302Of
 		return nil, err
 	}
 	defer clear(payload)
+	var offered struct {
+		Header lan302OfferHeader `json:"header"`
+	}
+	if err := json.Unmarshal(payload, &offered); err != nil {
+		return nil, err
+	}
+	s.offerSessionID = offered.Header.SessionID
 	if err := s.Prime(ctx); err != nil {
 		return nil, err
 	}
 	ack, err := s.SendIPC302(ctx, payload)
 	if err != nil {
 		return nil, err
+	}
+	if !lanEventMatchesSession(ack, s.offerSessionID) {
+		ack = nil
 	}
 	if event, ok, err := decodeInlineLan302Event(ack); err != nil {
 		return nil, err
@@ -613,11 +636,28 @@ func (s *Lan302Session) ReadIPC302(ctx context.Context) ([]byte, error) {
 // Task / Issue: #1
 // Objective: Decode a command 32 answer or trickle-candidate event for the caller.
 func (s *Lan302Session) ReadIPC302Event(ctx context.Context) (Lan302Event, error) {
-	message, err := s.ReadIPC302(ctx)
-	if err != nil {
-		return Lan302Event{}, err
+	for {
+		message, err := s.ReadIPC302(ctx)
+		if err != nil {
+			return Lan302Event{}, err
+		}
+		if !lanEventMatchesSession(message, s.offerSessionID) {
+			continue
+		}
+		return DecodeLan302Event(message)
 	}
-	return DecodeLan302Event(message)
+}
+
+func lanEventMatchesSession(message []byte, sessionID string) bool {
+	var event struct {
+		Header struct {
+			SessionID string `json:"sessionid"`
+		} `json:"header"`
+	}
+	if json.Unmarshal(message, &event) != nil {
+		return true
+	} // Decoder reports malformed messages.
+	return sessionID == "" || event.Header.SessionID == "" || event.Header.SessionID == sessionID
 }
 
 // [AI-CONTRIBUTION]

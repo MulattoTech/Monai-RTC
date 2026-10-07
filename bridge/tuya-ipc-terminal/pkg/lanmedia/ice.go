@@ -18,6 +18,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pion/ice/v4"
@@ -52,6 +53,8 @@ func configureICEReceiveBuffer(conn udpReadBufferSetter) error {
 // Task / Issue: #1
 // Objective: Own local and remote ICE candidates for the Tuya LAN IMM media session.
 type Endpoint struct {
+	closeOnce   sync.Once
+	closeErr    error
 	agent       *ice.Agent
 	mediaMux    *ice.UDPMuxDefault
 	localIP     net.IP
@@ -287,7 +290,7 @@ func (e *Endpoint) AddRemoteCandidate(raw string) error {
 // Date: 2026-10-07
 // Task / Issue: #1
 // Objective: Accept the controlling camera's nomination and avoid its observed STUN 487 role conflict.
-func (e *Endpoint) Dial(ctx context.Context) (*ice.Conn, error) {
+func (e *Endpoint) Dial(ctx context.Context) (net.Conn, error) {
 	if e == nil || e.agent == nil {
 		return nil, errors.New("ICE endpoint is closed")
 	}
@@ -298,8 +301,17 @@ func (e *Endpoint) Dial(ctx context.Context) (*ice.Conn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("establish camera ICE media connection: %w", err)
 	}
-	return conn, nil
+	return endpointConn{Conn: conn, endpoint: e}, nil
 }
+
+// Conn.Close and Endpoint.Close must share one owner: Pion v4.0.10 does not
+// tolerate concurrent calls through these two paths during cancellation.
+type endpointConn struct {
+	net.Conn
+	endpoint *Endpoint
+}
+
+func (c endpointConn) Close() error { return c.endpoint.Close() }
 
 // [AI-CONTRIBUTION]
 // Agent / Persona: Codex
@@ -311,16 +323,14 @@ func (e *Endpoint) Close() error {
 	if e == nil || e.agent == nil {
 		return nil
 	}
-	err := e.agent.Close()
-	if e.mediaMux != nil {
-		err = errors.Join(err, e.mediaMux.Close())
-		e.mediaMux = nil
-	}
-	e.agent = nil
-	clear(e.mediaKey)
-	e.mediaKey = nil
-	e.localSDP = ""
-	return err
+	e.closeOnce.Do(func() {
+		e.closeErr = e.agent.Close()
+		clear(e.mediaKey)
+		if e.mediaMux != nil {
+			e.closeErr = errors.Join(e.closeErr, e.mediaMux.Close())
+		}
+	})
+	return e.closeErr
 }
 
 // [AI-CONTRIBUTION]

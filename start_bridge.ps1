@@ -8,7 +8,8 @@ param(
     [string]$CameraIP = '192.168.1.209',
     [string]$DeviceID = 'ebbf5f6d98fba329a5ia3j',
     [ValidateRange(1, 2147483647)][int]$P2PSkill = 1603,
-    [ValidateSet('lan', 'mqtt')][string]$Signaling = 'lan'
+    [ValidateSet('lan', 'mqtt')][string]$Signaling = 'lan',
+    [ValidateSet(2, 4, 8)][int]$Clarity = 8
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,6 +30,7 @@ Push-Location $PSScriptRoot
 try {
     & "$PSScriptRoot\bridge\tuya-ipc-terminal\tuya-ipc-terminal.exe" rtsp lan-start `
         --signaling $Signaling `
+        --clarity $Clarity `
         --camera-ip $CameraIP `
         --device-id $DeviceID `
         --p2p-skill $P2PSkill

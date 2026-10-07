@@ -6,6 +6,15 @@ Skip when: You only need the active task or current state.
 
 ## 2026-10-07
 
+- PTZ repair: direction-only control caused continuous motor motion. Added typed DP116 stop, bounded movement, release/EOF handling, a fresh stop context on cancellation, and asynchronous STATUS-frame filtering. Hardware ACKs and owner physical acceptance now confirm stopping. Full Go tests/vet and9Python tests passed.
+- Pixel Wi-Fi diagnosis: LAN-IP HTTP and WebRTC work; router DNS has no bare Windows hostname. Owner confirmed moving video at http://192.168.1.243/camera.html.
+- Audio remains active: PT99 live measurements show512bytes/16ms and PCM-like samples; query metadata before publishing audio. User requests listen, selectable microphone/talk, and lullabies; existing placeholders are not acceptance.
+
+- Browser/quality milestone: native 2/4/8 produced 848x480, 1920x1080, 3840x2160. Implemented typed loopback quality control, real Qt6 selector, hidden/error-reporting PTZ worker, H264 AMF full/480p relay, and tracked/deployed camera page. User confirmed BOTH browser modes work on wife's computer.
+- Corrected camera HEVC PT95 to dynamic PT96 and millisecond timestamps to 90kHz. MediaMTX now recognizes H265 and caches parameters. AMF periodic forced IDR frames allow browser readers to join.
+- Fixed observed Pion concurrent-close panic with shared endpoint ownership; 50 regression repetitions pass. Correlate session-tagged LAN events and tolerate UHD reassembly bursts. Latest native Qt6 runtime decoded 117 frames at 3840x2160 in 10s. Audio, physical PTZ, service lifecycle and full AI/settings parity remain pending; static APK capability inventory is recorded in architecture.
+
+
 - Native independent video milestone: exact target runtime credential, LAN command32 answer, controlled ICE, authenticated AES/KCP, HEVC PT95, MediaMTX and Qt6. Fresh vault-backed launch decoded 382 frames at 1920x1080 in30.05s after phone playback and diagnostic Android stopped. Earlier no-LAN-answer/no-live-video conclusions are superseded.
 - Added explicit Windows Credential Manager provisioning/fallback and private camera recovery JSON/restorer, with owner authorization for plaintext private GitHub history. Values remain excluded from output. Preserved reusable target-bound Frida trace source.
 - User requests push/sync into main, full Qt6 Monai control/AI/configuration parity, working PTZ/quality controls, H264 browser compatibility, and verified 480p/4K. These expanded behaviors are tracked as pending until independently verified.

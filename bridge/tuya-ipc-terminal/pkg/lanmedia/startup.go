@@ -31,6 +31,7 @@ import (
 type MediaStartConfig struct {
 	CameraPassword string
 	LocalKey       []byte
+	Clarity        int
 }
 
 type mediaStartSender struct {
@@ -160,7 +161,7 @@ func (r *UDPReceiver) ServeMediaConnWithStartup(ctx context.Context, conn net.Co
 	if conn == nil {
 		return errors.New("ICE media connection is required")
 	}
-	packets, err := BuildMediaStartDatagrams(config.CameraPassword, config.LocalKey, mediaKey)
+	packets, err := BuildMediaStartDatagrams(config.CameraPassword, config.LocalKey, mediaKey, config.Clarity)
 	if err != nil {
 		return err
 	}

@@ -35,7 +35,17 @@ const (
 // BuildMediaStartDatagrams creates AUTH, VERSION, and the three native media-start
 // PUSHes. It only builds bytes; transmission, acknowledgement, and retry policy
 // remain the caller's responsibility.
-func BuildMediaStartDatagrams(cameraPassword string, localKey, mediaKey []byte) ([][]byte, error) {
+func BuildMediaStartDatagrams(cameraPassword string, localKey, mediaKey []byte, requestedClarity ...int) ([][]byte, error) {
+	clarity := 4
+	if len(requestedClarity) > 1 {
+		return nil, errors.New("only one clarity is allowed")
+	}
+	if len(requestedClarity) == 1 && requestedClarity[0] != 0 {
+		clarity = requestedClarity[0]
+	}
+	if clarity != 2 && clarity != 4 && clarity != 8 {
+		return nil, errors.New("clarity must be 2 (SD), 4 (HD), or 8 (UHD)")
+	}
 	if cameraPassword == "" {
 		return nil, errors.New("camera media password must not be empty")
 	}
@@ -56,6 +66,7 @@ func BuildMediaStartDatagrams(cameraPassword string, localKey, mediaKey []byte) 
 		mediaStartPDU(1),
 		mediaStartPDU(2),
 	}
+	binary.LittleEndian.PutUint32(pdus[2][24:28], uint32(clarity))
 	datagrams := make([][]byte, 0, len(pdus))
 	for sequence, pdu := range pdus {
 		iv := make([]byte, aes.BlockSize)

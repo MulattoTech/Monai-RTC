@@ -1,3 +1,9 @@
+# [AI-CONTRIBUTION]
+# Agent / Persona: Codex
+# Model: GPT-6
+# Date: 2026-10-07
+# Task / Issue: #6
+# Objective: Connect native camera quality/PTZ controls with visible outcomes.
 import sys
 import os
 import time
@@ -9,12 +15,12 @@ import json
 import cv2
 import numpy as np
 
-from PySide6.QtCore import Qt, QThread, Signal, Slot, QTimer, QSize
-from PySide6.QtGui import QImage, QPixmap, QIcon, QFont, QColor, QPainter, QBrush, QPen
+from PySide6.QtCore import Qt, QThread, Signal, Slot, QTimer, QSize, QUrl
+from PySide6.QtGui import QImage, QPixmap, QIcon, QFont, QColor, QPainter, QBrush, QPen, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QSlider, QFrame, QGroupBox, QGridLayout,
-    QStatusBar, QFileDialog, QMessageBox, QSizePolicy
+    QStatusBar, QFileDialog, QMessageBox, QSizePolicy, QComboBox
 )
 
 # Target RTSP endpoint
@@ -27,6 +33,7 @@ BRIDGE_EXE = os.environ.get(
     os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bridge", "tuya-ipc-terminal", "tuya-ipc-terminal.exe"),
 )
 from console_status import format_status_badge
+from console_controls import ControlWorker
 
 os.makedirs(SNAPSHOT_DIR, exist_ok=True)
 os.makedirs(RECORDING_DIR, exist_ok=True)
@@ -221,7 +228,7 @@ class VideoThread(QThread):
 class MonaiConsole(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Monai Baby Monitor — Cybernetic Console (Qt 6)")
+        self.setWindowTitle("Monai-RTC — Native Cybernetic Console (Qt 6)")
         self.resize(1240, 820)
         self.setMinimumSize(960, 640)
 
@@ -351,7 +358,7 @@ class MonaiConsole(QMainWindow):
         self.status_badge = QLabel("● CONNECTING")
         self.status_badge.setStyleSheet("color: #eab308; font-weight: bold; font-size: 12px;")
 
-        self.stream_info = QLabel("900x504 • 0.0 FPS")
+        self.stream_info = QLabel("Waiting for decoded video")
         self.stream_info.setStyleSheet("color: #94a3b8; font-size: 12px;")
 
         header_layout.addWidget(title_label)
@@ -391,9 +398,12 @@ class MonaiConsole(QMainWindow):
         vid_ctrl_layout.addWidget(self.rec_duration_label)
         vid_ctrl_layout.addStretch()
 
-        self.hd_toggle = QPushButton("HD Stream (Active)")
-        self.hd_toggle.setEnabled(False)
-        self.hd_toggle.setToolTip("Stream selection is fixed until the camera's alternate-stream DP is verified.")
+        self.hd_toggle = QComboBox()
+        for label, clarity in [('480p camera', 2), ('1080p camera', 4), ('4K camera', 8)]:
+            self.hd_toggle.addItem(label, clarity)
+        self.hd_toggle.setCurrentIndex(2)
+        self.hd_toggle.setToolTip('Changes the camera for every viewer. The LIVE badge shows the actual decoded resolution.')
+        self.hd_toggle.currentIndexChanged.connect(self.toggle_resolution)
         vid_ctrl_layout.addWidget(self.hd_toggle)
 
         video_panel.addLayout(vid_ctrl_layout)
@@ -410,19 +420,23 @@ class MonaiConsole(QMainWindow):
 
         self.btn_up = QPushButton("▲")
         self.btn_up.setObjectName("ptz_btn")
-        self.btn_up.clicked.connect(lambda: self.send_ptz("up"))
+        self.btn_up.pressed.connect(lambda: self.send_ptz("up"))
+        self.btn_up.released.connect(self.release_ptz)
 
         self.btn_down = QPushButton("▼")
         self.btn_down.setObjectName("ptz_btn")
-        self.btn_down.clicked.connect(lambda: self.send_ptz("down"))
+        self.btn_down.pressed.connect(lambda: self.send_ptz("down"))
+        self.btn_down.released.connect(self.release_ptz)
 
         self.btn_left = QPushButton("◀")
         self.btn_left.setObjectName("ptz_btn")
-        self.btn_left.clicked.connect(lambda: self.send_ptz("left"))
+        self.btn_left.pressed.connect(lambda: self.send_ptz("left"))
+        self.btn_left.released.connect(self.release_ptz)
 
         self.btn_right = QPushButton("▶")
         self.btn_right.setObjectName("ptz_btn")
-        self.btn_right.clicked.connect(lambda: self.send_ptz("right"))
+        self.btn_right.pressed.connect(lambda: self.send_ptz("right"))
+        self.btn_right.released.connect(self.release_ptz)
 
         self.btn_home = QPushButton("⌂")
         self.btn_home.setObjectName("ptz_btn")
@@ -470,7 +484,7 @@ class MonaiConsole(QMainWindow):
         diag_layout.addWidget(self.latency_label)
 
         open_web_btn = QPushButton("🌐 Open Web Portal")
-        open_web_btn.clicked.connect(lambda: os.system("start http://MulattoTechBox/camera.html"))
+        open_web_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("http://MulattoTechBox/camera.html")))
         diag_layout.addWidget(open_web_btn)
 
         diag_box.setLayout(diag_layout)
@@ -513,7 +527,7 @@ class MonaiConsole(QMainWindow):
             self.video_label.setText(
                 f"⚠️ {msg}\n\n"
                 f"RTSP Target: {RTSP_URL}\n"
-                "Ingest Pipeline: 127.0.0.1:10000 (UDP H.264)\n\n"
+                "Ingest Pipeline: 127.0.0.1:10000 (HEVC RTP)\n\n"
                 "To start the camera stream bridge in a separate terminal:\n"
                 "  cd C:\\Tools\\Dev\\Monai-RTC\n"
                 "  .\\start_bridge.ps1"
@@ -538,6 +552,7 @@ class MonaiConsole(QMainWindow):
             filename = os.path.join(RECORDING_DIR, f"Monai_Recording_{ts}.mp4")
             self.thread.start_recording(filename)
             self.is_recording = True
+            self.hd_toggle.setEnabled(False)
             self.record_start_time = time.time()
             self.rec_button.setText("⏹ Stop Recording")
             self.rec_button.setStyleSheet("background: #be123c; border-color: #fda4af;")
@@ -545,6 +560,7 @@ class MonaiConsole(QMainWindow):
         else:
             self.thread.stop_recording()
             self.is_recording = False
+            self.hd_toggle.setEnabled(True)
             self.rec_button.setText("🔴 Start Recording")
             self.rec_button.setStyleSheet("")
             self.rec_duration_label.setText("")
@@ -563,37 +579,37 @@ class MonaiConsole(QMainWindow):
     # Date: 2026-10-07
     # Task / Issue: #6
     # Objective: Send camera PTZ DP values directly over Tuya LAN without ADB.
-    def send_ptz(self, direction):
-        dp_values = {"up": "0", "right": "2", "down": "4", "left": "6"}
-        if direction not in dp_values:
-            self.statusBar().showMessage("This camera has no verified home-position DP mapping", 3000)
+    def start_control(self, operation, value):
+        if getattr(self, 'control_worker', None) is not None and self.control_worker.isRunning():
+            self.statusBar().showMessage('A camera command is still pending', 3000)
             return
-        command = [
-            BRIDGE_EXE,
-            "rtsp", "ptz",
-            "--camera-ip", CAMERA_IP,
-            "--dp-id", "119",
-            "--value", dp_values[direction],
-        ]
-        try:
-            subprocess.Popen(
-                command,
-                cwd=os.path.dirname(BRIDGE_EXE),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            self.statusBar().showMessage(f"PTZ {direction.upper()} command dispatched over LAN", 2000)
-        except OSError as error:
-            self.statusBar().showMessage(f"PTZ bridge unavailable: {error}", 5000)
+        if operation == 'quality' and self.is_recording:
+            self.statusBar().showMessage('Stop recording before changing camera resolution', 5000)
+            return
+        self.control_worker = ControlWorker(operation, value, BRIDGE_EXE, CAMERA_IP, self)
+        self.control_worker.completed.connect(self.control_finished)
+        self.hd_toggle.setEnabled(False)
+        self.control_worker.start()
+        self.statusBar().showMessage('Sending camera command…')
 
-    def toggle_resolution(self):
-        if "HD" in self.hd_toggle.text():
-            self.hd_toggle.setText("SD Stream (Active)")
-            self.statusBar().showMessage("Switched to SD stream", 3000)
-        else:
-            self.hd_toggle.setText("HD Stream (Active)")
-            self.statusBar().showMessage("Switched to HD stream", 3000)
+    @Slot(bool, str)
+    def control_finished(self, success, message):
+        self.hd_toggle.setEnabled(not self.is_recording)
+        self.statusBar().showMessage(message, 8000)
+
+    def send_ptz(self, direction):
+        if direction not in ('up', 'right', 'down', 'left'):
+            self.statusBar().showMessage('Home position is not yet mapped for this camera', 4000)
+            return
+        self.start_control('ptz', direction)
+
+    def toggle_resolution(self, index=None):
+        self.start_control('quality', self.hd_toggle.currentData())
+
+    def release_ptz(self):
+        worker = getattr(self, 'control_worker', None)
+        if worker is not None and worker.operation == 'ptz':
+            worker.release()
 
     def toggle_audio(self):
         if getattr(self, "audio_process", None) is not None and self.audio_process.poll() is None:
@@ -624,6 +640,12 @@ class MonaiConsole(QMainWindow):
             self.statusBar().showMessage(f"● Camera Auto-Discovered on LAN: {cam_ip} ({dev_id})", 8000)
 
     def closeEvent(self, event):
+        if getattr(self, "control_worker", None) is not None:
+            self.control_worker.stop()
+            if not self.control_worker.wait(11000):
+                self.statusBar().showMessage('Waiting for camera control to stop safely')
+                event.ignore()
+                return
         if getattr(self, "audio_process", None) is not None and self.audio_process.poll() is None:
             self.audio_process.terminate()
         self.thread.stop()

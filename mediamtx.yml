@@ -5,6 +5,10 @@
 # Task / Issue: #3
 # Objective: Advertise the live camera's verified HEVC RTP format.
 rtsp: yes
+logDestinations: [file]
+logFile: mediamtx.log
+api: yes
+apiAddress: 127.0.0.1:9997
 rtspTransports: [tcp, udp]
 rtspAddress: :8554
 
@@ -19,6 +23,12 @@ srt: no
 moq: no
 
 paths:
+  MonaiBabyCameraBrowser:
+    source: publisher
+    runOnInit: powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:/Tools/Dev/Monai-RTC/start_browser_relay.ps1
+    runOnInitRestart: yes
+  MonaiBabyCamera480:
+    source: publisher
   MonaiBabyCamera:
     source: udp+rtp://127.0.0.1:10000
     rtpSDP: |
@@ -27,5 +37,5 @@ paths:
       s=Monai Baby Camera HEVC
       c=IN IP4 127.0.0.1
       t=0 0
-      m=video 10000 RTP/AVP 95
-      a=rtpmap:95 H265/90000
+      m=video 10000 RTP/AVP 96
+      a=rtpmap:96 H265/90000
