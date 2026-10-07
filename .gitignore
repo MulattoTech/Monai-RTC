@@ -1,0 +1,34 @@
+# Binaries
+*.exe
+*.dll
+*.so
+*.dylib
+dist/
+build/
+*.spec
+
+# Logs and captures
+*.log
+*.pcap
+*.pcapng
+*.mp4
+*.png
+*.jpg
+*.jpeg
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Sensitive local sessions
+.tuya-data/user_*.json
+*.key
+*.crt
+
+# OS metadata
+.DS_Store
+Thumbs.db
