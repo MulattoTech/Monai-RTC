@@ -106,7 +106,7 @@ func (b *RTPMediaBridge) Serve(ctx context.Context, cameraIP net.IP, mediaKey []
 		if b.audio == nil {
 			return nil
 		}
-		return b.audio.WriteRTP(packet)
+		return b.audio.WriteRTP(monaiAudioRTP(packet))
 	})
 }
 
@@ -126,7 +126,7 @@ func (b *RTPMediaBridge) ServeICEConn(ctx context.Context, conn net.Conn, mediaK
 		if b.audio == nil {
 			return nil
 		}
-		return b.audio.WriteRTP(packet)
+		return b.audio.WriteRTP(monaiAudioRTP(packet))
 	})
 }
 
@@ -144,7 +144,7 @@ func (b *RTPMediaBridge) ServeICEConnWithStartup(ctx context.Context, conn net.C
 		if b.audio == nil {
 			return nil
 		}
-		return b.audio.WriteRTP(packet)
+		return b.audio.WriteRTP(monaiAudioRTP(packet))
 	})
 }
 

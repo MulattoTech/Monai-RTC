@@ -1,152 +1,209 @@
-# 👶 Monai-RTC: Autonomous RTSP Bridge for Monai Baby Smart Monitor
+# Monai-RTC
 
-[![Architecture: Go + Python](https://img.shields.io/badge/Architecture-Go%20%2B%20Python-blue.svg)](#)
-[![Protocol: Tuya 3.5 / WebRTC / RTSP](https://img.shields.io/badge/Protocol-Tuya%203.5%20%7C%20WebRTC%20%7C%20RTSP-green.svg)](#)
-[![Status: In-Flight Engineering](https://img.shields.io/badge/Status-Active%20Sprint-orange.svg)](#)
+### A local camera bridge for a shared baby-monitoring dashboard
 
-A dedicated, autonomous bridge connecting the **Monai Baby Monitor** (`com.monaibaby.app` / DIWAND Pte. Ltd.) directly to local RTSP streams (`MediaMTX`), desktop consoles (`MonaiConsole.exe`), Blue Iris, and Home Assistant.
+[![Video](https://img.shields.io/badge/video-4K%20%2B%20480p-22c55e)](#what-works)
+[![Desktop](https://img.shields.io/badge/desktop-Qt%206-38bdf8)](#desktop-console)
+[![Transport](https://img.shields.io/badge/transport-RTSP%20%2B%20WebRTC-6366f1)](#streams)
 
----
+Bring a Monai Baby Monitor into a local desktop console, browser, or RTSP-compatible
+viewer without keeping a phone or Android emulator running.
 
-## ⚡ Project Overview
+**Direction:** one dashboard for Monai and Wyze cameras, with room for Axis and
+connections to Sprout Track, Baby Buddy, HomeKit, or a similar home platform.
+The working Monai bridge and protocol research are the foundation. Those dashboard
+integrations and other camera adapters are future work.
 
-Generic Tuya tools like `go2rtc` fail when querying the Monai Baby Monitor because it is an OEM white-label product registered under tenant **`p2301014`** (`a1-us.iotbing.com` / `api.growingbaby.ai`), rather than the public Tuya Smart consumer tenant `p1000000` (`protect-us.ismartlife.me`).
-
-**Monai-RTC** solves this by:
-1. Providing OEM cloud signaling adapter capabilities for Monai's IoT gateway.
-2. Implementing direct LAN Protocol 32 (`IPC_LAN_302`) streaming directly to `192.168.1.209:6668` using the camera's local hardware key.
-3. Ingesting incoming UDP H.264/H.265 video packets and re-publishing them via RTSP to MediaMTX at `rtsp://127.0.0.1:8554/MonaiBabyCamera`.
-
----
-
-## 📋 Full Specification & Agent Instructions
-
-* Architecture Blueprint: 👉 **[docs/ARCHITECTURE_AND_TASK_SPEC.md](docs/ARCHITECTURE_AND_TASK_SPEC.md)**
-* AI Contributor Protocol: 👉 **[CONTRIBUTING.md](CONTRIBUTING.md)**
+[Quick start](#quick-start) · [Roadmap](docs/ROADMAP.md) · [Streams](#streams) · [Protocol reference](docs/PROTOCOL_REFERENCE.md) · [Current state](docs/00-project-memory/current-state.md)
 
 ---
 
-## 🗺️ Sprint Roadmap (100% Completion Issues)
+## What works
 
-Native video is verified independently of the phone and diagnostic Android instance: 382 decoded 1920x1080 frames in 30 seconds through a fresh Windows Credential Manager-backed bridge. Camera video is HEVC/H265 PT95. Browser H264 compatibility and camera quality selection now work at measured 480p, 1080p, and 4K. The owner confirmed both browser modes on another computer. PTZ physical acceptance, audio, and full Qt6 app parity remain active work. Issue closure does not establish every acceptance criterion.
+| Capability | Current status |
+| --- | --- |
+| Independent native video | Verified with phone live view and diagnostic Android closed |
+| Camera resolution | Measured 848×480, 1920×1080, and 3840×2160 |
+| Browser viewing | H.264 full-resolution and 480p feeds; verified on another PC and Pixel Wi-Fi |
+| Camera quality selector | Native 480p / 1080p / 4K requests, with actual decoded dimensions |
+| Pan and tilt | Physical movement verified; release sends STOP, with a 1.5-second cap |
+| Audio transport | PCM reaches RTSP; Opus reaches browsers. **Audible quality remains unresolved** |
+| Desktop audio devices | Selectable output/microphone and listening gain; microphone transmission is pending |
+| Recovery | Private camera credentials, target runtime records, restore script, and protocol documentation preserved |
 
-| Issue | Task Title | Primary Component | Status |
-| :---: | :--- | :--- | :---: |
-| **[#1](https://github.com/MulattoTech/Monai-RTC/issues/1)** | **Task 1: Implement Tuya LAN Protocol 32 Handshake** | `bridge/pkg/tuya` | Native signaling, ICE and media AUTH verified |
-| **[#2](https://github.com/MulattoTech/Monai-RTC/issues/2)** | **Task 2: Ingest and Demux Incoming UDP H.264/H.265 NALUs** | `bridge/pkg/rtsp` | Native video and browser playback verified |
-| **[#3](https://github.com/MulattoTech/Monai-RTC/issues/3)** | **Task 3: Feed Demuxed Video into MediaMTX Server (:8554)** | `bridge/pkg/rtsp` | Native video and browser playback verified |
-| **[#4](https://github.com/MulattoTech/Monai-RTC/issues/4)** | **Task 4: Autonomous Heartbeat & Self-Healing Watchdog** | `bridge/pkg/tuya` | Live acceptance pending |
-| **[#5](https://github.com/MulattoTech/Monai-RTC/issues/5)** | **Task 5: Intercept and Forward Audio Stream (G.711u/AAC)** | `bridge/pkg/utils`| Live acceptance pending |
-| **[#6](https://github.com/MulattoTech/Monai-RTC/issues/6)** | **Task 6: Verify Latency, PTZ Steering, and HUD Telemetry** | `src/monai_console`| Live acceptance pending |
-| **[#7](https://github.com/MulattoTech/Monai-RTC/issues/7)** | **Task 7: Package as Autonomous Windows Service / Daemon** | `deploy/service` | Installed service acceptance pending |
+### Known unfinished work
 
----
+Audio sounds hollow/distorted compared with the official app, including on the
+Pixel webpage. Increasing gain improves volume but does not resolve fidelity.
+Transport checks show unchanged PCM samples and no sequence gaps in the measured
+capture. This remains an open defect.
 
-## 🤖 Universal AI Model Contributor Rules
+Talk-back, built-in/custom lullaby playback, full AI/settings controls, safe settings
+defaults, the baby-awake overlay, and installed-service/reboot acceptance are unfinished.
+The relevant APK mappings and speaker packet layout are documented; they are not
+presented as working features. Work was stopped at the owner's request after this
+checkpoint was published.
 
-This project welcomes contributions from **any AI model** (Codex, Luna, Sol, Astra, Claude, DeepSeek, Gemini, Llama, Ollama, local LLMs).
-
-1. **Mandatory Signature Header:** Any code written or modified by an AI must be signed with a comment at the top:
-   ```go
-   // [AI-CONTRIBUTION]
-   // Agent / Persona: <Codex | Luna | Sol | Astra | Local-Agent>
-   // Model: <e.g., gpt-4o | claude-3-7-sonnet | deepseek-r1 | llama-3.3-70b>
-   // Date: <YYYY-MM-DD>
-   // Task / Issue: #<Issue Number>
-   // Objective: <Concise explanation of this change>
-   ```
-2. **Suggestions are Non-Binding:** The implementation paths in the issues are suggestions only. Contributing models may optimize or alter algorithms if a more robust solution is discovered.
-
-
-## 🚀 Quickstart
-
-### Prerequisites
-* Go 1.22+
-* Python 3.10+
-* [MediaMTX](https://github.com/bluenviron/mediamtx)
-
-### 1. Configure Camera
-The owner explicitly authorized the plaintext recovery file in this private repository. After building the bridge, run `./restore_camera_credentials.ps1` to restore the current Windows user runtime. See [private/README.md](private/README.md); do not publish credential values in logs or chat.
-```json
-{
-  "cameras": [
-    {
-      "deviceId": "ebbf5f6d98fba329a5ia3j",
-      "deviceName": "MonaiBabyCamera",
-      "ip": "192.168.1.209",
-      "rtspPath": "/MonaiBabyCamera"
-    }
-  ]
-}
-```
-
-### 2. Verify Hardware LAN Control
-Run the verification scripts to verify authenticated access to port 6668:
-```bash
-python research/test_control_led.py
-python research/test_control_ptz.py
-```
-
-### 3. Launch MediaMTX
-```bash
-mediamtx mediamtx.yml
-```
-
-### 4. Build and Run Bridge
-```bash
-cd bridge/tuya-ipc-terminal
-go build -o tuya-ipc-terminal.exe .
-```
-
-Return to the repository root and restore the authorized private camera backup, then start the bridge:
-```powershell
-Set-Location ../..
-.\restore_camera_credentials.ps1
-.\start_bridge.ps1
-```
-LAN command-32 signaling is the verified default. The camera RTC password is read from its device-specific Windows Credential Manager entry; a process environment override is supported. The diagnostic Android instance and phone are not needed for streaming.
-
-The saved `.tuya-data` session can supply web MQTT credentials; the native SDK signaling adapter uses its authenticated `LoginResult.Uid` for answer routing, independently of the broker's web MSID and the numeric Monai account ID. The installed session can subscribe to that native topic but has not obtained a camera answer. To use separately issued native Monai MQTT credentials, provision all of `MONAI_MQTT_BROKER_URL` (for example `ssl://m1-us.iotbing.com:8883`), `MONAI_MQTT_CLIENT_ID`, `MONAI_MQTT_USERNAME`, `MONAI_MQTT_PASSWORD`, and its `MONAI_ACCOUNT_UID`, plus the target `MONAI_MOTO_ID`. These must come from the same authorized session. Partial native configuration is rejected, and native identities are not rewritten into web identities. No TLS verification bypass is provided.
-
-Both modes implement authenticated conversation-0 startup and per-segment KCP authentication. LAN has real camera acceptance; MQTT remains unverified for this target.
-
-To verify the MediaMTX RTP ingest and RTSP playback transport independently of the camera, run this synthetic smoke test from the repository root:
-```powershell
-pwsh -NoProfile -File deploy/windows/tests/mediamtx_rtsp_smoke_test.ps1 -MediaMTXPath (Get-Command mediamtx.exe).Source
-```
-It starts an isolated temporary MediaMTX instance on loopback, sends synthetic HEVC PT95 RTP to the same configured RTP source port, sets up the video RTSP track, checks `DESCRIBE`/`SETUP`/`PLAY`, and removes its temporary files. A pass verifies transport wiring only; it does not verify camera signaling, decoded video, or the camera's audio codec mapping.
-
-### Browser viewing and camera quality
-
-Run MediaMTX from the repository root using `mediamtx.yml`; it starts and restarts the H264 relay automatically. AMD AMF and the installed FFmpeg are used on this PC. For another installation, set `MONAI_FFMPEG` and adjust the script path in MediaMTX configuration. `libx264` is an explicit script encoder fallback.
-
-Run `./deploy_browser.ps1` to install the tracked page into the local home portal. Open `http://MulattoTechBox/camera.html` and choose full resolution or 480p. Both modes are verified on the owner's wife's computer. The player reports actual decoded dimensions.
-
-Native camera quality: `./start_bridge.ps1 -Clarity 8` requests 4K (default), `4` requests 1080p, `2` requests 480p. The native Qt6 dropdown sends the same camera command through the local bridge control endpoint. Changing camera quality affects all viewers; browser quality selection affects only that viewer.
-
-The camera's HEVC PT95 millisecond timestamps become standard RTP PT96/90kHz for MediaMTX. The native RTSP path retains HEVC; derived browser paths use H264.
-
-For phones on the same Wi-Fi, use **http://192.168.1.243/camera.html**. The bare Windows hostname may not resolve on Android. Pixel playback has been confirmed. PTZ arrows move while pressed, stop on release, and have a 1.5-second movement cap.
-
-### Windows service package
-
-The `deploy/windows` folder contains WinSW definitions and install/uninstall scripts. The service package still needs its media-password provisioning/preflight updated and live validation before installation. The service identity needs its own camera-password provisioning plus local key, UID and P2P skill; another account cannot read the interactive user vault. No installed service or reboot behavior is claimed here. See the architecture document and current project state before deployment.
-
-### 5. Launch Monai Desktop Console
-```bash
-python src/monai_console.py
-```
-
----
-
-## 🛠️ Architecture
+## How the video reaches your screen
 
 ```mermaid
 flowchart LR
-    A[Monai Baby Monitor<br/>192.168.1.209] -- "Protocol 32 / UDP P2P" --> B[Monai-RTC Bridge<br/>tuya-ipc-terminal]
-    B -- "H.264 / H.265 Ingest" --> C[MediaMTX Server<br/>RTSP :8554]
-    C --> D[MonaiConsole.exe<br/>Desktop Monitor]
-    C --> E[Blue Iris / NVR]
-    C --> F[WebRTC / Browser]
-    D -- "PTZ Control DP 119<br/>(TCP 6668)" --> A
+    Camera[Monai camera] -->|LAN signaling and direct UDP| Native[Go bridge]
+    Native -->|Authenticate and decrypt AES/KCP| Media[HEVC video and PCM audio]
+    Media -->|Standard RTP| MTX[MediaMTX]
+    MTX -->|RTSP: HEVC and L16| Desktop[Qt6 console / NVR]
+    MTX --> Encode[FFmpeg: H.264 and Opus]
+    Encode --> Full[Full resolution]
+    Encode --> Low[480p]
+    Full --> Web[Browser / dashboard]
+    Low --> Web
 ```
+
+The verified signaling path is **Tuya 3.5 LAN command 32**, followed by direct LAN
+ICE and encrypted UDP media. MQTT signaling exists as an optional implementation
+but has not received a verified answer from this camera. Video does not depend on
+the diagnostic Android instance.
+
+See the [protocol reference](docs/PROTOCOL_REFERENCE.md) for packet layouts, key
+roles, startup commands, timestamp and byte-order conversions, PTZ stop behavior,
+music/AI data points, and the exact APK provenance.
+
+## Quick start
+
+### Requirements
+
+The current deployment was built with Go 1.23.9 and Python 3.12 on Windows.
+It uses MediaMTX, FFmpeg, PySide6, OpenCV, and NumPy. Browser encoding currently
+uses an AMD GPU through AMF; the relay script also offers an explicit `libx264`
+option for a separately configured deployment.
+
+```powershell
+python -m pip install PySide6 opencv-python numpy
+Set-Location bridge/tuya-ipc-terminal
+go build -o tuya-ipc-terminal.exe .
+Set-Location ../..
+```
+
+### Restore this camera's credentials
+
+This is a private repository. Its owner explicitly requested plaintext camera
+recovery material to be preserved here. See [private/README.md](private/README.md).
+
+```powershell
+./restore_camera_credentials.ps1
+```
+
+The restore script provisions the current Windows user. Runtime code reads the
+camera password from Windows Credential Manager and the local key from the user
+environment. Ephemeral ICE/AES/session records are evidence, not reusable sessions.
+
+### Start the media services
+
+Run MediaMTX from the repository root, then start the bridge in another terminal:
+
+```powershell
+mediamtx.exe ./mediamtx.yml
+```
+
+```powershell
+./start_bridge.ps1
+```
+
+The launcher defaults to 4K (`-Clarity 8`). Use `4` for 1080p or `2` for 480p.
+MediaMTX starts the browser relay automatically. On a different host, update the
+relay script path in `mediamtx.yml` and set `MONAI_FFMPEG` if FFmpeg is not discovered.
+These defaults describe the current single-camera installation.
+
+### Desktop console
+
+```powershell
+pythonw.exe ./src/monai_console.py
+```
+
+Use the quality selector to change the camera stream. Press and release PTZ arrows
+for movement. Listening starts muted; **Audio devices…** selects the output and
+stores the microphone choice for future talk support. Gain controls playback level.
+Unavailable lullaby and home-position controls are disabled.
+
+### Browser and phone
+
+For the existing home-portal deployment:
+
+```powershell
+./deploy_browser.ps1
+```
+
+Open **http://192.168.1.243/camera.html** on the local network. This address was
+verified on a Pixel over Wi-Fi. `http://MulattoTechBox/camera.html` also works on
+Windows machines that resolve that hostname; the router does not currently provide
+that name to Android.
+
+On another installation, serve `web/camera.html` from your gateway and configure
+its MediaMTX address. The page's quality selector changes only that viewer's feed.
+The native camera quality selector affects every viewer.
+
+## Streams
+
+| Path | Video | Audio | Intended use |
+| --- | --- | --- | --- |
+| `rtsp://127.0.0.1:8554/MonaiBabyCamera` | Native HEVC, up to 4K | L16, 16 kHz mono | Desktop / RTSP viewer / NVR |
+| `rtsp://127.0.0.1:8554/MonaiBabyCameraBrowser` | H.264, actual camera resolution | Opus | Full-resolution browser relay |
+| `rtsp://127.0.0.1:8554/MonaiBabyCamera480` | H.264, 480 lines | Opus | Lower-bandwidth browser relay |
+
+Use the gateway's LAN address instead of `127.0.0.1` from another device.
+MediaMTX serves WebRTC on port **9889**. RTP ingest and desktop control stay on
+loopback ports **10000** and **10001**. No public internet exposure was added.
+
+## A shared dashboard, without camera-specific UI assumptions
+
+The [fleet contract](docs/PROTOCOL_REFERENCE.md#5-fleet-architecture-contract)
+separates camera adapters, media delivery, controls, and analysis:
+
+- **Adapters:** camera identity, authentication, streams, PTZ, audio, settings, and capabilities.
+- **Gateway:** named RTSP/WebRTC streams and compatible viewing variants.
+- **Dashboard:** camera selection and common controls, with supported vendor features exposed separately.
+- **Baby activity:** future Sprout Track / Baby Buddy integration and a local baby-awake analysis overlay.
+- **Home integration:** a future HomeKit or other home-platform connector, with compatibility verified per target.
+
+Wyze/Axis support depends on the actual models and available protocols. Monai's
+keys, data points, and AES/KCP details stay inside its adapter. The planned overlay
+should preserve original video and emit timestamped state/confidence alongside
+an optional rendered view.
+
+## Roadmap
+
+The [expanded engineering roadmap](docs/ROADMAP.md) tracks the completed protocol,
+runtime, media, browser, control, and recovery work, along with the remaining
+acceptance gates. The original seven GitHub issues are historical umbrellas; their
+closed state does not mean full app parity or deployment acceptance.
+
+## Verification
+
+```powershell
+Set-Location bridge/tuya-ipc-terminal
+go test ./...
+go vet ./...
+Set-Location ../..
+python -m unittest discover -s src -p 'test_*.py'
+./deploy/windows/tests/mediamtx_rtsp_smoke_test.ps1 -MediaMTXPath (Get-Command mediamtx.exe).Source
+```
+
+The smoke test starts an isolated MediaMTX instance, verifies video/audio RTSP
+setup and RTP delivery, and checks unchanged PCM bytes. Synthetic tests establish
+transport behavior, not audible quality or physical camera acceptance. See
+[current state](docs/00-project-memory/current-state.md) for the live evidence and limits.
+
+## Repository guide
+
+| Location | Contents |
+| --- | --- |
+| `bridge/tuya-ipc-terminal/` | Go signaling, cryptography, ICE, KCP, media and camera controls |
+| `src/` | Qt6 console, playback, status and device controls |
+| `web/` | Browser viewer |
+| `research/` | Reproducible APK inspection and authorized tracing tools |
+| `private/` | Owner-authorized camera recovery material |
+| `deploy/windows/` | Service packaging and isolated transport checks; installed service not accepted yet |
+| `docs/PROTOCOL_REFERENCE.md` | Detailed wire protocol, conversions, control mappings and fleet boundaries |
+| `docs/00-project-memory/` | Durable state, verification boundaries and continuation point |
+
+Contributor and AI attribution rules are in [CONTRIBUTING.md](CONTRIBUTING.md).

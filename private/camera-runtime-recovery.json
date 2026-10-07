@@ -1,0 +1,216 @@
+{
+  "targetDeviceId": "ebbf5f6d98fba329a5ia3j",
+  "source": "Owner-authorized Monai Diagnostic com.monaibaby.app target IPC preferences",
+  "capturedDate": "2026-10-07",
+  "sourceSHA256": "81e8f13aee9d6dc55541b395f93b5a95bb2f3c527f24492927b40079f1a41f9d",
+  "notice": "Private recovery evidence. Session/ICE/AES fields expire and must be renegotiated, not replayed. Contains plaintext camera authentication material as explicitly requested by owner.",
+  "entries": {
+    "ebbf5f6d98fba329a5ia3j_ipc_config": {
+      "audioAttributes": {
+        "callMode": [
+          1,
+          2
+        ],
+        "hardwareCapability": [
+          1,
+          2
+        ]
+      },
+      "auth": "3gsVLXJbdHIHiSMoonIvzxpzRMj7cNJQeUwahVzA5Lg=",
+      "id": "ebbf5f6d98fba329a5ia3j",
+      "is4GDevice": false,
+      "isCloudP2P": false,
+      "isLowPower": false,
+      "maxZoomInTimes": 0,
+      "motoId": "signaling14763",
+      "p2pConfig": {
+        "auth": "3gsVLXJbdHIHiSMoonIvzxpzRMj7cNJQeUwahVzA5Lg=",
+        "expire": 1791448905,
+        "ices": [
+          {
+            "urls": "stun:44.253.4.92:3478"
+          },
+          {
+            "urls": "stun:[2600:1f14:305f:5a06:31cd:c03d:65fa:516f]:3478"
+          },
+          {
+            "credential": "5mrhCHYpCR0Bl1V5PTFrR8sO7NY=",
+            "ttl": 36000,
+            "urls": "turn:15.204.75.81:3478",
+            "username": "1791448905:ebbf5f6d98fba329a5ia3j"
+          }
+        ],
+        "is_cacheable": false,
+        "log": {
+          "api": "thing.m.rtc.log",
+          "interval": 60,
+          "level": 2,
+          "size": 1024,
+          "tcp": {
+            "address": "44.232.165.99",
+            "addressV6": "2600:1f14:305f:5a02:f68:3473:f696:6a46",
+            "domain": "wework-18-us.stream.iot-11.com",
+            "key": "6e9d446e4a2d2cdc",
+            "port": 9093
+          },
+          "topic": "/av/moto/log"
+        },
+        "motoId": "signaling14763",
+        "preconnect": true,
+        "session": {
+          "aesKey": "58563077666b594b4b34715568515874",
+          "aes_key": "58563077666b594b4b34715568515874",
+          "devId": "ebbf5f6d98fba329a5ia3j",
+          "expire": 1791448905,
+          "icePassword": "AK7OmotR43N3r0yRo6sIkzAM",
+          "iceUfrag": "ehVF",
+          "is_cacheable": false,
+          "preconnect": true,
+          "sessionId": "ebbf5f6d98fba329a5ia3j1791412905BYnV23eD",
+          "skill": {
+            "cloudP2P": 0,
+            "p2p": 0,
+            "security_ability": 30
+          },
+          "traceId": "1a6902fe-d442-4345-a71a-200236bee840",
+          "uid": "az1782773354073lVY4U"
+        },
+        "skill": {
+          "cloudP2P": 0,
+          "p2p": 0,
+          "security_ability": 30
+        },
+        "tcpRelay": {
+          "credential": "EZb3e2AeEncCNXhsK8EBy9duVtg=",
+          "domain": "localhost",
+          "sessionId": "ebbf5f6d98fba329a5ia3j17914489058hmSPwMv",
+          "urls": [
+            "tcp4:15.204.79.232:1443"
+          ],
+          "username": "1791448905:ebbf5f6d98fba329a5ia3j"
+        },
+        "transmission": "kcp"
+      },
+      "p2pId": "",
+      "p2pPolicy": 0,
+      "p2pSpecifiedType": 4,
+      "p2pType": 4,
+      "password": "adc58a36",
+      "portGuess": {
+        "frequency": 10,
+        "interval": 30,
+        "mode": 0,
+        "range": 200
+      },
+      "sessionTid": "1a6902fe-d442-4345-a71a-200236bee840_ebbf5f6d98fba329a5ia3j",
+      "skill": "{\"v\":2,\"sdk_version\":\"6.2.13\",\"channel_num\":1,\"localStorage\":81799,\"video_num\":3,\"security_ability\":30}",
+      "supportWebrtcRecord": false,
+      "supportsWebrtc": false,
+      "timeZoneId": "America/Chicago",
+      "upgradeRelay": false,
+      "vedioClarity": 4,
+      "vedioClaritys": [
+        2,
+        4,
+        8
+      ]
+    },
+    "camera_config_infoebbf5f6d98fba329a5ia3j": {
+      "audioAttributes": {
+        "callMode": [
+          1,
+          2
+        ],
+        "hardwareCapability": [
+          1,
+          2
+        ]
+      },
+      "id": "ebbf5f6d98fba329a5ia3j",
+      "localStorage": 81799,
+      "maxZoomInTimes": 0,
+      "p2PConfigStr": "{\"auth\":\"3gsVLXJbdHIHiSMoonIvzxpzRMj7cNJQeUwahVzA5Lg=\",\"expire\":1791445066,\"ices\":[{\"urls\":\"stun:44.241.28.226:3478\"},{\"urls\":\"stun:[2600:1f14:305f:5a06:5ce7:2859:190:e63f]:3478\"},{\"credential\":\"5EqoYBTgFDP2fcbCH2rv5xadBqs=\",\"ttl\":36000,\"urls\":\"turn:15.204.74.192:3478\",\"username\":\"1791445066:ebbf5f6d98fba329a5ia3j\"}],\"is_cacheable\":false,\"log\":{\"api\":\"thing.m.rtc.log\",\"interval\":60,\"level\":2,\"size\":1024,\"tcp\":{\"address\":\"52.41.226.87\",\"addressV6\":\"2600:1f14:305f:5a01:d749:840a:7f81:618a\",\"domain\":\"wework-14-us.stream.iot-11.com\",\"key\":\"6e9d446e4a2d2cdc\",\"port\":9093},\"topic\":\"/av/moto/log\"},\"motoId\":\"signaling14764\",\"preconnect\":true,\"session\":{\"aesKey\":\"51766f715869304b736c4c44636d5a73\",\"aes_key\":\"51766f715869304b736c4c44636d5a73\",\"devId\":\"ebbf5f6d98fba329a5ia3j\",\"expire\":1791445066,\"icePassword\":\"rUbiVOVCJXWNCb6djKQEYXqc\",\"iceUfrag\":\"3bR1\",\"is_cacheable\":false,\"preconnect\":true,\"sessionId\":\"ebbf5f6d98fba329a5ia3j17914090666okbZNMd\",\"skill\":{\"cloudP2P\":0,\"p2p\":0,\"security_ability\":30},\"traceId\":\"06e3872b-0d1d-4a39-ad86-629ab8695681\",\"uid\":\"az1782773354073lVY4U\"},\"skill\":{\"cloudP2P\":0,\"p2p\":0,\"security_ability\":30},\"tcpRelay\":{\"credential\":\"3Wf0YgkTIRuJemSlt8DUsZkhl/s=\",\"domain\":\"localhost\",\"sessionId\":\"ebbf5f6d98fba329a5ia3j1791445066owkQzysa\",\"urls\":[\"tcp4:15.204.77.209:1443\"],\"username\":\"1791445066:ebbf5f6d98fba329a5ia3j\"},\"transmission\":\"kcp\"}",
+      "p2pConfig": {
+        "auth": "3gsVLXJbdHIHiSMoonIvzxpzRMj7cNJQeUwahVzA5Lg=",
+        "expire": 1791445066,
+        "ices": [
+          {
+            "urls": "stun:44.241.28.226:3478"
+          },
+          {
+            "urls": "stun:[2600:1f14:305f:5a06:5ce7:2859:190:e63f]:3478"
+          },
+          {
+            "credential": "5EqoYBTgFDP2fcbCH2rv5xadBqs=",
+            "ttl": 36000,
+            "urls": "turn:15.204.74.192:3478",
+            "username": "1791445066:ebbf5f6d98fba329a5ia3j"
+          }
+        ],
+        "is_cacheable": false,
+        "log": {
+          "api": "thing.m.rtc.log",
+          "interval": 60,
+          "level": 2,
+          "size": 1024,
+          "tcp": {
+            "address": "52.41.226.87",
+            "addressV6": "2600:1f14:305f:5a01:d749:840a:7f81:618a",
+            "domain": "wework-14-us.stream.iot-11.com",
+            "key": "6e9d446e4a2d2cdc",
+            "port": 9093
+          },
+          "topic": "/av/moto/log"
+        },
+        "motoId": "signaling14764",
+        "preconnect": true,
+        "session": {
+          "aesKey": "51766f715869304b736c4c44636d5a73",
+          "aes_key": "51766f715869304b736c4c44636d5a73",
+          "devId": "ebbf5f6d98fba329a5ia3j",
+          "expire": 1791445066,
+          "icePassword": "rUbiVOVCJXWNCb6djKQEYXqc",
+          "iceUfrag": "3bR1",
+          "is_cacheable": false,
+          "preconnect": true,
+          "sessionId": "ebbf5f6d98fba329a5ia3j17914090666okbZNMd",
+          "skill": {
+            "cloudP2P": 0,
+            "p2p": 0,
+            "security_ability": 30
+          },
+          "traceId": "06e3872b-0d1d-4a39-ad86-629ab8695681",
+          "uid": "az1782773354073lVY4U"
+        },
+        "skill": {
+          "cloudP2P": 0,
+          "p2p": 0,
+          "security_ability": 30
+        },
+        "tcpRelay": {
+          "credential": "3Wf0YgkTIRuJemSlt8DUsZkhl/s=",
+          "domain": "localhost",
+          "sessionId": "ebbf5f6d98fba329a5ia3j1791445066owkQzysa",
+          "urls": [
+            "tcp4:15.204.77.209:1443"
+          ],
+          "username": "1791445066:ebbf5f6d98fba329a5ia3j"
+        },
+        "transmission": "kcp"
+      },
+      "p2pId": "",
+      "p2pPolicy": 0,
+      "p2pSpecifiedType": 4,
+      "password": "adc58a36",
+      "sessionTid": "06e3872b-0d1d-4a39-ad86-629ab8695681_ebbf5f6d98fba329a5ia3j",
+      "skill": "{\"v\":2,\"sdk_version\":\"6.2.13\",\"channel_num\":1,\"localStorage\":81799,\"video_num\":3,\"security_ability\":30}",
+      "vedioClarity": 4,
+      "vedioClaritys": [
+        2,
+        4,
+        8
+      ],
+      "videoNum": 3
+    }
+  }
+}

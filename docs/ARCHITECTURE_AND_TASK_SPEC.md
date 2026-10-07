@@ -5,7 +5,12 @@
 
 ---
 
+The current delivery plan and remaining acceptance gates are in [ROADMAP.md](ROADMAP.md). The original task headings below are historical investigation context.
+
 ## Current authority: native video milestone (2026-10-07)
+
+The detailed, current protocol and camera-fleet contract is [PROTOCOL_REFERENCE.md](PROTOCOL_REFERENCE.md). Audio now has a verified PCM16/16k mono transport but remains audibly hollow compared with the official app. PTZ stop is physically accepted. Future Wyze/Axis adapters and baby-awake analysis must share the gateway/console without inheriting Monai protocol assumptions.
+
 
 This section supersedes earlier unverified roadmap statements below. Corrected LAN command 32 returns a real answer and ICE candidates. Native AUTH with the exact target RTC password produces authenticated HEVC RTP PT95. MediaMTX and Qt6 decode 1920x1080 video: 382 frames / 30.05 seconds from a fresh vault-backed launch after phone playback and diagnostic Android were closed. LAN is the default. MQTT has no target-answer acceptance.
 
@@ -24,14 +29,14 @@ Evidence: official Monai APK (`C:/Tools/Dev/monai-service/research/monai_base.ap
 | Capability | App evidence | Implementation boundary |
 | --- | --- | --- |
 | Live/clarity | IPCDevice.startPreview/setVideoClarity/getSupportClaritys | Native video and 2/4/8 quality verified |
-| PTZ | IPCDevice.startMoveCamera/stopMoveCamera; PTZDPModel ptz_control/ptz_stop | DP119 ACK observed; exact schema and motor/stop acceptance pending |
-| Talk/listen | IPCDevice.setMute/startAudioTalk/stopAudioTalk | Audio codec/rate and native control still needed |
+| PTZ | IPCDevice.startMoveCamera/stopMoveCamera; PTZDPModel ptz_control/ptz_stop | DP119 direction plus boolean DP116 stop; owner accepted press/release |
+| Talk/listen | IPCDevice.setMute/startAudioTalk/stopAudioTalk | PCM16/16k mono received; audible quality and talk still pending |
 | Snapshot/record | IPCDevice.snapshot/startRecord/stopRecord | Qt local save exists; recording acceptance and robust lifecycle pending |
 | Playback | HDPlaybackActivity; IPCDevice.queryRecordDaysByMonth/queryRecordTimeSliceByDay | P2P media plus cloud/device metadata; not implemented |
 | Cry detection/comfort | CryDetectionActivity; AISettingsActivity.parseCriesAndComfort; DP250 | Payload schema/defaults need runtime evidence |
 | Face covering | FaceDetectionActivity; parseFaceDetection; DP251 references | Payload schema/defaults need runtime evidence |
 | Sleep | SleepModeActivity.writeSleepDp249; sleep timelines/APIs | DP249 plus cloud analytics |
-| Soothing/music | CrySoothingActivity.publishComfortToDP/publishTimesToDP; DP248 references | Device payload plus cloud music/config |
+| Soothing/music | HDSoothe DP248 music; CrySoothingActivity DP250 comfort/schedule | Device payload plus cloud music/config |
 | Ambient/night light | AmbientLightSettingActivity.writeDp255WithMutation; DP132 night mode log | DP255 JSON and DP132 mapping need target readback |
 | Volume/tracking/fence | sendVolumeDp; AutoTrackingBottomSheet; BTVirtualFenceActivity | Target schema and payloads pending |
 | Privacy/alerts | checkPrivacyPeriod/parsePrivacyPeriods; NotificationSettingsActivity | Cloud configuration and notifications |
@@ -116,7 +121,7 @@ When the viewer and camera share the same local subnet (`192.168.1.x`):
 4. The target responds with a Type 32 transport ACK (return code zero). Repeated live attempts have not received an answer or media from this TCP path; the ACK is not evidence of a negotiated stream.
 5. This completely bypasses the internet and cloud servers for the video payload.
 
-### Mode B: MQTT Signaling with Direct LAN Media (Current Target Path)
+### Mode B: MQTT Signaling with Direct LAN Media (Optional; target answer unverified)
 The 2026-10-07 user directive selects this signaling route even when viewer and camera share a LAN:
 1. The client connects to Monai MQTT broker `m1-us.iotbing.com:8883` (or `m1.tuyaus.com`).
 2. Publishes WebRTC Offer to topic `/av/moto/{motoId}/u/ebbf5f6d98fba329a5ia3j`.
@@ -129,7 +134,10 @@ Capture-backed framing correction: standard KCP headers use command byte 4. A 20
 
 ---
 
-## 5. Implementation Roadmap for Codex / Luna / Sol / Astra
+## 5. Historical implementation roadmap
+
+The following roadmap records earlier investigation assumptions and is retained for provenance. Its timeout/H264/PCMU and pending-PTZ claims are superseded by the current authority above and [PROTOCOL_REFERENCE.md](PROTOCOL_REFERENCE.md). Do not use historical failures as current blockers.
+
 
 The bridge codebase is located in `bridge/tuya-ipc-terminal`.
 
@@ -161,7 +169,7 @@ The bridge codebase is located in `bridge/tuya-ipc-terminal`.
 - `pkg/lanmedia.RTPMediaBridge` joins the UDP receiver to the MediaMTX RTP publisher. `mediamtx.yml` maps the RTP source on `127.0.0.1:10000` to `rtsp://127.0.0.1:8554/MonaiBabyCamera`.
 - MediaMTX v1.21.1 loaded an isolated configuration derived from this RTP path, accepted synthetic H.264 and PCMU RTP on the shared `udp+rtp` source port, returned RTSP `DESCRIBE` and video/audio `SETUP` plus `PLAY` with 200, and sent interleaved video and audio RTP to the test client. The test used alternate ports and stopped its temporary server. Synthetic transport does not prove camera decoding, live playback, or Monai audio codec compatibility.
 
-### Current implementation boundary
+### Historical implementation boundary (superseded)
 - MQTT now connects the native conversation-0 AUTH/version/video-start sender to media reception. It requires `MONAI_CAMERA_PASSWORD` from the target `rtc.config` and the 16-byte device local key. Startup ACKs validate all per-segment authentication tags before changing sender state; retries and cancellation join workers before key cleanup. Native MQTT credentials can be supplied together through `MONAI_MQTT_BROKER_URL`, `MONAI_MQTT_CLIENT_ID`, `MONAI_MQTT_USERNAME`, `MONAI_MQTT_PASSWORD`, and the matching `MONAI_ACCOUNT_UID`; native mode uses `MONAI_MOTO_ID` and does not rewrite identities to a web account. The current saved generic session has not produced a target answer. This implementation is locally tested and not yet live-video proof.
 - Legacy `rtsp lan-start --signaling lan` wires the Type 3.5 session directly to the LAN 302 offer/answer, local ICE host candidate, AES/KCP media receiver, and MediaMTX RTP publisher. It uses the account UID supplied through `--account-uid` or `MONAI_ACCOUNT_UID`, requires an explicit target-camera `--p2p-skill`, and reads the local key from `MONAI_CAMERA_LOCAL_KEY` (or a named environment variable); the key is not accepted as a process argument. The LAN offer includes the issue-requested `stream_type: 0`, fresh session/trace IDs, and optional `moto_id` / `sub_dev_id` values through `MONAI_MOTO_ID` and `MONAI_SUB_DEVICE_ID`. The archived LAN-tagged offer from a different device used empty values for those IDs and omitted `stream_type`; it does not confirm those details for this Monai camera. The bridge no longer substitutes `1635` from a related camera. Captured LAN `token`, `tcp_token`, and `log` JSON can be supplied through `MONAI_LAN_TOKEN_JSON`, `MONAI_LAN_TCP_TOKEN_JSON`, and `MONAI_LAN_LOG_JSON`; values are read from the environment and are not logged. The default local STUN token is serialized under the observed `msg.token` field. Cloud `P2PConfig.Ices` is not assumed to be equivalent to the LAN token. Heartbeats run every five seconds, and the runner retries failed sessions with bounded backoff. Do not treat unit tests or synthetic MediaMTX traffic as live-camera acceptance.
 - The media receiver consumes separate KCP video and audio conversations and forwards both RTP streams to the single MediaMTX RTP source port, as required by the `udp+rtp` listener. The checked-in SDP declares H.264 video plus PCMU/PCMA audio on that shared port. The Monai camera's negotiated audio payload type and codec are still unknown; AAC requires matching live SDP/codec evidence before it can be declared.

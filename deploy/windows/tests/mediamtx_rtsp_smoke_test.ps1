@@ -81,18 +81,19 @@ function Send-RtpNal(
     [System.Net.IPEndPoint]$Target,
     [byte[]]$Nal,
     [int]$Sequence,
-    [uint32]$Timestamp
+    [uint32]$Timestamp,
+    [byte]$PayloadType = 96
 ) {
     $packet = [byte[]]::new(12 + $Nal.Length)
     $packet[0] = 0x80
-    $packet[1] = 0xE0 # marker plus the standard HEVC output payload type 96
+    $packet[1] = [byte](0x80 -bor $PayloadType)
     $packet[2] = [byte](($Sequence -shr 8) -band 255)
     $packet[3] = [byte]($Sequence -band 255)
     $packet[4] = [byte](($Timestamp -shr 24) -band 255)
     $packet[5] = [byte](($Timestamp -shr 16) -band 255)
     $packet[6] = [byte](($Timestamp -shr 8) -band 255)
     $packet[7] = [byte]($Timestamp -band 255)
-    $packet[11] = 42
+    $packet[11] = [byte](42 + $PayloadType - 96)
     [Array]::Copy($Nal, 0, $packet, 12, $Nal.Length)
     [void]$Socket.Send($packet, $packet.Length, $Target)
 }
@@ -118,6 +119,7 @@ try {
         'hls: yes' = 'hls: no'
         'source: udp+rtp://127.0.0.1:10000' = "source: udp+rtp://127.0.0.1:$videoPort"
         'm=video 10000 RTP/AVP 96' = "m=video $videoPort RTP/AVP 96"
+        'm=audio 10000 RTP/AVP 97' = "m=audio $videoPort RTP/AVP 97"
     }
     foreach ($entry in $replacements.GetEnumerator()) {
         if (-not $config.Contains($entry.Key)) { throw "Expected MediaMTX setting is missing: $($entry.Key)" }
@@ -174,7 +176,7 @@ try {
     $videoSection = [regex]::Match($describe.Body, '(?ims)^m=video\b.*?(?=^m=|\z)')
     $audioSection = [regex]::Match($describe.Body, '(?ims)^m=audio\b.*?(?=^m=|\z)')
     if (-not $videoSection.Success) { throw 'DESCRIBE response SDP has no video track.' }
-    if ($audioSection.Success) { throw 'The verified video-only source must not advertise an unverified audio codec.' }
+    if (-not $audioSection.Success -or $audioSection.Value -notmatch 'a=rtpmap:97 L16/16000') { throw 'DESCRIBE must advertise the measured L16/16000 audio profile.' }
     if ($videoSection.Value -notmatch 'a=rtpmap:96 H265/90000') { throw 'DESCRIBE does not advertise the verified HEVC payload type.' }
     $videoTrack = [regex]::Match($videoSection.Value, '(?im)^a=control:(trackID=\d+)')
     if (-not $videoTrack.Success) { throw 'DESCRIBE response SDP has no video control URL.' }
@@ -190,6 +192,14 @@ try {
     $session = $Matches[1]
     Write-Verbose "Video SETUP=200 ($($videoSetup.Header -split '\r?\n' | Where-Object { $_ -match '(?i)^Transport:' }))"
 
+    $audioTrack = [regex]::Match($audioSection.Value, '(?im)^a=control:(trackID=\d+)')
+    if (-not $audioTrack.Success) { throw 'Audio track control URL missing.' }
+    $audioTrackUrl = "$baseUrl/$($audioTrack.Groups[1].Value)"
+    Write-RTSPRequest $stream ("SETUP $audioTrackUrl RTSP/1.0" + $crlf + 'CSeq: 3' + $crlf +
+        "Session: $session" + $crlf + 'Transport: RTP/AVP/TCP;unicast;interleaved=2-3' + $crlf + $crlf)
+    $audioSetup = Read-RTSPResponse $stream
+    if (-not $audioSetup.Header.StartsWith('RTSP/1.0 200')) { throw 'Audio SETUP failed.' }
+
     Write-RTSPRequest $stream ("PLAY $baseUrl RTSP/1.0" + $crlf + 'CSeq: 4' + $crlf +
         "Session: $session" + $crlf + 'Range: npt=0.000-' + $crlf + $crlf)
     $play = Read-RTSPResponse $stream
@@ -198,10 +208,12 @@ try {
 
     for ($index = 0; $index -lt 24; $index++) {
         Send-RtpNal $udp $udpTarget $nals[$index % 3] (13 + $index) ([uint32](21000 + 3000 * [math]::Floor($index / 3)))
+        Send-RtpNal $udp $udpTarget ([byte[]](0x12, 0x34, 0xfe, 0xdc)) (1 + $index) ([uint32](16000 + 2 * $index)) 97
         Start-Sleep -Milliseconds 15
     }
     $receivedVideoRtp = $false
-    for ($attempt = 0; $attempt -lt 64 -and -not $receivedVideoRtp; $attempt++) {
+    $receivedAudioRtp = $false
+    for ($attempt = 0; $attempt -lt 128 -and -not ($receivedVideoRtp -and $receivedAudioRtp); $attempt++) {
         try { $marker = $stream.ReadByte() }
         catch {
             $mediaLogs = @(
@@ -218,12 +230,17 @@ try {
         if ($channel -eq 0 -and $frame.Length -ge 12 -and ($frame[0] -band 0xc0) -eq 0x80 -and ($frame[1] -band 0x7f) -eq 96) {
             $receivedVideoRtp = $true
         }
+        if ($channel -eq 2 -and $frame.Length -ge 16 -and ($frame[1] -band 0x7f) -eq 97) {
+            if ($frame[12] -ne 0x12 -or $frame[13] -ne 0x34 -or $frame[14] -ne 0xfe -or $frame[15] -ne 0xdc) { throw 'Audio PCM bytes changed during transport.' }
+            $receivedAudioRtp = $true
+        }
     }
     if (-not $receivedVideoRtp) { throw 'RTSP PLAY returned 200 but no interleaved video RTP arrived.' }
+    if (-not $receivedAudioRtp) { throw 'RTSP PLAY returned 200 but no interleaved audio RTP arrived.' }
 
     Write-Output 'MediaMTX RTP/RTSP smoke test: PASS'
-    Write-Output 'DESCRIBE=200 SETUP(video)=200 PLAY=200 interleaved-HEVC-RTP=received'
-    Write-Output 'Synthetic packets verify transport only; camera decoding and audio codec mapping are not tested.'
+    Write-Output 'DESCRIBE=200 SETUP(video,audio)=200 PLAY=200 HEVC+L16 RTP=received PCM bytes=unchanged'
+    Write-Output 'Synthetic packets verify transport only; audible camera quality is not tested.'
 } finally {
     if ($udp) { $udp.Dispose() }
     if ($client) { $client.Dispose() }

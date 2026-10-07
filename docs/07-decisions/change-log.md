@@ -6,6 +6,15 @@ Skip when: You only need the active task or current state.
 
 ## 2026-10-07
 
+- Owner-requested closeout: stop implementation after publishing this checkpoint to private main. Rebuilt the README and added ROADMAP.md with detailed completed engineering workstreams, thirteen deferred deliverables, acceptance gates and a mapping from the original seven closed issues. Future direction includes a common Monai/Wyze/Axis dashboard and Sprout Track, Baby Buddy, HomeKit or similar connectors; none of those integrations is claimed implemented.
+- Final verification: Go tests/vet/build, 15 Python tests and isolated HEVC+L16 RTSP transport pass. Rebuilt native runtime serves 3840x2160 HEVC; compatible browser relays serve 3840x2160 and 854x480 H264 with Opus. Qt audio writes 257,024 bytes in an 8-second probe without overruns/errors. Audio fidelity remains unresolved against the clear official app.
+- Closeout fixes: preserve partial PCM writes, use the actual QtAudio enum namespace and an explicit zero-argument state slot, and bound FFmpeg startup probing. Disabled the unimplemented lullaby button. Restored diagnostic Android root flags to disabled. Preserved target runtime recovery records under the owner-authorized private recovery directory.
+- Current APK correction: DP248 action 2 is stop/close (closeBarPermanently); action 1 pauses and action 0 plays/resumes. Physical catalog playback and talk remain unverified.
+
+- Audio receive: native query2 returned [0,1,129,3,1,0]. Verified16kHz mono PCM16; convert little-endian PT99/ms to network L16 PT97/16kHz. Native RTSP exposes HEVC+LPCM; browser relays expose H264+Opus. Decode48000samples/3s succeeded. User hears audio but reports hollow/distorted quality in console AND Pixel browser; official Monai sounds clear. A4000sample exact roundtrip match and sequence/timestamp checks narrow remaining diagnosis; audio is not accepted complete.
+- Qt audio: use resolved FFmpeg plus selectable QAudioSink output, microphone/output settings, gain and bounded limiter.13Python tests and Go tests/vet pass. Microphone transmission remains pending.
+- Documentation: added PROTOCOL_REFERENCE.md preserving wire framing/conversions, target DP mapping, APK method provenance, talk packet layout and camera-fleet adapter/overlay boundaries. Explicit owner requirement: common Monai/Wyze/Axis interface and future baby-awake overlay; do not claim other-camera support yet.
+
 - PTZ repair: direction-only control caused continuous motor motion. Added typed DP116 stop, bounded movement, release/EOF handling, a fresh stop context on cancellation, and asynchronous STATUS-frame filtering. Hardware ACKs and owner physical acceptance now confirm stopping. Full Go tests/vet and9Python tests passed.
 - Pixel Wi-Fi diagnosis: LAN-IP HTTP and WebRTC work; router DNS has no bare Windows hostname. Owner confirmed moving video at http://192.168.1.243/camera.html.
 - Audio remains active: PT99 live measurements show512bytes/16ms and PCM-like samples; query metadata before publishing audio. User requests listen, selectable microphone/talk, and lullabies; existing placeholders are not acceptance.

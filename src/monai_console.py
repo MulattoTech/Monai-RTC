@@ -34,6 +34,7 @@ BRIDGE_EXE = os.environ.get(
 )
 from console_status import format_status_badge
 from console_controls import ControlWorker
+from console_audio import AudioMonitor, AudioDeviceDialog
 
 os.makedirs(SNAPSHOT_DIR, exist_ok=True)
 os.makedirs(RECORDING_DIR, exist_ok=True)
@@ -461,8 +462,23 @@ class MonaiConsole(QMainWindow):
         self.audio_btn = QPushButton("🔇 Audio Listen: MUTE")
         self.audio_btn.clicked.connect(self.toggle_audio)
         audio_layout.addWidget(self.audio_btn)
+        self.audio_monitor = AudioMonitor(RTSP_URL, self)
+        self.audio_monitor.state.connect(self.audio_state)
+        self.listen_gain = QSlider(Qt.Orientation.Horizontal)
+        self.listen_gain.setRange(0, 24)
+        self.listen_gain.setValue(12)
+        self.listen_gain.setToolTip('Listening gain in dB, with a limiter')
+        self.gain_label = QLabel('Listen gain: +12 dB')
+        self.listen_gain.valueChanged.connect(self.set_listen_gain)
+        audio_layout.addWidget(self.gain_label)
+        audio_layout.addWidget(self.listen_gain)
+        self.audio_settings_btn = QPushButton('Audio devices…')
+        self.audio_settings_btn.clicked.connect(self.audio_settings)
+        audio_layout.addWidget(self.audio_settings_btn)
 
-        self.lullaby_btn = QPushButton("🎵 Play Lullaby")
+        self.lullaby_btn = QPushButton("🎵 Lullabies · not available yet")
+        self.lullaby_btn.setEnabled(False)
+        self.lullaby_btn.setToolTip("Music selection and camera playback are not available yet.")
         self.lullaby_btn.clicked.connect(self.trigger_lullaby)
         audio_layout.addWidget(self.lullaby_btn)
 
@@ -478,7 +494,7 @@ class MonaiConsole(QMainWindow):
         diag_layout.addWidget(self.cam_ip_label)
         diag_layout.addWidget(QLabel("<b>Protocol:</b> Tuya WebRTC P2P (UDP)"))
         diag_layout.addWidget(QLabel("<b>RTSP Port:</b> 8554 (MediaMTX)"))
-        diag_layout.addWidget(QLabel("<b>WebRTC Port:</b> 1984 (go2rtc)"))
+        diag_layout.addWidget(QLabel("<b>WebRTC Port:</b> 9889 (MediaMTX)"))
 
         self.latency_label = QLabel("<b>Frame Read Wait:</b> measuring…")
         diag_layout.addWidget(self.latency_label)
@@ -612,22 +628,29 @@ class MonaiConsole(QMainWindow):
             worker.release()
 
     def toggle_audio(self):
-        if getattr(self, "audio_process", None) is not None and self.audio_process.poll() is None:
-            self.audio_process.terminate()
-            self.audio_process = None
-            self.audio_btn.setText("🔇 Audio Listen: MUTE")
-            return
         try:
-            self.audio_process = subprocess.Popen(
-                ["ffplay", "-nodisp", "-vn", "-rtsp_transport", "tcp", RTSP_URL],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            self.audio_btn.setText("🔊 Audio Listen: ON")
-        except OSError as error:
-            self.audio_process = None
-            self.statusBar().showMessage(f"Audio playback requires ffplay: {error}", 5000)
+            if self.audio_monitor.worker is not None:
+                self.audio_monitor.stop()
+                self.audio_btn.setText('🔇 Audio Listen: MUTE')
+            else:
+                self.audio_btn.setText('Audio Listen: connecting…')
+                self.audio_monitor.start()
+        except Exception as error:
+            self.statusBar().showMessage(f'Audio: {error}', 8000)
+
+    @Slot(bool, str)
+    def audio_state(self, active, message):
+        self.audio_btn.setText('🔊 Audio Listen: ON' if active else '🔇 Audio Listen: MUTE')
+        self.statusBar().showMessage(message, 6000)
+
+    def set_listen_gain(self, db):
+        self.audio_monitor.gain = 10 ** (db / 20)
+        self.gain_label.setText(f'Listen gain: +{db} dB')
+
+    def audio_settings(self):
+        dialog = AudioDeviceDialog(self)
+        if dialog.exec() and self.audio_monitor.worker is not None:
+            self.audio_monitor.start()
 
     def trigger_lullaby(self):
         self.statusBar().showMessage("Lullaby DP 248 control is not implemented yet", 5000)
@@ -646,8 +669,12 @@ class MonaiConsole(QMainWindow):
                 self.statusBar().showMessage('Waiting for camera control to stop safely')
                 event.ignore()
                 return
-        if getattr(self, "audio_process", None) is not None and self.audio_process.poll() is None:
-            self.audio_process.terminate()
+        try:
+            self.audio_monitor.stop()
+        except RuntimeError as error:
+            self.statusBar().showMessage(str(error), 8000)
+            event.ignore()
+            return
         self.thread.stop()
         if hasattr(self, 'discovery_thread'):
             self.discovery_thread.stop()

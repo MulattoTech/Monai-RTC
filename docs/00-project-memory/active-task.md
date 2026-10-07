@@ -9,11 +9,11 @@ delivery_status: not-requested
 owner: codex-monai-stream
 branch: main
 base_sha: b163c66cc4d79c631e04d994f495926ca94e3c92
-revision: 27
+revision: 29
 verification_head: none
 verification_source_hash: none
 verified_at: none
-updated_at: 2026-10-07T22:32:54Z
+updated_at: 2026-10-07T23:03:30Z
 ---
 
 # Active Task
@@ -66,7 +66,7 @@ Skip when: The task is unrelated to the current execution context.
 - Last Failure: none
 - Failure Class: none
 - Attempted Fix: none
-- Next Concrete Action: User accepted 4K/480p browser on wife PC, Pixel via LAN IP, and bounded press/release PTZ. Full Go tests/vet and9Python tests pass. Publish browser quality and PTZ milestone. Continue audio PT99 metadata query, native/browser listen, microphone selection/talk, actual DP248 music schema and full AI/settings parity. Root is sole writer; chore agents read-only research.
+- Next Concrete Action: OWNER ENDED WORK: publish final checkpoint to private main, then stop. README and expanded ROADMAP cover delivered engineering workstreams and thirteen deferred deliverables. Final Go/vet/build, 15 Python tests, isolated RTSP and live 4K/480p/audio-output checks pass. Audio fidelity, talk, lullabies, AI/settings, dashboard connectors and service/reboot acceptance remain unfinished. Target recovery preserved privately; diagnostic root flags restored. Resume only on a new owner request; reconcile legacy child claim first. No claim of whole-project verification.
 
 ## Record
 

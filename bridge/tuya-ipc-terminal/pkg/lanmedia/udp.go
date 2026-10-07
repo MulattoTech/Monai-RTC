@@ -9,6 +9,7 @@ package lanmedia
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"log"
@@ -36,6 +37,8 @@ type UDPStats struct {
 	VideoRTPPacket        uint64
 	VideoPayloadType      uint8
 	AudioRTPPacket        uint64
+	AudioSequenceGaps     uint64
+	AudioDuplicatePackets uint64
 	VideoSequenceGaps     uint64
 	VideoDuplicatePackets uint64
 	H264NALParseErrors    uint64
@@ -61,10 +64,13 @@ type UDPReceiver struct {
 	stats              UDPStats
 	haveVideoSequence  bool
 	lastVideoSequence  uint16
+	haveAudioSequence  bool
+	lastAudioSequence  uint16
 	loggedSPS          bool
 	loggedPPS          bool
 	diagnosticControls int
 	diagnosticAudio    bool
+	audioPCM16         bool
 }
 
 // [AI-CONTRIBUTION]
@@ -256,9 +262,16 @@ func (r *UDPReceiver) processDatagram(datagram, mediaKey []byte, receivers map[u
 	for _, message := range messages {
 		r.bump(func(stats *UDPStats) { stats.KCPMessages++ })
 		if conversation != VideoConversation && conversation != AudioConversation {
+			if isMonaiPCM16Description(message) {
+				r.audioPCM16 = true
+				log.Printf("Camera audio format confirmed: PCM16LE, 16000Hz, mono")
+			}
 			if os.Getenv("MONAI_MEDIA_DIAGNOSTICS") == "1" && r.diagnosticControls < 12 && len(message) >= 20 {
 				r.diagnosticControls++
 				log.Printf("camera control response: conv=%d header=%x bytes=%d", conversation, message[:20], len(message))
+				if binary.LittleEndian.Uint32(message[12:16]) == 2 {
+					log.Printf("camera audio description: %x", message[20:])
+				}
 			}
 			continue
 		}
@@ -279,8 +292,13 @@ func (r *UDPReceiver) processDatagram(datagram, mediaKey []byte, receivers map[u
 		if err != nil {
 			continue
 		}
+		if conversation == AudioConversation && packet.PayloadType == 99 && (!r.audioPCM16 || len(packet.Payload)%2 != 0) {
+			continue
+		}
 		if conversation == VideoConversation {
 			r.observeVideoPacket(packet)
+		} else {
+			r.observeAudioPacket(packet)
 		}
 		if err := callback(packet); err != nil {
 			return err

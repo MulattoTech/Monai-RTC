@@ -43,19 +43,19 @@ func TestMediaStartTracksAuthenticatedCumulativeAndSelectiveACKs(t *testing.T) {
 	s.observe(bad)
 	s.observe(ack(1, 4, 5))
 	s.observe(appendDatagramHMAC(append(encodeKCPSegment(0, kcpACK, 0, 512, 0, 4, 5, nil), 1), key))
-	if len(s.pending()) != 5 {
+	if len(s.pending()) != len(packets) {
 		t.Fatal("invalid ACK changed sender state")
 	}
 	s.observe(ack(0, 3, 2))
 	remaining := s.pending()
-	if len(remaining) != 2 || !bytes.Equal(remaining[0], packets[2]) || !bytes.Equal(remaining[1], packets[4]) {
-		t.Fatal("cumulative UNA and selective ACK must leave sequences 2 and 4 pending")
+	if len(remaining) != 3 || !bytes.Equal(remaining[0], packets[2]) || !bytes.Equal(remaining[1], packets[4]) || !bytes.Equal(remaining[2], packets[5]) {
+		t.Fatal("cumulative UNA and selective ACK must leave sequences 2, 4 and 5 pending")
 	}
 	s.observe(ack(0, 0, 1))
-	if len(s.pending()) != 2 {
+	if len(s.pending()) != 3 {
 		t.Fatal("stale ACK restored or removed pending frames")
 	}
-	s.observe(ack(0, 4, 5))
+	s.observe(ack(0, uint32(len(packets)-1), uint32(len(packets))))
 	if len(s.pending()) != 0 {
 		t.Fatal("final cumulative ACK did not finish startup")
 	}
@@ -75,17 +75,17 @@ func TestMediaStartRetransmitsAndStopsAfterACK(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- s.run(ctx, conn, 10*time.Millisecond, 500*time.Millisecond) }()
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 2*len(packets); i++ {
 		select {
 		case wire := <-conn.writes:
-			if !bytes.Equal(wire, packets[i%5]) {
+			if !bytes.Equal(wire, packets[i%len(packets)]) {
 				t.Fatal("retry changed datagram or sequence")
 			}
 		case <-ctx.Done():
 			t.Fatal("startup packets were not retried")
 		}
 	}
-	s.observe(appendDatagramHMAC(encodeKCPSegment(0, kcpACK, 0, 512, 0, 4, 5, nil), key))
+	s.observe(appendDatagramHMAC(encodeKCPSegment(0, kcpACK, 0, 512, 0, uint32(len(packets)-1), uint32(len(packets)), nil), key))
 	select {
 	case err := <-done:
 		if err != nil {
@@ -110,14 +110,14 @@ func TestMediaStartAcceptsPerSegmentACKsAtomically(t *testing.T) {
 	}
 	sender := newMediaStartSender(packets, key)
 	var datagram []byte
-	for sequence := uint32(0); sequence < 5; sequence++ {
+	for sequence := uint32(0); sequence < uint32(len(packets)); sequence++ {
 		segment := encodeKCPSegment(0, kcpACK, 0, 512, 0, sequence, 0, nil)
 		datagram = append(datagram, appendDatagramHMAC(segment, key)...)
 	}
 	corrupt := append([]byte(nil), datagram...)
 	corrupt[len(corrupt)-1] ^= 1
 	sender.observe(corrupt)
-	if len(sender.pending()) != 5 {
+	if len(sender.pending()) != len(packets) {
 		t.Fatal("invalid final tag partially acknowledged startup")
 	}
 	sender.observe(datagram)
@@ -143,7 +143,7 @@ func TestMediaStartAcceptsPiggybackedCumulativeUNA(t *testing.T) {
 	for _, command := range []byte{kcpPush, kcpWAsk, kcpWIns} {
 		packets, _ := BuildMediaStartDatagrams("synthetic", key, key)
 		s := newMediaStartSender(packets, key)
-		s.observe(appendDatagramHMAC(encodeKCPSegment(0, command, 0, 512, 0, 0, 5, nil), key))
+		s.observe(appendDatagramHMAC(encodeKCPSegment(0, command, 0, 512, 0, 0, uint32(len(packets)), nil), key))
 		if len(s.pending()) != 0 {
 			t.Fatalf("command %x cumulative UNA was ignored", command)
 		}
@@ -204,7 +204,7 @@ func TestMediaStartupOverPionICECancelsIdleReader(t *testing.T) {
 		done <- receiver.ServeMediaConnWithStartup(serveCtx, conn, key, MediaStartConfig{CameraPassword: "synthetic", LocalKey: []byte("0123456789abcdef")}, func(*rtp.Packet) error { return nil }, nil)
 	}()
 	buffer := make([]byte, 2048)
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 6; i++ {
 		n, err := peer.Read(buffer)
 		if err != nil {
 			t.Fatal(err)
@@ -217,7 +217,7 @@ func TestMediaStartupOverPionICECancelsIdleReader(t *testing.T) {
 			t.Fatal("ICE did not preserve startup datagrams")
 		}
 	}
-	if _, err := peer.Write(appendDatagramHMAC(encodeKCPSegment(0, kcpACK, 0, 512, 0, 4, 5, nil), key)); err != nil {
+	if _, err := peer.Write(appendDatagramHMAC(encodeKCPSegment(0, kcpACK, 0, 512, 0, 5, 6, nil), key)); err != nil {
 		t.Fatal(err)
 	}
 	stopServe()
@@ -333,7 +333,7 @@ func TestMediaStartupReceivesControlAndPublishesVideo(t *testing.T) {
 	buffer := make([]byte, 2048)
 	var peer *net.UDPAddr
 	_ = camera.SetDeadline(time.Now().Add(2 * time.Second))
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 6; i++ {
 		n, addr, err := camera.ReadFromUDP(buffer)
 		if err != nil {
 			t.Fatal(err)
@@ -358,11 +358,11 @@ func TestMediaStartupReceivesControlAndPublishesVideo(t *testing.T) {
 			}
 		}
 	}
-	ack := appendDatagramHMAC(encodeKCPSegment(0, kcpACK, 0, 512, 0, 4, 5, nil), key)
+	ack := appendDatagramHMAC(encodeKCPSegment(0, kcpACK, 0, 512, 0, 5, 6, nil), key)
 	if _, err := camera.WriteToUDP(ack, peer); err != nil {
 		t.Fatal(err)
 	}
-	response := appendDatagramHMAC(encodeKCPSegment(0, kcpPush, 0, 512, 0, 0, 5, sealSegmentCBCForTest(t, []byte("control response"), key, key)), key)
+	response := appendDatagramHMAC(encodeKCPSegment(0, kcpPush, 0, 512, 0, 0, 6, sealSegmentCBCForTest(t, []byte("control response"), key, key)), key)
 	if _, err := camera.WriteToUDP(response, peer); err != nil {
 		t.Fatal(err)
 	}

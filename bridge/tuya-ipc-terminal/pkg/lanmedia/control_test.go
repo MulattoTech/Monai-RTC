@@ -28,10 +28,11 @@ func TestBuildMediaStartDatagramsUsesAuthVersionAndNativePDUOrder(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(dgs) != 5 {
-		t.Fatalf("datagrams=%d, want 5", len(dgs))
+	if len(dgs) != 6 {
+		t.Fatalf("datagrams=%d, want 6", len(dgs))
 	}
 	expected := [][]byte{mediaStartAuthPDUForTest("camera-password", localKey), mediaStartVersionPDUForTest(), mediaStartPDUForTest(0), mediaStartPDUForTest(1), mediaStartPDUForTest(2)}
+	expected = append(expected, []byte{0x78, 0x56, 0x34, 0x12, 6, 0, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0})
 	for i, dg := range dgs {
 		body, err := verifyAndStripDatagramHMAC(dg, mediaKey)
 		if err != nil {
