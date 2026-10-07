@@ -1,0 +1,255 @@
+package lanstream
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/pion/ice/v4"
+	"golang.org/x/net/publicsuffix"
+	"tuya-ipc-terminal/pkg/lanmedia"
+	"tuya-ipc-terminal/pkg/tuya"
+)
+
+type sessionTransport struct{ ctx context.Context }
+
+func (t sessionTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return http.DefaultTransport.RoundTrip(r.WithContext(t.ctx))
+}
+
+// MQTT uses the saved account's broker credentials. A provisioned moto ID can
+// select SDK signaling even when the generic web camera-config API is unavailable.
+// No account identifier, cookie, SDP, or broker password is written to logs.
+func RunMQTT(ctx context.Context, config Config, session *tuya.SessionData) error {
+	if session == nil || session.LoginResult == nil || session.ServerHost == "" || session.LoginResult.Domain.MobileMqttsUrl == "" {
+		return errors.New("MQTT signaling requires a saved authenticated user session")
+	}
+	if config.DeviceID == "" || config.P2PSkill <= 0 {
+		return errors.New("device ID and target P2P skill are required")
+	}
+	jar, err := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
+	if err != nil {
+		return err
+	}
+	serverURL, err := url.Parse("https://" + session.ServerHost)
+	if err != nil || serverURL.Hostname() == "" {
+		return errors.New("invalid saved session server host")
+	}
+	for _, cookie := range session.Cookies {
+		if cookie == nil {
+			continue
+		}
+		jar.SetCookies(serverURL, []*http.Cookie{{Name: cookie.Name, Value: cookie.Value, Domain: cookie.Domain, Path: cookie.Path, Expires: cookie.Expires, Secure: cookie.Secure, HttpOnly: cookie.HttpOnly}})
+	}
+	client := &http.Client{Timeout: 15 * time.Second, Jar: jar, Transport: sessionTransport{ctx}}
+	mqttConfig, err := tuya.GetMQTTConfig(client, session.ServerHost)
+	if err != nil {
+		return errors.New("saved session could not obtain MQTT credentials; refresh the matching Monai account session")
+	}
+	if mqttConfig.Result.Msid == "" || mqttConfig.Result.Password == "" {
+		return errors.New("server returned incomplete MQTT credentials")
+	}
+	if config.MotoID == "" {
+		webConfig, err := tuya.GetWebRTCConfig(client, session.ServerHost, config.DeviceID)
+		if err != nil {
+			return errors.New("saved account cannot obtain this camera's signaling configuration; use the matching Monai session or provision MONAI_MOTO_ID")
+		}
+		config.MotoID = webConfig.Result.MotoId
+	}
+	if config.MotoID == "" {
+		return errors.New("camera signaling moto ID is missing")
+	}
+	log.Print("MQTT credentials obtained; binding direct LAN media endpoint")
+	endpoint, err := lanmedia.NewEndpoint(config.CameraIP)
+	if err != nil {
+		return err
+	}
+	defer endpoint.Close()
+	stunResponder, err := lanmedia.StartLocalSTUNResponder(endpoint.LocalIP(), net.ParseIP(config.CameraIP))
+	if err != nil {
+		return err
+	}
+	defer stunResponder.Close()
+	broker, err := tuya.NewMqttClientContext(ctx, session.LoginResult.Domain.MobileMqttsUrl, &mqttConfig.Result)
+	if err != nil {
+		return errors.New("MQTT broker connection failed")
+	}
+	defer broker.Stop()
+	if err := broker.Connected.Wait(); err != nil {
+		return errors.New("MQTT answer subscription failed")
+	}
+	log.Print("MQTT connected and answer topic subscribed")
+	camera := tuya.NewMqttCameraClient(broker, &tuya.Device{DeviceId: config.DeviceID}, &tuya.WebRTCConfig{MotoId: config.MotoID})
+	answers := make(chan string, 1)
+	candidates := make(chan string, 64)
+	failures := make(chan error, 1)
+	fail := func(err error) {
+		select {
+		case failures <- err:
+		default:
+		}
+	}
+	camera.HandleAnswer = func(answer tuya.AnswerFrame) {
+		select {
+		case answers <- answer.Sdp:
+		default:
+		}
+	}
+	camera.HandleCandidate = func(candidate tuya.CandidateFrame) {
+		select {
+		case candidates <- candidate.Candidate:
+		default:
+			fail(errors.New("camera candidate queue overflow"))
+		}
+	}
+	camera.HandleDisconnect = func() { fail(errors.New("camera disconnected MQTT signaling")) }
+	camera.HandleError = func(error) { fail(errors.New("invalid camera MQTT signaling frame")) }
+	broker.AddCameraClient(camera.SessionId, camera)
+	defer broker.RemoveCameraClient(camera.SessionId)
+	offer := buildLANOfferConfig(config, endpoint, stunResponder.URL())
+	// The target SDK advertises tuya/AES-KCP 3, unlike the legacy IMM 330 path.
+	offer.SDP = strings.ReplaceAll(strings.ReplaceAll(offer.SDP, " imm 6001", " tuya 6001"), "AES/KCP 330", "AES/KCP 3")
+	localKey := endpoint.MediaKey()
+	defer clear(localKey)
+	offer.SDP = strings.ReplaceAll(offer.SDP, "a=aes-key:"+string(localKey), "a=aes-key:"+hex.EncodeToString(localKey))
+	if err := camera.SendLANOffer(offer); err != nil {
+		return err
+	}
+	defer camera.SendDisconnect()
+	for _, line := range strings.Split(offer.SDP, "\r\n") {
+		if strings.HasPrefix(line, "a=candidate:") {
+			if err := camera.SendCandidate(line); err != nil {
+				return err
+			}
+		}
+	}
+	log.Print("MQTT offer and local host candidates published; awaiting camera answer")
+	answerCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	var answer string
+	select {
+	case answer = <-answers:
+	case err := <-failures:
+		return err
+	case err := <-broker.Disconnected:
+		return err
+	case <-answerCtx.Done():
+		return fmt.Errorf("MQTT camera answer not received: %w; verify Monai account authorization and moto ID", answerCtx.Err())
+	}
+	filtered, err := cameraLANAnswer(answer, config.CameraIP)
+	if err != nil {
+		return err
+	}
+	if err := endpoint.SetRemoteSDP(filtered); err != nil {
+		return err
+	}
+	mediaKey, err := lanmedia.ExtractSDPAESKey(answer)
+	if err != nil {
+		return err
+	}
+	defer clear(mediaKey)
+	log.Print("MQTT camera answer received; establishing direct LAN ICE")
+	mediaCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	workerDone := make(chan struct{})
+	defer func() { stop(); <-workerDone }()
+	go func() {
+		defer close(workerDone)
+		for {
+			select {
+			case candidate := <-candidates:
+				allowed, err := cameraLANMediaCandidate(candidate, config.CameraIP)
+				if err != nil {
+					fail(errors.New("invalid remote camera candidate"))
+					stop()
+					return
+				}
+				if !allowed {
+					continue
+				}
+				if err := endpoint.AddRemoteCandidate(candidate); err != nil {
+					fail(errors.New("invalid remote camera candidate"))
+					stop()
+					return
+				}
+			case <-mediaCtx.Done():
+				return
+			case err := <-broker.Disconnected:
+				fail(err)
+				stop()
+				return
+			}
+		}
+	}()
+	iceCtx, cancelICE := context.WithTimeout(mediaCtx, 15*time.Second)
+	conn, err := endpoint.Dial(iceCtx)
+	cancelICE()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if config.MediaMTXRTPAddr == "" {
+		config.MediaMTXRTPAddr = "127.0.0.1:10000"
+	}
+	media, err := lanmedia.NewRTPMediaPublisher(config.MediaMTXRTPAddr, config.MediaMTXRTPAddr)
+	if err != nil {
+		return err
+	}
+	defer media.Close()
+	serveErr := make(chan error, 1)
+	serveDone := make(chan struct{})
+	go func() { defer close(serveDone); serveErr <- media.ServeICEConn(mediaCtx, conn, mediaKey) }()
+	defer func() { stop(); conn.Close(); <-serveDone }()
+	log.Print("Direct LAN ICE established; receiving camera media")
+	started := time.Now()
+	watchdog := time.NewTicker(mediaWatchdogInterval)
+	defer watchdog.Stop()
+	for {
+		select {
+		case err := <-serveErr:
+			return err
+		case err := <-failures:
+			return err
+		case <-ctx.Done():
+			return nil
+		case <-watchdog.C:
+			if mediaHasStalled(media.Stats(), started, time.Now(), mediaStallTimeout) {
+				return errors.New("camera media stalled after MQTT signaling")
+			}
+		}
+	}
+}
+
+func cameraLANMediaCandidate(raw, cameraIP string) (bool, error) {
+	candidate, err := ice.UnmarshalCandidate(strings.TrimPrefix(strings.TrimSpace(raw), "a="))
+	if err != nil {
+		return false, errors.New("invalid camera ICE candidate")
+	}
+	return candidate.Type() == ice.CandidateTypeHost && candidate.NetworkType() == ice.NetworkTypeUDP4 && candidate.Component() == 1 && net.ParseIP(candidate.Address()).Equal(net.ParseIP(cameraIP)), nil
+}
+
+func cameraLANAnswer(answer, cameraIP string) (string, error) {
+	var filtered []string
+	for _, line := range strings.Split(strings.ReplaceAll(answer, "\r\n", "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "a=candidate:") {
+			allowed, err := cameraLANMediaCandidate(line, cameraIP)
+			if err != nil {
+				return "", err
+			}
+			if !allowed {
+				continue
+			}
+		}
+		filtered = append(filtered, line)
+	}
+	return strings.Join(filtered, "\r\n"), nil
+}

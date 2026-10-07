@@ -46,12 +46,13 @@ type kcpAck struct {
 // Task / Issue: #2
 // Objective: Reassemble ordered and encrypted Tuya media KCP messages per channel.
 type KCPReceiver struct {
-	conversation uint32
-	nextSequence uint32
-	window       uint32
-	buffered     map[uint32]kcpSegment
-	ready        []kcpSegment
-	acks         []kcpAck
+	perSegmentTags bool
+	conversation   uint32
+	nextSequence   uint32
+	window         uint32
+	buffered       map[uint32]kcpSegment
+	ready          []kcpSegment
+	acks           []kcpAck
 }
 
 // [AI-CONTRIBUTION]
@@ -74,10 +75,11 @@ func (r *KCPReceiver) FeedDatagram(datagram, mediaKey []byte) ([][]byte, []byte,
 	if r == nil {
 		return nil, nil, errors.New("KCP receiver is nil")
 	}
-	body, err := verifyAndStripDatagramHMAC(datagram, mediaKey)
+	body, perSegmentTags, err := authenticateKCPDatagram(datagram, mediaKey)
 	if err != nil {
 		return nil, nil, err
 	}
+	r.perSegmentTags = r.perSegmentTags || perSegmentTags
 	for len(body) >= kcpHeaderLength {
 		conversation := binary.LittleEndian.Uint32(body[0:4])
 		if conversation != r.conversation {
@@ -201,10 +203,45 @@ func (r *KCPReceiver) buildACKDatagram(key []byte) []byte {
 		binary.LittleEndian.PutUint32(segment[8:12], ack.timestamp)
 		binary.LittleEndian.PutUint32(segment[12:16], ack.sequence)
 		binary.LittleEndian.PutUint32(segment[16:20], r.nextSequence)
+		if r.perSegmentTags {
+			segment = appendHMACSHA1(segment, key)
+		}
 		body = append(body, segment...)
 	}
 	r.acks = r.acks[:0]
+	if r.perSegmentTags {
+		return body
+	}
 	return appendHMACSHA1(body, key)
+}
+
+// Accept the legacy aggregate tag and the target camera's separately tagged
+// segments. Authenticate the entire packet before changing receive/ACK state.
+func authenticateKCPDatagram(datagram, key []byte) ([]byte, bool, error) {
+	if body, err := verifyAndStripDatagramHMAC(datagram, key); err == nil {
+		return body, false, nil
+	}
+	var body []byte
+	for len(datagram) > 0 {
+		if len(datagram) < kcpHeaderLength+mediaHMACTag {
+			return nil, false, errors.New("truncated authenticated KCP segment")
+		}
+		length := binary.LittleEndian.Uint32(datagram[20:24])
+		if uint64(length) > uint64(len(datagram)-kcpHeaderLength-mediaHMACTag) {
+			return nil, false, errors.New("authenticated KCP segment length exceeds datagram")
+		}
+		end := kcpHeaderLength + int(length) + mediaHMACTag
+		segment, err := verifyAndStripDatagramHMAC(datagram[:end], key)
+		if err != nil {
+			return nil, false, err
+		}
+		body = append(body, segment...)
+		datagram = datagram[end:]
+	}
+	if len(body) == 0 {
+		return nil, false, errors.New("empty authenticated KCP datagram")
+	}
+	return body, true, nil
 }
 
 // [AI-CONTRIBUTION]

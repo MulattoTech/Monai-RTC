@@ -14,11 +14,12 @@ type MQTTCameraClient struct {
 	mqttClient   *MQTTClient
 	webrtcConfig *WebRTCConfig
 
-	auth         string
-	motoId       string
-	deviceId     string
-	SessionId    string
-	publishTopic string
+	auth          string
+	motoId        string
+	deviceId      string
+	SessionId     string
+	publishTopic  string
+	signalingPath string
 
 	HandleAnswer     func(answer AnswerFrame)
 	HandleCandidate  func(candidate CandidateFrame)
@@ -66,13 +67,14 @@ type DisconnectFrame struct {
 
 func NewMqttCameraClient(mqttClient *MQTTClient, device *Device, webrtcConfig *WebRTCConfig) *MQTTCameraClient {
 	return &MQTTCameraClient{
-		mqttClient:   mqttClient,
-		webrtcConfig: webrtcConfig,
-		auth:         webrtcConfig.Auth,
-		motoId:       webrtcConfig.MotoId,
-		deviceId:     device.DeviceId,
-		SessionId:    utils.RandString(32, 16),
-		publishTopic: fmt.Sprintf("/av/moto/%s/u/%s", webrtcConfig.MotoId, device.DeviceId),
+		mqttClient:    mqttClient,
+		webrtcConfig:  webrtcConfig,
+		auth:          webrtcConfig.Auth,
+		motoId:        webrtcConfig.MotoId,
+		deviceId:      device.DeviceId,
+		SessionId:     utils.RandString(32, 16),
+		publishTopic:  fmt.Sprintf("/av/moto/%s/u/%s", webrtcConfig.MotoId, device.DeviceId),
+		signalingPath: "mqtt",
 	}
 }
 
@@ -102,6 +104,34 @@ func (c *MQTTCameraClient) SendCandidate(candidate string) error {
 		Mode:      "webrtc",
 		Candidate: candidate,
 	})
+}
+
+// SendLANOffer uses MQTT for signaling while the SDP selects direct LAN media.
+// The broker-issued identity is also the answer subscription identity.
+func (c *MQTTCameraClient) SendLANOffer(config Lan302OfferConfig) error {
+	config.AccountUID = c.mqttClient.uid
+	config.DeviceID = c.deviceId
+	config.MotoID = c.motoId
+	config.SessionID = c.SessionId
+	raw, err := BuildLan302Offer(config)
+	if err != nil {
+		return err
+	}
+	var envelope lan302OfferEnvelope
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return err
+	}
+	envelope.Header.Path = "mqtt"
+	payload, err := json.Marshal(struct {
+		Protocol int                 `json:"protocol"`
+		Pv       string              `json:"pv"`
+		T        int64               `json:"t"`
+		Data     lan302OfferEnvelope `json:"data"`
+	}{302, "2.2", time.Now().UnixMilli(), envelope})
+	if err != nil {
+		return err
+	}
+	return c.publish(payload)
 }
 
 func (c *MQTTCameraClient) SendResolution(resolution int) error {
@@ -184,9 +214,6 @@ func (c *MQTTCameraClient) onError(err error) {
 }
 
 func (c *MQTTCameraClient) sendMqttMessage(messageType string, protocol int, transactionID string, data interface{}) error {
-	if c.mqttClient.closed {
-		return errors.New("mqtt client is closed, send mqtt message fail")
-	}
 
 	jsonMessage, err := json.Marshal(data)
 	if err != nil {
@@ -199,6 +226,7 @@ func (c *MQTTCameraClient) sendMqttMessage(messageType string, protocol int, tra
 		T:        time.Now().UnixMilli(),
 		Data: MqttFrame{
 			Header: MqttFrameHeader{
+				Path:          c.signalingPath,
 				Type:          messageType,
 				From:          c.mqttClient.uid,
 				To:            c.deviceId,
@@ -217,10 +245,23 @@ func (c *MQTTCameraClient) sendMqttMessage(messageType string, protocol int, tra
 		return err
 	}
 
+	return c.publish(payload)
+}
+
+func (c *MQTTCameraClient) publish(payload []byte) error {
+	if c.mqttClient.ctx != nil && c.mqttClient.ctx.Err() != nil {
+		return c.mqttClient.ctx.Err()
+	}
+	c.mqttClient.mu.RLock()
+	closed := c.mqttClient.closed
+	c.mqttClient.mu.RUnlock()
+	if closed {
+		return errors.New("mqtt client is closed")
+	}
 	token := c.mqttClient.mqtt.Publish(c.publishTopic, 1, false, payload)
-	if token.Wait() && token.Error() != nil {
-		core.Logger.Error().Err(token.Error()).Msgf("Send mqtt message error")
-		return token.Error()
+	if err := waitMQTTToken(c.mqttClient.ctx, token); err != nil {
+		core.Logger.Error().Msg("MQTT publish failed")
+		return err
 	}
 
 	return nil

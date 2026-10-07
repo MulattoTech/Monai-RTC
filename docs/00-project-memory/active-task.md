@@ -6,14 +6,14 @@ task_kind: primary
 execution_status: active
 verification_status: pending
 delivery_status: not-requested
-owner: codex-monai-rtc
+owner: codex-monai-stream
 branch: main
 base_sha: b163c66cc4d79c631e04d994f495926ca94e3c92
-revision: 12
+revision: 18
 verification_head: none
 verification_source_hash: none
 verified_at: none
-updated_at: 2026-10-07T06:22:47Z
+updated_at: 2026-10-07T20:37:43Z
 ---
 
 # Active Task
@@ -66,7 +66,7 @@ Skip when: The task is unrelated to the current execution context.
 - Last Failure: none
 - Failure Class: none
 - Attempted Fix: none
-- Next Concrete Action: Obtain the Monai app result.uid and target P2P skill/native Type32 offer fields. Then run one live signaling attempt and verify answer, ICE, authenticated UDP video, MediaMTX RTSP playback, and remaining issue acceptance criteria.
+- Next Concrete Action: User confirmed sole authorship. Assisted mode: primary owns all writes and live attempts; read-only media integration and target credential metadata audits. Integrate reviewed native startup with MQTT adapter, reconcile target account evidence, then bounded live answer/ICE/decrypted video/RTSP decode/console verification. Preserve all prior dirty work and sibling claim.
 
 ## Record
 

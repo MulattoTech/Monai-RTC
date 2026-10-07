@@ -268,6 +268,84 @@ func TestLan302SessionAndOfferSequence(t *testing.T) {
 // [AI-CONTRIBUTION]
 // Agent / Persona: Codex
 // Model: gpt-6.1-sol
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Preserve a camera answer carried inline in the initial Type 32 response.
+func TestLan302OfferAcceptsAnswerInlineWithTransportAck(t *testing.T) {
+	client, camera := net.Pipe()
+	defer client.Close()
+	defer camera.Close()
+	localKey := []byte("0123456789abcdef")
+	clientNonce := bytes.Repeat([]byte{0x37}, 16)
+	remoteNonce := []byte("fedcba9876543210")
+	offerConfig := Lan302OfferConfig{
+		AccountUID: "account", DeviceID: "device", SessionID: "session", TraceID: "trace",
+		P2PSkill: 3, SDP: "v=0\r\n", Token: json.RawMessage(`[]`),
+	}
+	offer, err := BuildLan302Offer(offerConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverErr := make(chan error, 1)
+	go func() {
+		start, err := readV35Frame(camera, localKey)
+		if err != nil || start.Command != 3 {
+			serverErr <- io.ErrUnexpectedEOF
+			return
+		}
+		mac := hmac.New(sha256.New, localKey)
+		_, _ = mac.Write(start.Payload)
+		response := append([]byte{0, 0, 0, 0}, remoteNonce...)
+		response = append(response, mac.Sum(nil)...)
+		if err := writeV35Frame(camera, lanFrame{Sequence: 1, Command: 4, Payload: response}, localKey); err != nil {
+			serverErr <- err
+			return
+		}
+		if finish, err := readV35Frame(camera, localKey); err != nil || finish.Command != 5 {
+			serverErr <- io.ErrUnexpectedEOF
+			return
+		}
+		sessionKey := testExpectedV35Session(localKey, clientNonce, remoteNonce)
+		if prime, err := readV35Frame(camera, sessionKey); err != nil || prime.Command != lanCmdDPQuery {
+			serverErr <- io.ErrUnexpectedEOF
+			return
+		}
+		primeReply := append(v35VersionHeader(), 0, 0, 0, 0)
+		primeReply = append(primeReply, []byte(`{"dps":{}}`)...)
+		if err := writeV35Frame(camera, lanFrame{Sequence: 3, Command: lanCmdDPQuery, Payload: primeReply}, sessionKey); err != nil {
+			serverErr <- err
+			return
+		}
+		request, err := readV35Frame(camera, sessionKey)
+		if err != nil || request.Command != lanCmdIPC302 || !bytes.Equal(request.Payload, offer) {
+			serverErr <- io.ErrUnexpectedEOF
+			return
+		}
+		inlineAnswer := []byte(`{"header":{"type":"answer"},"msg":{"sdp":"v=0\r\n"}}`)
+		ackPayload := append(v35VersionHeader(), 0, 0, 0, 0)
+		ackPayload = append(ackPayload, inlineAnswer...)
+		serverErr <- writeV35Frame(camera, lanFrame{Sequence: 4, Command: lanCmdIPC302, Payload: ackPayload}, sessionKey)
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	sessionKey, err := negotiateV35Session(ctx, client, localKey, bytes.NewReader(clientNonce))
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := &Lan302Session{conn: client, sessionKey: sessionKey, sequence: 3}
+	answer, err := session.OfferAndAwaitAnswer(ctx, offerConfig)
+	if err != nil || !bytes.Contains(answer, []byte(`"type":"answer"`)) {
+		t.Fatalf("inline IPC_LAN_302 answer = %q, err = %v", answer, err)
+	}
+	if err := <-serverErr; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: gpt-6.1-sol
 // Date: 2026-10-06
 // Task / Issue: #1
 // Objective: Accept authenticated LAN command acknowledgements with the device's independent response sequence.

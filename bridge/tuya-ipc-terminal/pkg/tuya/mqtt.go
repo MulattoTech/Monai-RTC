@@ -1,9 +1,11 @@
 package tuya
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 	"tuya-ipc-terminal/pkg/core"
 	"tuya-ipc-terminal/pkg/utils"
@@ -12,6 +14,9 @@ import (
 )
 
 type MQTTClient struct {
+	ctx            context.Context
+	Disconnected   chan error
+	mu             sync.RWMutex
 	mqtt           mqtt.Client
 	uid            string
 	subscribeTopic string
@@ -21,6 +26,7 @@ type MQTTClient struct {
 }
 
 type MqttFrameHeader struct {
+	Path          string `json:"path,omitempty"`
 	Type          string `json:"type"`
 	From          string `json:"from"`
 	To            string `json:"to"`
@@ -45,7 +51,25 @@ type MqttMessage struct {
 }
 
 func NewMqttClient(clientId, mobileMqttsUrl string, mqttConfig *MQTConfig) (*MQTTClient, error) {
+	return newMqttClient(context.Background(), mobileMqttsUrl, mqttConfig, true)
+}
+
+// A supervised LAN attempt ends on broker loss instead of silently reusing a
+// stale camera session after reconnecting the broker.
+func NewMqttClientContext(ctx context.Context, mobileMqttsUrl string, mqttConfig *MQTConfig) (*MQTTClient, error) {
+	return newMqttClient(ctx, mobileMqttsUrl, mqttConfig, false)
+}
+
+func newMqttClient(ctx context.Context, mobileMqttsUrl string, mqttConfig *MQTConfig, reconnect bool) (*MQTTClient, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if mqttConfig == nil || mqttConfig.Msid == "" || mqttConfig.Password == "" {
+		return nil, errors.New("MQTT credentials are incomplete")
+	}
 	client := &MQTTClient{
+		ctx:            ctx,
+		Disconnected:   make(chan error, 1),
 		uid:            mqttConfig.Msid,
 		subscribeTopic: fmt.Sprintf("/av/u/%s", mqttConfig.Msid),
 		Connected:      utils.Waiter{},
@@ -63,27 +87,32 @@ func NewMqttClient(clientId, mobileMqttsUrl string, mqttConfig *MQTConfig) (*MQT
 	// opts.SetDefaultPublishHandler(messageHandler)
 	opts.SetOnConnectHandler(client.onConnect)
 	opts.SetConnectionLostHandler(client.onDisconnect)
-	opts.SetAutoReconnect(true)
+	opts.SetAutoReconnect(reconnect)
 	opts.SetConnectTimeout(10 * time.Second)
 	opts.SetKeepAlive(60 * time.Second)
 	opts.SetCleanSession(true)
 
 	client.mqtt = mqtt.NewClient(opts)
-	if token := client.mqtt.Connect(); token.Wait() && token.Error() != nil {
-		return nil, token.Error()
+	if err := waitMQTTToken(ctx, client.mqtt.Connect()); err != nil {
+		client.Stop()
+		return nil, err
 	}
 
 	return client, nil
 }
 
 func (c *MQTTClient) Stop() {
+	c.mu.Lock()
+	c.closed = true
+	c.mu.Unlock()
 	if c.mqtt != nil {
 		c.mqtt.Disconnect(250)
-		c.closed = true
 	}
 }
 
 func (c *MQTTClient) AddCameraClient(sessionId string, cameraClient *MQTTCameraClient) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.cameras == nil {
 		c.cameras = make(map[string]*MQTTCameraClient)
 	}
@@ -91,6 +120,8 @@ func (c *MQTTClient) AddCameraClient(sessionId string, cameraClient *MQTTCameraC
 }
 
 func (c *MQTTClient) RemoveCameraClient(sessionId string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.cameras == nil {
 		return
 	}
@@ -99,38 +130,68 @@ func (c *MQTTClient) RemoveCameraClient(sessionId string) {
 
 func (c *MQTTClient) onConnect(client mqtt.Client) {
 	core.Logger.Trace().Msgf("Connected to mqtt broker")
-	core.Logger.Trace().Msgf("Subscribing to topic: %s", c.subscribeTopic)
+	core.Logger.Trace().Msg("Subscribing to MQTT answer topic")
 
-	if token := client.Subscribe(c.subscribeTopic, 1, c.consume); token.Wait() && token.Error() != nil {
-		c.Connected.Done(token.Error())
+	token := client.Subscribe(c.subscribeTopic, 1, c.consume)
+	if err := waitMQTTToken(c.ctx, token); err != nil {
+		c.Connected.Done(err)
 		return
 	}
+	c.mu.Lock()
+	c.closed = false
+	c.mu.Unlock()
 
 	core.Logger.Trace().Msgf("Subscribed")
 	c.Connected.Done(nil)
 }
 
 func (c *MQTTClient) onDisconnect(client mqtt.Client, err error) {
+	select {
+	case c.Disconnected <- errors.New("MQTT broker disconnected"):
+	default:
+	}
 	if err != nil {
 		c.Connected.Done(err)
 	} else {
 		c.Connected.Done(errors.New("mqtt client disconnected"))
 	}
 
+	c.mu.Lock()
 	c.closed = true
+	c.mu.Unlock()
+}
+
+func waitMQTTToken(ctx context.Context, token mqtt.Token) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	timer := time.NewTimer(10 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return errors.New("MQTT operation timed out")
+	case <-token.Done():
+		return token.Error()
+	}
 }
 
 func (c *MQTTClient) consume(client mqtt.Client, msg mqtt.Message) {
 	var rmqtt MqttMessage
 	if err := json.Unmarshal(msg.Payload(), &rmqtt); err != nil {
-		core.Logger.Error().Err(err).Msg("Failed to unmarshal mqtt message: %s")
+		core.Logger.Error().Msg("Invalid MQTT signaling message")
 		return
 	}
 
 	sessionId := rmqtt.Data.Header.SessionID
+	c.mu.RLock()
 	cameraClient, ok := c.cameras[sessionId]
+	c.mu.RUnlock()
 	if !ok {
-		core.Logger.Warn().Msgf("No camera client found for sessionId: %s", sessionId)
+		return
+	}
+	if rmqtt.Protocol != 302 || rmqtt.Data.Header.From != cameraClient.deviceId || rmqtt.Data.Header.To != c.uid || (rmqtt.Data.Header.MotoID != "" && rmqtt.Data.Header.MotoID != cameraClient.motoId) || (rmqtt.Data.Header.Path != "" && rmqtt.Data.Header.Path != "mqtt") {
 		return
 	}
 

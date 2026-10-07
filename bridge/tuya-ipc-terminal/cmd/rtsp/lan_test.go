@@ -10,7 +10,25 @@ package rtsp
 import (
 	"strings"
 	"testing"
+	"tuya-ipc-terminal/pkg/storage"
+	"tuya-ipc-terminal/pkg/tuya"
 )
+
+func TestSelectCameraSessionDoesNotFallBackToWrongOwner(t *testing.T) {
+	users := []storage.UserSession{{UserKey: "wrong-account", SessionData: &tuya.SessionData{LoginResult: &tuya.LoginResult{}}}}
+	cameras := []storage.CameraInfo{{DeviceID: "camera", UserKey: "matching-account"}}
+	if _, err := selectCameraSession("camera", users, cameras); err == nil {
+		t.Fatal("selected an unrelated account")
+	}
+	users = append(users, storage.UserSession{UserKey: "matching-account", SessionData: &tuya.SessionData{LoginResult: &tuya.LoginResult{}}})
+	got, err := selectCameraSession("camera", users, cameras)
+	if err != nil || got != users[1].SessionData {
+		t.Fatal("did not select camera owner")
+	}
+	if _, err := selectCameraSession("unregistered", users, cameras); err == nil {
+		t.Fatal("ambiguous fallback selected an account")
+	}
+}
 
 func TestReadOptionalJSONEnvPreservesCapturedLANValue(t *testing.T) {
 	t.Setenv("MONAI_TEST_LAN_TOKEN", `[{"urls":["stun:192.0.2.2:3478"]}]`)

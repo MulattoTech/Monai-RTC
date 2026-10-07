@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"tuya-ipc-terminal/pkg/lanstream"
+	"tuya-ipc-terminal/pkg/storage"
 	"tuya-ipc-terminal/pkg/tuya"
 )
 
@@ -28,10 +29,12 @@ func newLANStartCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "lan-start",
 		Short: "Stream a Tuya IPC camera over the local LAN",
-		Long:  "Negotiate Tuya LAN Protocol 32, receive AES/KCP media over ICE, and publish RTP to MediaMTX.",
+		Long:  "Negotiate MQTT Protocol 302 (or legacy LAN TCP), receive direct LAN AES/KCP media, and publish RTP to MediaMTX.",
 		RunE:  runLANStart,
 	}
 	cmd.Flags().String("camera-ip", "", "camera IPv4 address")
+	cmd.Flags().String("signaling", "mqtt", "signaling transport: mqtt or lan")
+	cmd.Flags().Bool("once", false, "perform one bounded stream attempt without reconnecting")
 	cmd.Flags().Int("tcp-port", 6668, "camera LAN signaling TCP port")
 	cmd.Flags().String("device-id", "", "Tuya device identifier")
 	cmd.Flags().String("account-uid", "", "Tuya account UID (or MONAI_ACCOUNT_UID)")
@@ -108,14 +111,19 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	localKeyEnv, _ := cmd.Flags().GetString("local-key-env")
 	p2pSkill, _ := cmd.Flags().GetInt("p2p-skill")
 	mediamtxRTP, _ := cmd.Flags().GetString("mediamtx-rtp")
+	signaling, _ := cmd.Flags().GetString("signaling")
+	once, _ := cmd.Flags().GetBool("once")
+	if signaling != "mqtt" && signaling != "lan" {
+		return errors.New("signaling must be mqtt or lan")
+	}
 	if accountUID == "" {
 		accountUID = os.Getenv("MONAI_ACCOUNT_UID")
 	}
-	if accountUID == "" {
+	if accountUID == "" && signaling == "lan" {
 		return errors.New("set --account-uid or MONAI_ACCOUNT_UID")
 	}
 	localKey := os.Getenv(localKeyEnv)
-	if localKey == "" {
+	if localKey == "" && signaling == "lan" {
 		return fmt.Errorf("local key environment variable %q is not set", localKeyEnv)
 	}
 	tokenJSON, err := readOptionalJSONEnv("MONAI_LAN_TOKEN_JSON")
@@ -132,7 +140,7 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return lanstream.RunWithReconnect(ctx, lanstream.Config{
+	config := lanstream.Config{
 		CameraIP:        cameraIP,
 		TCPPort:         tcpPort,
 		DeviceID:        deviceID,
@@ -146,7 +154,60 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 		TCPTokenJSON:    tcpTokenJSON,
 		LogJSON:         logJSON,
 		MediaMTXRTPAddr: mediamtxRTP,
-	})
+	}
+	if signaling == "mqtt" {
+		users, err := storageManager.ListUsers()
+		if err != nil {
+			return err
+		}
+		cameras, err := storageManager.GetAllCameras()
+		if err != nil {
+			return err
+		}
+		session, err := selectCameraSession(deviceID, users, cameras)
+		if err != nil {
+			return err
+		}
+		// Authentication/signaling failures return to the operator rather than
+		// repeatedly publishing offers under a potentially mismatched account.
+		return lanstream.RunMQTT(ctx, config, session)
+	}
+	if once {
+		return lanstream.Run(ctx, config)
+	}
+	return lanstream.RunWithReconnect(ctx, config)
+}
+
+func selectCameraSession(deviceID string, users []storage.UserSession, cameras []storage.CameraInfo) (*tuya.SessionData, error) {
+	key := ""
+	for _, camera := range cameras {
+		if camera.DeviceID == deviceID {
+			if key != "" && key != camera.UserKey {
+				return nil, errors.New("camera registry has conflicting account owners")
+			}
+			key = camera.UserKey
+		}
+	}
+	var selected *tuya.SessionData
+	if key == "" {
+		return nil, errors.New("camera is not associated with a saved account in .tuya-data/cameras.json")
+	}
+	for _, user := range users {
+		if key != "" && user.UserKey != key {
+			continue
+		}
+		if user.SessionData == nil || user.SessionData.LoginResult == nil {
+			continue
+		}
+		if selected != nil {
+			return nil, errors.New("multiple saved sessions match; fix camera account association")
+		}
+		selected = user.SessionData
+	}
+	if selected == nil {
+		return nil, errors.New("no saved session matches camera; run from the project containing .tuya-data")
+	}
+	return selected, nil
 }
 
 // readOptionalJSONEnv reads a captured LAN offer value without echoing it to logs or errors.

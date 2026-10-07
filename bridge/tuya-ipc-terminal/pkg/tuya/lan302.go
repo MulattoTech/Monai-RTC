@@ -410,7 +410,7 @@ func (s *Lan302Session) SendDPControl(ctx context.Context, dpID, value string) e
 // Model: gpt-6.1-sol
 // Date: 2026-10-06
 // Task / Issue: #1
-// Objective: Publish a LAN offer, consume its command ACK, and read the camera answer.
+// Objective: Publish a LAN offer and consume an inline or follow-up camera answer.
 func (s *Lan302Session) OfferAndAwaitAnswer(ctx context.Context, config Lan302OfferConfig) (json.RawMessage, error) {
 	ctx, cancel := s.timeoutContext(ctx, lanOfferTimeout)
 	defer cancel()
@@ -422,8 +422,17 @@ func (s *Lan302Session) OfferAndAwaitAnswer(ctx context.Context, config Lan302Of
 	if err := s.Prime(ctx); err != nil {
 		return nil, err
 	}
-	if _, err := s.SendIPC302(ctx, payload); err != nil {
+	ack, err := s.SendIPC302(ctx, payload)
+	if err != nil {
 		return nil, err
+	}
+	if event, ok, err := decodeInlineLan302Event(ack); err != nil {
+		return nil, err
+	} else if ok {
+		if event.Type == "answer" {
+			return append(json.RawMessage(nil), event.Message...), nil
+		}
+		s.pendingCandidates = append(s.pendingCandidates, append(json.RawMessage(nil), event.Message...))
 	}
 	for {
 		event, err := s.ReadIPC302Event(ctx)
@@ -439,6 +448,28 @@ func (s *Lan302Session) OfferAndAwaitAnswer(ctx context.Context, config Lan302Of
 			return nil, fmt.Errorf("unexpected IPC_LAN_302 event type %q", event.Type)
 		}
 	}
+}
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: gpt-6.1-sol
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Recognize answer or candidate events included in the Type 32 ACK payload.
+func decodeInlineLan302Event(message []byte) (Lan302Event, bool, error) {
+	var header struct {
+		Header struct {
+			Type string `json:"type"`
+		} `json:"header"`
+	}
+	if !json.Valid(message) || json.Unmarshal(message, &header) != nil {
+		return Lan302Event{}, false, nil
+	}
+	if header.Header.Type != "answer" && header.Header.Type != "candidate" {
+		return Lan302Event{}, false, nil
+	}
+	event, err := DecodeLan302Event(message)
+	return event, true, err
 }
 
 // [AI-CONTRIBUTION]

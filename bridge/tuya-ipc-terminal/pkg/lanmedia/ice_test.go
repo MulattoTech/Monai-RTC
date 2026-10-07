@@ -102,6 +102,18 @@ func TestEndpointParsesRemoteSDPAndTrickleCandidate(t *testing.T) {
 	}
 }
 
+func TestEndpointAcceptsTuyaMQTTAnswer(t *testing.T) {
+	endpoint, err := NewEndpoint("127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer endpoint.Close()
+	answer := "v=0\r\nm=application 9 tuya 6001\r\na=rtpmap:6001 AES/KCP 3\r\na=ice-ufrag:remote\r\na=ice-pwd:remotepassword1234567890\r\na=aes-key:00112233445566778899aabbccddeeff\r\n"
+	if err := endpoint.SetRemoteSDP(answer); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // [AI-CONTRIBUTION]
 // Agent / Persona: Codex
 // Model: gpt-6.1-sol

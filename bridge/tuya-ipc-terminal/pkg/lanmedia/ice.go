@@ -224,7 +224,7 @@ func (e *Endpoint) SetRemoteSDP(answer string) error {
 	for _, line := range strings.Split(strings.ReplaceAll(answer, "\r\n", "\n"), "\n") {
 		line = strings.TrimSpace(line)
 		switch {
-		case strings.HasPrefix(line, "m=application ") && strings.Contains(line, " imm "):
+		case strings.HasPrefix(line, "m=application ") && (strings.Contains(line, " imm ") || strings.Contains(line, " tuya ")):
 			hasIMMMedia = true
 		case strings.HasPrefix(line, "a=rtpmap:") && strings.Contains(line, " AES/KCP "):
 			hasKCPCodec = true

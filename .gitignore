@@ -25,9 +25,12 @@ venv/
 env/
 
 # Sensitive local sessions
-.tuya-data/user_*.json
+.tuya-data/
+bridge_out.txt
+tshark_out.txt
 *.key
 *.crt
+start_bridge.ps1
 
 # OS metadata
 .DS_Store

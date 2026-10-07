@@ -47,9 +47,12 @@ class HeartbeatListenerThread(QThread):
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
             sock.bind(("", self.port))
-            sock.settimeout(2.0)
+            # closeEvent waits one second for this worker. Poll frequently
+            # enough to observe stop() before the QThread can be destroyed.
+            sock.settimeout(0.2)
         except Exception as e:
             print(f"[Discovery] Could not bind UDP {self.port}: {e}")
+            sock.close()
             return
 
         while self._running:
@@ -91,9 +94,37 @@ class VideoThread(QThread):
         self.video_writer = None
         self.record_path = ""
 
+    @staticmethod
+    def check_rtsp_status():
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.settimeout(1.0)
+            s.connect(("127.0.0.1", 8554))
+            req = (
+                f"DESCRIBE {RTSP_URL} RTSP/1.0\r\n"
+                "CSeq: 1\r\n"
+                "Accept: application/sdp\r\n\r\n"
+            )
+            s.sendall(req.encode('ascii'))
+            res = s.recv(1024).decode('latin1', errors='ignore')
+            s.close()
+            if "404 Not Found" in res:
+                return "MediaMTX Online (8554) • Ingest Pending (404 Not Found: Start Bridge Daemon)"
+            elif "200 OK" in res:
+                return "Stream Active • Initializing Decoder..."
+            elif res:
+                first_line = res.split("\r\n")[0]
+                return f"MediaMTX: {first_line}"
+            return "MediaMTX Connected"
+        except ConnectionRefusedError:
+            return "MediaMTX Daemon Offline (Port 8554 Not Running)"
+        except Exception as e:
+            return f"MediaMTX Check: {e}"
+
     def run(self):
         while self._run_flag:
-            self.connection_signal.emit(False, "Connecting to stream...")
+            diag = self.check_rtsp_status()
+            self.connection_signal.emit(False, diag)
             cap = cv2.VideoCapture(RTSP_URL, cv2.CAP_FFMPEG)
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
@@ -457,6 +488,15 @@ class MonaiConsole(QMainWindow):
         self.stream_connected = is_connected
         if not is_connected:
             self.stream_height = 0
+            self.video_label.setPixmap(QPixmap())
+            self.video_label.setText(
+                f"⚠️ {msg}\n\n"
+                f"RTSP Target: {RTSP_URL}\n"
+                "Ingest Pipeline: 127.0.0.1:10000 (UDP H.264)\n\n"
+                "To start the camera stream bridge in a separate terminal:\n"
+                "  cd C:\\Tools\\Dev\\Monai-RTC\n"
+                "  .\\start_bridge.ps1"
+            )
         self.status_badge.setText(format_status_badge(is_connected, self.stream_height, msg))
         if is_connected:
             self.status_badge.setStyleSheet("color: #10b981; font-weight: bold; font-size: 12px;")

@@ -116,6 +116,40 @@ func TestKCPReceiverReassemblesAndAcknowledges(t *testing.T) {
 	}
 }
 
+// The target capture concatenates independently tagged KCP segments in one UDP
+// datagram. The test uses generated plaintext and keys, never private footage.
+func TestKCPReceiverAcceptsIndividuallyTaggedSegments(t *testing.T) {
+	key := []byte("0123456789abcdef")
+	first := encodeKCPSegment(VideoConversation, kcpPush, 1, 512, 9, 0, 0, sealSegmentCBCForTest(t, []byte("first-"), key, []byte("1111111111111111")))
+	second := encodeKCPSegment(VideoConversation, kcpPush, 0, 512, 10, 1, 0, sealSegmentCBCForTest(t, []byte("frame"), key, []byte("2222222222222222")))
+	wire := append(appendDatagramHMAC(first, key), appendDatagramHMAC(second, key)...)
+	receiver := NewKCPReceiver(VideoConversation)
+	messages, acks, err := receiver.FeedDatagram(wire, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 1 || string(messages[0]) != "first-frame" {
+		t.Fatal("individually tagged segments were not reassembled")
+	}
+	if len(acks) != 88 {
+		t.Fatalf("ACK length=%d; want two separately authenticated 44-byte ACKs", len(acks))
+	}
+	for i := 0; i < 2; i++ {
+		body, err := verifyAndStripDatagramHMAC(acks[i*44:(i+1)*44], key)
+		if err != nil || body[4] != kcpACK || binary.LittleEndian.Uint32(body[12:16]) != uint32(i) {
+			t.Fatal("invalid per-segment ACK")
+		}
+	}
+	wire[len(wire)-1] ^= 1
+	receiver = NewKCPReceiver(VideoConversation)
+	if _, _, err := receiver.FeedDatagram(wire, key); err == nil {
+		t.Fatal("tampered second segment accepted")
+	}
+	if receiver.nextSequence != 0 {
+		t.Fatal("partially authenticated datagram advanced receive state")
+	}
+}
+
 // [AI-CONTRIBUTION]
 // Agent / Persona: Codex
 // Model: gpt-6.1-sol
