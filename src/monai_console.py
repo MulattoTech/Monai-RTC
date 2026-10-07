@@ -20,6 +20,12 @@ from PySide6.QtWidgets import (
 RTSP_URL = "rtsp://127.0.0.1:8554/MonaiBabyCamera"
 SNAPSHOT_DIR = r"C:\Users\Dylan\Pictures\MonaiSnapshots"
 RECORDING_DIR = r"C:\Users\Dylan\Videos\MonaiRecordings"
+CAMERA_IP = os.environ.get("MONAI_CAMERA_HOST", "192.168.1.209")
+BRIDGE_EXE = os.environ.get(
+    "MONAI_BRIDGE_EXE",
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bridge", "tuya-ipc-terminal", "tuya-ipc-terminal.exe"),
+)
+from console_status import format_status_badge
 
 os.makedirs(SNAPSHOT_DIR, exist_ok=True)
 os.makedirs(RECORDING_DIR, exist_ok=True)
@@ -75,7 +81,7 @@ class HeartbeatListenerThread(QThread):
 # -------------------------------------------------------------
 class VideoThread(QThread):
     change_pixmap_signal = Signal(QImage)
-    stats_signal = Signal(float, int, int) # fps, width, height
+    stats_signal = Signal(float, int, int, float) # fps, width, height, average read wait ms
     connection_signal = Signal(bool, str)
 
     def __init__(self):
@@ -97,11 +103,16 @@ class VideoThread(QThread):
 
             self.connection_signal.emit(True, "Live Connected")
             fps_count = 0
+            read_wait_ms = 0.0
+            read_count = 0
             start_time = time.time()
             fps = 0.0
 
             while self._run_flag:
+                read_start = time.perf_counter()
                 ret, cv_img = cap.read()
+                read_wait_ms += (time.perf_counter() - read_start) * 1000.0
+                read_count += 1
                 if not ret or cv_img is None:
                     time.sleep(0.05)
                     break
@@ -111,9 +122,12 @@ class VideoThread(QThread):
                 now = time.time()
                 if now - start_time >= 1.0:
                     fps = fps_count / (now - start_time)
+                    average_read_wait_ms = read_wait_ms / max(read_count, 1)
                     fps_count = 0
+                    read_wait_ms = 0.0
+                    read_count = 0
                     start_time = now
-                    self.stats_signal.emit(fps, w, h)
+                    self.stats_signal.emit(fps, w, h, average_read_wait_ms)
 
                 # Recording handler
                 if self.recording:
@@ -162,6 +176,8 @@ class MonaiConsole(QMainWindow):
         self.latest_frame = None
         self.is_recording = False
         self.record_start_time = 0
+        self.stream_connected = False
+        self.stream_height = 0
 
         self.apply_theme()
         self.init_ui()
@@ -324,7 +340,8 @@ class MonaiConsole(QMainWindow):
         vid_ctrl_layout.addStretch()
 
         self.hd_toggle = QPushButton("HD Stream (Active)")
-        self.hd_toggle.clicked.connect(self.toggle_resolution)
+        self.hd_toggle.setEnabled(False)
+        self.hd_toggle.setToolTip("Stream selection is fixed until the camera's alternate-stream DP is verified.")
         vid_ctrl_layout.addWidget(self.hd_toggle)
 
         video_panel.addLayout(vid_ctrl_layout)
@@ -359,6 +376,8 @@ class MonaiConsole(QMainWindow):
         self.btn_home.setObjectName("ptz_btn")
         self.btn_home.setStyleSheet("background: #0369a1; border-color: #38bdf8;")
         self.btn_home.clicked.connect(lambda: self.send_ptz("home"))
+        self.btn_home.setEnabled(False)
+        self.btn_home.setToolTip("No verified home-position DP mapping is available.")
 
         ptz_layout.addWidget(self.btn_up, 0, 1)
         ptz_layout.addWidget(self.btn_left, 1, 0)
@@ -373,7 +392,7 @@ class MonaiConsole(QMainWindow):
         audio_box = QGroupBox("Audio & Hardware")
         audio_layout = QVBoxLayout()
 
-        self.audio_btn = QPushButton("🔊 Audio Listen: ON")
+        self.audio_btn = QPushButton("🔇 Audio Listen: MUTE")
         self.audio_btn.clicked.connect(self.toggle_audio)
         audio_layout.addWidget(self.audio_btn)
 
@@ -395,7 +414,7 @@ class MonaiConsole(QMainWindow):
         diag_layout.addWidget(QLabel("<b>RTSP Port:</b> 8554 (MediaMTX)"))
         diag_layout.addWidget(QLabel("<b>WebRTC Port:</b> 1984 (go2rtc)"))
 
-        self.latency_label = QLabel("<b>LAN Latency:</b> < 8ms")
+        self.latency_label = QLabel("<b>Frame Read Wait:</b> measuring…")
         diag_layout.addWidget(self.latency_label)
 
         open_web_btn = QPushButton("🌐 Open Web Portal")
@@ -419,17 +438,29 @@ class MonaiConsole(QMainWindow):
         scaled = pixmap.scaled(self.video_label.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
         self.video_label.setPixmap(scaled)
 
-    @Slot(float, int, int)
-    def update_stats(self, fps, w, h):
+    # [AI-CONTRIBUTION]
+    # Agent / Persona: Codex
+    # Model: gpt-6.1-sol
+    # Date: 2026-10-06
+    # Task / Issue: #6
+    # Objective: Display live resolution and frame-read telemetry in the HUD.
+    @Slot(float, int, int, float)
+    def update_stats(self, fps, w, h, read_wait_ms):
+        self.stream_height = h
         self.stream_info.setText(f"{w}x{h} • {fps:.1f} FPS")
+        self.latency_label.setText(f"<b>Frame Read Wait:</b> {read_wait_ms:.1f} ms (glass-to-glass unmeasured)")
+        if self.stream_connected:
+            self.status_badge.setText(format_status_badge(True, h))
 
     @Slot(bool, str)
     def update_connection_status(self, is_connected, msg):
+        self.stream_connected = is_connected
+        if not is_connected:
+            self.stream_height = 0
+        self.status_badge.setText(format_status_badge(is_connected, self.stream_height, msg))
         if is_connected:
-            self.status_badge.setText("● LIVE")
             self.status_badge.setStyleSheet("color: #10b981; font-weight: bold; font-size: 12px;")
         else:
-            self.status_badge.setText(f"● {msg.upper()}")
             self.status_badge.setStyleSheet("color: #eab308; font-weight: bold; font-size: 12px;")
 
     def take_snapshot(self):
@@ -465,23 +496,35 @@ class MonaiConsole(QMainWindow):
             secs = elapsed % 60
             self.rec_duration_label.setText(f"● REC {mins:02d}:{secs:02d}")
 
+    # [AI-CONTRIBUTION]
+    # Agent / Persona: Codex
+    # Model: gpt-6.1-sol
+    # Date: 2026-10-07
+    # Task / Issue: #6
+    # Objective: Send camera PTZ DP values directly over Tuya LAN without ADB.
     def send_ptz(self, direction):
-        self.statusBar().showMessage(f"PTZ Command Sent: {direction.upper()}", 2000)
-        # Coordinate dispatch mapping to background controller
-        cmd_map = {
-            "up": (450, 220),
-            "down": (450, 380),
-            "left": (370, 300),
-            "right": (530, 300),
-            "home": (450, 300)
-        }
-        if direction in cmd_map:
-            x, y = cmd_map[direction]
-            # Execute tap via adb background bridge
-            try:
-                subprocess.Popen(["adb", "shell", f"input swipe {x} {y} {x} {y} 100"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except Exception:
-                pass
+        dp_values = {"up": "0", "right": "2", "down": "4", "left": "6"}
+        if direction not in dp_values:
+            self.statusBar().showMessage("This camera has no verified home-position DP mapping", 3000)
+            return
+        command = [
+            BRIDGE_EXE,
+            "rtsp", "ptz",
+            "--camera-ip", CAMERA_IP,
+            "--dp-id", "119",
+            "--value", dp_values[direction],
+        ]
+        try:
+            subprocess.Popen(
+                command,
+                cwd=os.path.dirname(BRIDGE_EXE),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            self.statusBar().showMessage(f"PTZ {direction.upper()} command dispatched over LAN", 2000)
+        except OSError as error:
+            self.statusBar().showMessage(f"PTZ bridge unavailable: {error}", 5000)
 
     def toggle_resolution(self):
         if "HD" in self.hd_toggle.text():
@@ -492,17 +535,25 @@ class MonaiConsole(QMainWindow):
             self.statusBar().showMessage("Switched to HD stream", 3000)
 
     def toggle_audio(self):
-        if "ON" in self.audio_btn.text():
+        if getattr(self, "audio_process", None) is not None and self.audio_process.poll() is None:
+            self.audio_process.terminate()
+            self.audio_process = None
             self.audio_btn.setText("🔇 Audio Listen: MUTE")
-        else:
+            return
+        try:
+            self.audio_process = subprocess.Popen(
+                ["ffplay", "-nodisp", "-vn", "-rtsp_transport", "tcp", RTSP_URL],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
             self.audio_btn.setText("🔊 Audio Listen: ON")
+        except OSError as error:
+            self.audio_process = None
+            self.statusBar().showMessage(f"Audio playback requires ffplay: {error}", 5000)
 
     def trigger_lullaby(self):
-        self.statusBar().showMessage("Lullaby triggered on camera", 3000)
-        try:
-            subprocess.Popen(["adb", "shell", "input tap 65 420"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception:
-            pass
+        self.statusBar().showMessage("Lullaby DP 248 control is not implemented yet", 5000)
 
     @Slot(str, str)
     def on_camera_discovered(self, cam_ip, dev_id):
@@ -512,6 +563,8 @@ class MonaiConsole(QMainWindow):
             self.statusBar().showMessage(f"● Camera Auto-Discovered on LAN: {cam_ip} ({dev_id})", 8000)
 
     def closeEvent(self, event):
+        if getattr(self, "audio_process", None) is not None and self.audio_process.poll() is None:
+            self.audio_process.terminate()
         self.thread.stop()
         if hasattr(self, 'discovery_thread'):
             self.discovery_thread.stop()

@@ -1,0 +1,21 @@
+<!--
+[AI-CONTRIBUTION]
+Agent / Persona: Codex
+Model: gpt-6.1-sol
+Date: 2026-10-07
+Task / Issue: #7
+Objective: Run MediaMTX without a visible console window.
+-->
+<service>
+  <id>MonaiMediaMTX</id>
+  <name>Monai MediaMTX</name>
+  <description>MediaMTX RTP and RTSP endpoint for Monai-RTC.</description>
+  <hidewindow>true</hidewindow>
+  <executable>%BASE%\..\mediamtx.exe</executable>
+  <arguments>%BASE%\..\mediamtx.yml</arguments>
+  <workingdirectory>%BASE%\..</workingdirectory>
+  <logpath>%BASE%\..\logs\mediamtx</logpath>
+  <log mode="roll" />
+  <onfailure action="restart" delay="5 sec" />
+  <resetfailure>1 hour</resetfailure>
+</service>

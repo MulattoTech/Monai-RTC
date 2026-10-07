@@ -1,0 +1,316 @@
+package lanstream
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"strconv"
+	"time"
+
+	"tuya-ipc-terminal/pkg/lanmedia"
+	"tuya-ipc-terminal/pkg/tuya"
+)
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: gpt-6.1-sol
+// Date: 2026-10-07
+// Task / Issue: #4
+// Objective: Separate initial media startup grace from active stream stall detection.
+const (
+	mediaStallTimeout     = 750 * time.Millisecond
+	mediaStartupTimeout   = 5 * time.Second
+	mediaWatchdogInterval = 100 * time.Millisecond
+)
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: gpt-6.1-sol
+// Date: 2026-10-06
+// Task / Issue: #1
+// Objective: Supply the inputs for an end-to-end local Tuya IPC stream.
+type Config struct {
+	CameraIP        string
+	TCPPort         int
+	DeviceID        string
+	AccountUID      string
+	LocalKey        []byte
+	MotoID          string
+	SubDeviceID     string
+	P2PSkill        int
+	StreamType      int
+	TokenJSON       json.RawMessage
+	TCPTokenJSON    json.RawMessage
+	LogJSON         json.RawMessage
+	MediaMTXRTPAddr string
+}
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: gpt-6.1-sol
+// Date: 2026-10-06
+// Task / Issue: #1
+// Objective: Negotiate LAN 302, select the direct ICE path, decode IMM media, and publish RTP.
+func Run(ctx context.Context, config Config) error {
+	if err := config.validate(); err != nil {
+		return err
+	}
+	if config.TCPPort == 0 {
+		config.TCPPort = 6668
+	}
+	if config.MediaMTXRTPAddr == "" {
+		config.MediaMTXRTPAddr = "127.0.0.1:10000"
+	}
+
+	endpoint, err := lanmedia.NewEndpoint(config.CameraIP)
+	if err != nil {
+		return err
+	}
+	defer endpoint.Close()
+	stunResponder, err := lanmedia.StartLocalSTUNResponder(endpoint.LocalIP(), net.ParseIP(config.CameraIP))
+	if err != nil {
+		return err
+	}
+	defer stunResponder.Close()
+	mediaBridge, err := lanmedia.NewRTPMediaPublisher(config.MediaMTXRTPAddr, config.MediaMTXRTPAddr)
+	if err != nil {
+		return fmt.Errorf("create MediaMTX publisher: %w", err)
+	}
+	defer mediaBridge.Close()
+
+	session, err := tuya.DialLan302(ctx, net.JoinHostPort(config.CameraIP, strconv.Itoa(config.TCPPort)), config.LocalKey)
+	if err != nil {
+		return err
+	}
+	defer session.Close()
+	// Close the signaling socket on cancellation to release a blocked answer/candidate read.
+	stopClose := make(chan struct{})
+	defer close(stopClose)
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = session.Close()
+		case <-stopClose:
+		}
+	}()
+	answerRaw, err := session.OfferAndAwaitAnswer(ctx, buildLANOfferConfig(config, endpoint, stunResponder.URL()))
+	if err != nil {
+		return fmt.Errorf("%w (LAN STUN stats: %+v)", err, stunResponder.Stats())
+	}
+	answer, err := tuya.DecodeLan302Event(answerRaw)
+	if err != nil {
+		return fmt.Errorf("decode camera LAN answer: %w", err)
+	}
+	if err := endpoint.SetRemoteSDP(answer.SDP); err != nil {
+		return err
+	}
+	for _, raw := range session.DrainPendingCandidates() {
+		event, err := tuya.DecodeLan302Event(raw)
+		if err != nil {
+			return err
+		}
+		if err := endpoint.AddRemoteCandidate(event.Candidate); err != nil {
+			return err
+		}
+	}
+	mediaKey := endpoint.MediaKey()
+	defer clear(mediaKey)
+	if len(mediaKey) != 16 {
+		return errors.New("generated LAN media key is not AES-128")
+	}
+
+	readErr := make(chan error, 1)
+	go func() {
+		for {
+			event, err := session.ReadIPC302Event(ctx)
+			if err != nil {
+				readErr <- err
+				return
+			}
+			if event.Type == "candidate" {
+				if err := endpoint.AddRemoteCandidate(event.Candidate); err != nil {
+					readErr <- err
+					return
+				}
+			}
+		}
+	}()
+	iceConn, err := endpoint.Dial(ctx)
+	if err != nil {
+		select {
+		case readErr := <-readErr:
+			return fmt.Errorf("camera signaling ended while establishing ICE: %w", readErr)
+		default:
+		}
+		return err
+	}
+	defer iceConn.Close()
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- mediaBridge.ServeICEConn(ctx, iceConn, mediaKey) }()
+	mediaStarted := time.Now()
+	heartbeatTicker := time.NewTicker(5 * time.Second)
+	defer heartbeatTicker.Stop()
+	mediaWatchdog := time.NewTicker(mediaWatchdogInterval)
+	defer mediaWatchdog.Stop()
+	for {
+		select {
+		case err := <-serveErr:
+			return err
+		case err := <-readErr:
+			return fmt.Errorf("camera signaling stopped during media: %w", err)
+		case <-ctx.Done():
+			return nil
+		case <-heartbeatTicker.C:
+			if err := session.SendHeartbeat(ctx, config.DeviceID); err != nil {
+				return fmt.Errorf("send camera heartbeat: %w", err)
+			}
+		case <-mediaWatchdog.C:
+			if mediaHasStalled(mediaBridge.Stats(), mediaStarted, time.Now(), mediaStallTimeout) {
+				return fmt.Errorf("camera media stream stalled for more than %s", mediaStallTimeout)
+			}
+		}
+	}
+}
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: gpt-6.1-sol
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Include the LAN-local STUN responder in the camera's Type32 offer.
+func buildLANOfferConfig(config Config, endpoint *lanmedia.Endpoint, stunURL string) tuya.Lan302OfferConfig {
+	token := config.TokenJSON
+	if len(token) == 0 {
+		token, _ = json.Marshal([]tuya.ICEServer{{Urls: stunURL}})
+	}
+	return tuya.Lan302OfferConfig{
+		AccountUID:  config.AccountUID,
+		DeviceID:    config.DeviceID,
+		MotoID:      config.MotoID,
+		SubDeviceID: config.SubDeviceID,
+		P2PSkill:    config.P2PSkill,
+		StreamType:  config.StreamType,
+		SDP:         endpoint.LocalSDP(),
+		Token:       token,
+		TCPToken:    config.TCPTokenJSON,
+		Log:         config.LogJSON,
+	}
+}
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: gpt-6.1-sol
+// Date: 2026-10-07
+// Task / Issue: #4
+// Objective: Restart failed LAN stream attempts until the owner cancels the service context.
+func RunWithReconnect(ctx context.Context, config Config) error {
+	if err := config.validate(); err != nil {
+		return err
+	}
+	initial, maximum := reconnectBackoff()
+	return retryUntilCancelled(ctx, initial, maximum, func() error {
+		return Run(ctx, config)
+	}, func(err error, delay time.Duration) {
+		log.Printf("LAN camera stream stopped: %v; retrying in %s", err, delay)
+	})
+}
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: gpt-6.1-sol
+// Date: 2026-10-07
+// Task / Issue: #4
+// Objective: Bound retries below two seconds so recovery can meet the issue target.
+func reconnectBackoff() (time.Duration, time.Duration) {
+	return 250 * time.Millisecond, 500 * time.Millisecond
+}
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: gpt-6.1-sol
+// Date: 2026-10-07
+// Task / Issue: #4
+// Objective: Apply bounded exponential backoff and allow cancellation during recovery.
+func retryUntilCancelled(ctx context.Context, initial, maximum time.Duration, attempt func() error, onFailure func(error, time.Duration)) error {
+	if initial <= 0 || maximum < initial {
+		return errors.New("retry backoff must have a positive initial delay and maximum at least as large")
+	}
+	if attempt == nil {
+		return errors.New("retry attempt function is required")
+	}
+	delay := initial
+	for {
+		if ctx.Err() != nil {
+			return nil
+		}
+		err := attempt()
+		if ctx.Err() != nil || err == nil {
+			return nil
+		}
+		if onFailure != nil {
+			onFailure(err, delay)
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
+		if delay >= maximum/2 {
+			delay = maximum
+		} else {
+			delay *= 2
+		}
+	}
+}
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: gpt-6.1-sol
+// Date: 2026-10-07
+// Task / Issue: #4
+// Objective: Detect a stream that has yet to deliver video or has stopped delivering video.
+func mediaHasStalled(stats lanmedia.UDPStats, started, now time.Time, timeout time.Duration) bool {
+	if stats.VideoRTPPacket == 0 {
+		return now.Sub(started) > mediaStartupTimeout
+	}
+	return now.Sub(stats.LastVideoPacketAt) > timeout
+}
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: gpt-6.1-sol
+// Date: 2026-10-06
+// Task / Issue: #1
+// Objective: Reject incomplete LAN runtime configuration before opening sockets.
+func (config Config) validate() error {
+	if net.ParseIP(config.CameraIP) == nil || net.ParseIP(config.CameraIP).To4() == nil {
+		return errors.New("camera-ip must be a valid IPv4 address")
+	}
+	if config.DeviceID == "" || config.AccountUID == "" {
+		return errors.New("device-id and account-uid are required")
+	}
+	if len(config.LocalKey) != 16 {
+		return errors.New("local key must contain exactly 16 bytes")
+	}
+	if config.TCPPort < 0 || config.TCPPort > 65535 {
+		return errors.New("TCP port must be between 1 and 65535")
+	}
+	if config.P2PSkill <= 0 {
+		return errors.New("target camera P2P skill is required")
+	}
+	for name, raw := range map[string]json.RawMessage{
+		"LAN token":     config.TokenJSON,
+		"LAN tcp_token": config.TCPTokenJSON,
+		"LAN log":       config.LogJSON,
+	} {
+		if len(raw) != 0 && !json.Valid(raw) {
+			return fmt.Errorf("%s must contain valid JSON", name)
+		}
+	}
+	return nil
+}

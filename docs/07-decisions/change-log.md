@@ -1,0 +1,78 @@
+# Change Log
+
+Purpose: Chronological record of durable project behavior, requirement, implementation, and operation changes.
+Read when: You need recent durable changes or must record a state-changing task.
+Skip when: You only need the active task or current state.
+
+## 2026-10-07
+
+- Security correction: Removed the camera local key from the tracked camera profile, README example, architecture notes, and hardware test scripts. The hardware tests now require `MONAI_CAMERA_LOCAL_KEY`; the service contract checks that no key is embedded in the profile or scripts.
+- Verification: The contract test failed while `config/cameras.json` still held a key, then passed after cleanup. A local scan against the prior configured value found no occurrences in tracked working files; Python syntax checks pass.
+- Remaining risk: GitHub `main` still serves a camera config containing this key; the repository is currently private, and repository history may retain it. No remote write, history rewrite, or camera re-pair/rotation was performed.
+
+- Evidence correction: Compared the archived LAN offer's `header.to` and `header.from` against the configured Monai device identifiers and saved Tuya UID; neither matches. The capture is related-device evidence, not target confirmation. Restored optional LAN ID overrides and the issue-requested `stream_type: 0` rather than treating the unrelated capture as authoritative.
+- Verification: The LAN runner offer test now covers environment-configured identity fields, `stream_type: 0`, and preservation of `token`, `tcp_token`, and `log` JSON.
+- Remaining risk: The Monai target's account UID, P2P skill, identity fields, token contents, answer, ICE checks, and media still require target-specific evidence.
+
+- Change: Service installation now checks that the machine `MONAI_CAMERA_LOCAL_KEY` is exactly 16 UTF-8 bytes before copying or installing services.
+- Verification: Extended the service-contract test; it failed before the preflight change and passes afterward. Installer, uninstaller, and contract-test PowerShell AST parsing pass. No service installation was performed.
+- Remaining risk: Service installation, SCM startup, and reboot behavior remain unverified, and the target account UID/P2P skill are still unavailable.
+
+- Change: Made LAN session shutdown close the TCP socket before waiting for in-flight authenticated reads/writes, then erase the derived key under a session lock.
+- Verification: The new close/read regression test failed first with frame authentication failure, then passed after synchronization. Full Go tests, `go vet`, Windows build, service contract test, MediaMTX RTP/RTSP smoke test, and `git diff --check` pass. The race detector remains unavailable because the current Go toolchain has CGO disabled and no C compiler is configured.
+- Remaining risk: Live Type32 answer/ICE and camera UDP media still require the Monai account UID and confirmed target-camera offer values.
+
+- Verification: Added a supervised retry regression that simulates one network-failed attempt, restores connectivity, and confirms a successful retry in under two seconds. Repeated focused runs and the full Go suite pass.
+- Remaining risk: This exercises retry scheduling with a simulated attempt; it does not prove camera handshake or Wi-Fi recovery timing on hardware.
+
+- Evidence correction: The archived LAN-tagged Type32 capture uses `msg.token` (array of objects with string `urls`) rather than `msg.udp_token`. Updated the offer builder, environment name to `MONAI_LAN_TOKEN_JSON`, tests, and architecture notes to match the captured LAN field while keeping cloud WebRTC token fields separate.
+- Change: Routed audio RTP to the same MediaMTX UDP source port as video and removed the separate audio-ingest CLI setting. MediaMTX's RTP source is one UDP listener that dispatches tracks by RTP payload type.
+- Verification: Regression tests failed first on the incorrect `udp_token` field and on the separate audio setting. The updated offer tests pass; the isolated MediaMTX smoke test now reads interleaved H.264 and PCMU RTP after RTSP video/audio setup.
+- Remaining risk: Live Type32 answer/ICE, camera video, and Monai audio codec mapping remain unverified.
+
+- Change: Documented the repeatable isolated MediaMTX RTP/RTSP smoke-test command in the README.
+- Verification: The PowerShell smoke test passed (`DESCRIBE=200`, `SETUP=200`, `PLAY=200`, interleaved video RTP received); the service contract test and `git diff --check` passed.
+- Remaining risk: Synthetic RTP proves transport wiring only; camera signaling, media decoding, and live playback are still unverified.
+
+- Evidence: Ran an isolated MediaMTX v1.21.1 instance on alternate ports using the repository RTP path settings; synthetic RTP made the path online with H.264/G.711 tracks, RTSP `DESCRIBE`/`SETUP`/`PLAY` returned 200, and interleaved video RTP reached the client. The temporary process was stopped; the existing port-8554 service remained intact.
+- Remaining risk: Synthetic transport does not prove camera media framing, valid decoded video, or live playback.
+- Change: Bound the route-local UDP socket explicitly for Pion ICE and requested a 4 MiB receive buffer for bursty media traffic.
+- Verification: Added tests for receive-buffer configuration and error propagation; synthetic ICE peer exchange, full Go tests, vet, and Windows amd64 build pass.
+- Remaining risk: The OS-effective buffer size, raw packet loss, and Monai camera media framing remain unverified on hardware.
+- Change: Set `hidewindow=true` for both WinSW services to enforce silent startup and added service-contract assertions for each wrapper.
+- Verification: The contract test failed before the XML change, then passed; both WinSW XML files and the installer PowerShell parse successfully.
+- Remaining risk: SCM installation, reboot startup, and actual live-stream availability remain unverified.
+- Change: Set issue #4 active-stream stall detection to 750 ms with 100 ms polling, preserved a five-second first-video startup grace, and bounded reconnect backoff to 250–500 ms.
+- Verification: Regression tests failed before the policy changes, then passed. The local detection-plus-wait budget is at most 1.35 s before a new session attempt; full Go tests, vet, and Windows amd64 build pass.
+- Remaining risk: Handshake and ICE establishment are outside that local budget; <2 s end-to-end recovery on the camera/network remains unverified.
+- Change: Updated WinSW bridge arguments and installer preflight to require and pass the target camera's positive `MONAI_CAMERA_P2P_SKILL`.
+- Verification: Added a service contract test that failed before the XML/installer change and passes now; WinSW XML parsing and PowerShell AST parsing pass.
+- Remaining risk: No service was installed or exercised through SCM/reboot; the target P2P skill is still unknown.
+- Change: Added the LAN `stream_type` field and set its current runner value to HD (`0`); session and trace IDs remain fresh per offer.
+- Verification: The new offer-field regression test failed before the field existed and passes with `stream_type: 0` serialized.
+- Remaining risk: The camera has not returned a signaling answer or media for this complete offer.
+- Change: Corrected Tuya 3.5 response-sequence handling, wired the LAN stream runner and MediaMTX RTP ingest path, and added heartbeat/reconnect monitoring, audio RTP forwarding, local PTZ dispatch, truthful frame-read telemetry, and WinSW packaging.
+- Evidence: `go test ./... -count=1`, `go vet ./...`, Windows amd64 build, and live 3/4/5 session negotiation pass.
+- Remaining risk: Physical Type32 answer, ICE, camera UDP media, RTSP playback, audio/PTZ/latency acceptance, and service lifecycle remain unverified.
+- Change: Removed the implicit `p2p_skill=1635` fallback and made `rtsp lan-start` require an explicit target-camera value.
+- Reason: `1635` was observed on a related camera only; the Monai target's value is unconfirmed, and a Type32 ACK without an answer does not validate it.
+- Verification: Added a regression test that failed when a missing skill was accepted and passed after adding the guard.
+- Remaining risk: Target P2P skill, Monai UID provenance, full Type32 answer, ICE, live media, and RTSP playback remain unverified.
+- Evidence update: The current bridge issues command 10 (`DP_QUERY`) after 3/4/5 because that command was accepted live and returned device state; command 16 (`DP_QUERY_NEW`) previously ended in EOF. This supersedes the earlier command-10 removal note below.
+- Change: Added environment-only pass-through for captured native LAN offer fields and preserved arbitrary JSON shapes for `udp_token`.
+- Verification: Added a regression test that initially failed to compile because the runner could not pass these fields, then passed after implementing the mapping; focused bridge tests pass.
+- Remaining risk: No target-camera capture supplied these values, and live Type32, ICE, media, and RTSP behavior remain unverified.
+- Evidence: A redacted read-only WebRTC config request with the archived generic Tuya session returned HTTP 200 but API `success=false`, with no target Moto ID or ICE metadata. Credentials and response text were not emitted.
+
+## 2026-10-06
+
+- Change: Removed the generic DP_QUERY preflight after a live camera returned EOF. The bridge now sends IPC_LAN_302 directly after commands 3/4/5, matching the Monai issue acceptance path.
+- Evidence: Fresh live 3/4/5 negotiation passes; synthetic direct Type32 ACK/answer exchange passes. Live Type32 remains pending the Monai UID.
+- Remaining risk: The live offer envelope, camera UDP video, and RTSP playback have not yet been verified.
+- Change: Added H.264 RTP parsing for single-NAL, STAP-A, and FU-A packets; validates SPS/PPS identifiers, logs the first valid sequence headers, and tracks RTP sequence gaps. The console live badge now uses the decoded frame height.
+- Evidence: Added H.264 parser, malformed-packet, receive-counter, and HUD badge tests; Go and Python unit tests pass.
+- Remaining risk: No live camera NAL, UDP loss, PTZ, resolution, or latency evidence has been captured.
+- Change: Added command-specific 15-byte version-header handling for outgoing and incoming payloads.
+- Evidence: Added regression coverage for command header exceptions and a synthetic direct session/offer/answer exchange; `go test ./... -count=1` and `go vet ./...` pass.
+- Remaining risk: Live Type32, media, and RTSP remain unverified.
+

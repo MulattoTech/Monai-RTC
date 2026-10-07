@@ -1,7 +1,10 @@
 import tinytuya
+import os
 import time
 
-key = "HsXb.EZD^X?^cCJe"
+key = os.environ.get("MONAI_CAMERA_LOCAL_KEY", "")
+if len(key.encode("utf-8")) != 16:
+    raise SystemExit("Set MONAI_CAMERA_LOCAL_KEY to the 16-byte camera key before running this hardware test.")
 dev_id = "ebbf5f6d98fba329a5ia3j"
 ip = "192.168.1.209"
 

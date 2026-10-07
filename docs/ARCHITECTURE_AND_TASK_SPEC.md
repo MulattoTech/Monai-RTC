@@ -29,7 +29,7 @@ This feeds the local desktop monitor (`MonaiConsole.exe`), Blue Iris, Home Assis
 | **Device ID (`devId` / `gwId`)**| `ebbf5f6d98fba329a5ia3j` | 22-char Tuya alphanumeric identifier |
 | **Product Key (`productId`)** | `h3qx6b3ufcatrero` | Firmware SDK `6.2.13`, Tuya Protocol `3.5` |
 | **UUID** | `apk14055429bdc6d9976` | Device hardware serial identity |
-| **Hardware Encryption Key (`localKey`)** | `HsXb.EZD^X?^cCJe` | **Extracted & Verified** 16 ASCII chars |
+| **Hardware Encryption Key (`localKey`)** | Stored outside the repository | Extracted and verified; provision through the protected environment variable |
 | **Signaling / DP Control Port**| `TCP 6668` | Authenticated LAN session active |
 | **Broadcast Discovery Ports** | `UDP 6666, 6667, 7000` | Tuya LAN beacon discovery |
 
@@ -54,7 +54,7 @@ When queried for `ebbf5f6d98fba329a5ia3j`, the Tuya Smart portal returns:
 ### Monai OEM Infrastructure Identifiers (from Decompiled APK):
 * **Tenant / Platform:** `p2301014` (GrowingBaby / DIWAND Pte. Ltd.)
 * **AppKey:** `tnyyanc5s9a8xsgk39tr`
-* **AppSecret:** `jhr4qdhtde9uffunddvj7r5qdhxwcr9h`
+* **AppSecret:** Provision from a protected external secret store; do not keep it in the repository.
 * **Cloud API Gateway:** `https://a1-us.iotbing.com/gw.json`
 * **MQTT Broker:** `m1-us.iotbing.com:8883` / `mq.gw.tuyaus.com`
 * **App Backend:** `https://api.growingbaby.ai`
@@ -68,7 +68,7 @@ In the decompiled Monai mobile app (`com.monaibaby.app`, classes `ThingSmartCame
 ### Mode A: LAN Direct Streaming (Protocol 32 / `IPC_LAN_302`)
 When the viewer and camera share the same local subnet (`192.168.1.x`):
 1. The app connects to camera `192.168.1.209:6668` via TCP.
-2. The app issues a **Tuya Protocol 3.5 Frame Type 32 (`0x20`)** request encrypted with `localKey` (`HsXb.EZD^X?^cCJe`).
+2. The app issues a **Tuya Protocol 3.5 Frame Type 32 (`0x20`)** request encrypted with `localKey` (`provisioned through MONAI_CAMERA_LOCAL_KEY`).
 3. Payload contains the SDP Offer or P2P session ticket (`IPC_LAN_302` / `lan302Publish`).
 4. Camera responds with Type 32 Frame (Return Code `0` = SUCCESS) and begins streaming video packets via UDP directly to the client's IP!
 5. This completely bypasses the internet and cloud servers for the video payload.
@@ -91,21 +91,37 @@ The bridge codebase is located in `bridge/tuya-ipc-terminal`.
   - Replace hardcoded `protect-us.ismartlife.me` with Monai OEM endpoints:
     - Host: `a1-us.iotbing.com` / `api.growingbaby.ai`
     - AppKey: `tnyyanc5s9a8xsgk39tr`
-    - AppSecret: `jhr4qdhtde9uffunddvj7r5qdhxwcr9h`
+    - AppSecret: Provision from a protected external secret store; do not keep it in the repository.
     - Partner Identity: `p2301014`
   - Ensure MQTT broker connects to `m1-us.iotbing.com:8883` / `mq.gw.tuyaus.com`.
 
-### Task 2: Implement LAN Protocol 32 Direct Streamer (`lanCamera.go`)
+### Task 1: Implement LAN Protocol 32 Direct Streamer (`pkg/tuya/lan302.go`)
 - Create a direct LAN streaming client that speaks Tuya Protocol 3.5 directly to `192.168.1.209:6668`:
-  1. Perform session key negotiation (Types `0x18`, `0x19`, `0x1a` using `localKey`).
-  2. Send Frame Type `32` (`0x20`) with stream request (HD = streamType 0, SD = streamType 1).
-  3. Listen on local UDP port (or read RTP/KCP packets sent by camera).
-  4. Demux incoming H.264 NAL units (extract SPS `0x67`, PPS `0x68`, IDR `0x65`, non-IDR `0x61`).
+  1. Negotiate a fresh protocol 3.5 session with commands `3` (start), `4` (nonce/HMAC response), and `5` (finish). These are Tuya session-key commands, not `0x18`–`0x1a`.
+  2. After the 3/4/5 session exchange, command `10` (`DP_QUERY`) has been accepted live and returned device state. Command `16` (`DP_QUERY_NEW`) is a separate command and has previously ended in EOF. The current bridge primes with command 10, then sends command `32` (`IPC_LAN_302`) with a LAN offer. Regular commands such as `CONTROL_NEW` (`13`) and `IPC_LAN_302` (`32`) include the 15-byte `3.5` payload header; received payloads remove it before status/JSON parsing.
+  3. Handle the Type 32 transport ACK, then the camera answer and trickle candidates on the same TCP connection. The offer must use values gathered for the device/session; do not copy the cloud MQTT envelope unchanged. The archived LAN-tagged offer uses `msg.token`, `msg.tcp_token`, `msg.log`, and header `sub_dev_id`; a cloud-style `udp_token` field is not evidenced in that LAN offer. A live status-0 ACK has not yet been followed by an answer.
+  4. Bind the local media endpoint before sending the offer and place the selected interface address and port into the generated SDP. Receive and identify the camera's UDP media flow.
+  5. Do not assume LAN media is RTP or clear H.264. Tuya IPC LAN implementations in this device family carry media over KCP with per-datagram encryption and authentication; confirm Monai's framing against a live Monai session before decoding NAL units.
+
+**Evidence boundary:** protocol 3.5 commands `3`–`5` and command 10 have been exercised against the Monai camera. A command-16 `DP_QUERY_NEW` probe ends with EOF. Live Type 32 has returned a status-0 transport ACK but no answer or candidate within 20 seconds; the local STUN socket received no datagrams, and MediaMTX returned 404 because no RTP publisher became active. The saved UID's identity as the Monai app account UID is unconfirmed. The target offer/answer, selected media codec, KCP framing, and successful UDP video delivery still require live verification.
+
+### Task 2: Receive and demux UDP video (`pkg/lanmedia`)
+- Bind UDP before signaling, authenticate/decrypt KCP datagrams, reassemble KCP messages, decode the Tuya IMM RTP wrapper, and forward video RTP packets.
+- The receiver parses H.264 single-NAL, STAP-A, and FU-A RTP payloads, checks SPS/PPS identifiers, logs the first parsed SPS/PPS, and reports RTP sequence gaps and NAL parse errors. These counters provide evidence after a live session; they do not prove zero raw UDP loss.
+- The receive/decrypt framing is covered by local unit tests. Its KCP/IMM assumptions come from related Tuya IPC implementations and remain unconfirmed against Monai packets until command 32 succeeds.
 
 ### Task 3: Feed MediaMTX RTSP Server
-- In `pkg/rtsp/forwarder.go` / `bridge.go`:
-  - Forward the demuxed H.264 video track to MediaMTX at `rtsp://127.0.0.1:8554/MonaiBabyCamera`.
-  - Maintain keep-alive ping intervals (every 5–10 seconds) on TCP 6668 to keep the camera session active.
+- `pkg/lanmedia.RTPMediaBridge` joins the UDP receiver to the MediaMTX RTP publisher. `mediamtx.yml` maps the RTP source on `127.0.0.1:10000` to `rtsp://127.0.0.1:8554/MonaiBabyCamera`.
+- MediaMTX v1.21.1 loaded an isolated configuration derived from this RTP path, accepted synthetic H.264 and PCMU RTP on the shared `udp+rtp` source port, returned RTSP `DESCRIBE` and video/audio `SETUP` plus `PLAY` with 200, and sent interleaved video and audio RTP to the test client. The test used alternate ports and stopped its temporary server. Synthetic transport does not prove camera decoding, live playback, or Monai audio codec compatibility.
+
+### Current implementation boundary
+- `rtsp lan-start` now wires the Type 3.5 session directly to the LAN 302 offer/answer, local ICE host candidate, AES/KCP media receiver, and MediaMTX RTP publisher. It uses the account UID supplied through `--account-uid` or `MONAI_ACCOUNT_UID`, requires an explicit target-camera `--p2p-skill`, and reads the local key from `MONAI_CAMERA_LOCAL_KEY` (or a named environment variable); the key is not accepted as a process argument. The LAN offer includes the issue-requested `stream_type: 0`, fresh session/trace IDs, and optional `moto_id` / `sub_dev_id` values through `MONAI_MOTO_ID` and `MONAI_SUB_DEVICE_ID`. The archived LAN-tagged offer from a different device used empty values for those IDs and omitted `stream_type`; it does not confirm those details for this Monai camera. The bridge no longer substitutes `1635` from a related camera. Captured LAN `token`, `tcp_token`, and `log` JSON can be supplied through `MONAI_LAN_TOKEN_JSON`, `MONAI_LAN_TCP_TOKEN_JSON`, and `MONAI_LAN_LOG_JSON`; values are read from the environment and are not logged. The default local STUN token is serialized under the observed `msg.token` field. Cloud `P2PConfig.Ices` is not assumed to be equivalent to the LAN token. Heartbeats run every five seconds, and the runner retries failed sessions with bounded backoff. Do not treat unit tests or synthetic MediaMTX traffic as live-camera acceptance.
+- The media receiver consumes separate KCP video and audio conversations and forwards both RTP streams to the single MediaMTX RTP source port, as required by the `udp+rtp` listener. The checked-in SDP declares H.264 video plus PCMU/PCMA audio on that shared port. The Monai camera's negotiated audio payload type and codec are still unknown; AAC requires matching live SDP/codec evidence before it can be declared.
+- `deploy/windows` contains WinSW definitions and install/uninstall scripts, and `bridge/tuya-ipc-terminal/build_windows.ps1` builds the service executable. The service package has not been installed or exercised through Windows SCM/reboot. It expects the bridge executable, MediaMTX binary, WinSW binary, and machine environment variables `MONAI_ACCOUNT_UID`, `MONAI_CAMERA_LOCAL_KEY`, and the confirmed target `MONAI_CAMERA_P2P_SKILL` to be provisioned.
+- The desktop console now launches the bridge's local DP 119 control command instead of using ADB taps, exposes FPS/resolution and OpenCV frame-read wait, reports `LIVE <height>P` from decoded frames, and can play the RTSP audio track with `ffplay`. These changes are local implementations only: physical PTZ, glass-to-glass latency, audio codec compatibility, and continuous playback still need camera acceptance.
+- To locate a saved Tuya account UID, run `go run . auth list` from `bridge/tuya-ipc-terminal` and read `LoginResult.uid` under the matching account. An email address and local `userKey` (`region_email`) are not substitutes. The CLI targets generic Tuya; its UID is usable only if it is the same identity as the Monai app account. Otherwise use the Monai app account/login response's `result.uid`. Do not copy passwords, cookies, or tokens into the stream command.
+- A LAN-tagged offer capture from a different device has empty `moto_id` and `sub_dev_id`, no `stream_type`, and `msg.token` as an array of objects with string `urls`; it also contains `msg.tcp_token` and `msg.log`. Its `header.to` and `header.from` do not match this Monai device and the saved account UID. Treat it as related-device evidence only. The builder retains the issue-requested `stream_type: 0` and supports environment overrides for the two IDs pending a target capture. The exact target-camera token contents and answer exchange remain unverified. `lanmedia.ExtractSDPAESKey` accepts one attribute that decodes to a 16-byte AES key.
+- A separate capture-based Tuya IPC analysis reports LAN offers using `m=application 9 imm 6001` and `a=rtpmap:6001 AES/KCP 330`, with AES/KCP media over a direct ICE host-candidate pair. That evidence is from a related camera, not this Monai unit. The independent raw-UDP receive path and RTP-shaped IMM parser remain unverified against Monai; validate packet framing on this camera before treating them as production-ready. The same analysis gives the 3.5 session key as GCM output bytes `[12:28]`; the Go derivation now uses that slice and has a regression vector.
 
 ### Task 4: Verification & Smoke Test
 1. Start MediaMTX daemon:
@@ -114,7 +130,9 @@ The bridge codebase is located in `bridge/tuya-ipc-terminal`.
    ```
 2. Start Monai-RTC bridge:
    ```powershell
-   ./tuya-ipc-terminal rtsp start -p 8554
+   $env:MONAI_ACCOUNT_UID = "<account-uid>"
+   $env:MONAI_CAMERA_LOCAL_KEY = "<camera-local-key>"
+   ./tuya-ipc-terminal rtsp lan-start --camera-ip 192.168.1.209 --device-id <device-id>
    ```
 3. Launch `MonaiConsole.exe` or test via ffplay:
    ```powershell
