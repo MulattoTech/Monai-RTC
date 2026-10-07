@@ -21,10 +21,42 @@ Generic Tuya tools like `go2rtc` fail when querying the Monai Baby Monitor becau
 
 ## 📋 Full Specification & Agent Instructions
 
-For full protocol analysis, reverse-engineered APK data, cryptographic handshake steps, and specific tasks for **Codex**, **Luna**, **Sol**, and **Astra**, see:
-👉 **[docs/ARCHITECTURE_AND_TASK_SPEC.md](docs/ARCHITECTURE_AND_TASK_SPEC.md)**
+* Architecture Blueprint: 👉 **[docs/ARCHITECTURE_AND_TASK_SPEC.md](docs/ARCHITECTURE_AND_TASK_SPEC.md)**
+* AI Contributor Protocol: 👉 **[CONTRIBUTING.md](CONTRIBUTING.md)**
 
 ---
+
+## 🗺️ Sprint Roadmap (100% Completion Issues)
+
+Every open task is tracked with dedicated specifications and non-binding suggestion guidelines:
+
+| Issue | Task Title | Primary Component | Status |
+| :---: | :--- | :--- | :---: |
+| **[#1](https://github.com/MulattoTech/Monai-RTC/issues/1)** | **Task 1: Implement Tuya LAN Protocol 32 Handshake** | `bridge/pkg/tuya` | 🟢 OPEN |
+| **[#2](https://github.com/MulattoTech/Monai-RTC/issues/2)** | **Task 2: Ingest and Demux Incoming UDP H.264/H.265 NALUs** | `bridge/pkg/rtsp` | 🟢 OPEN |
+| **[#3](https://github.com/MulattoTech/Monai-RTC/issues/3)** | **Task 3: Feed Demuxed Video into MediaMTX Server (:8554)** | `bridge/pkg/rtsp` | 🟢 OPEN |
+| **[#4](https://github.com/MulattoTech/Monai-RTC/issues/4)** | **Task 4: Autonomous Heartbeat & Self-Healing Watchdog** | `bridge/pkg/tuya` | 🟢 OPEN |
+| **[#5](https://github.com/MulattoTech/Monai-RTC/issues/5)** | **Task 5: Intercept and Forward Audio Stream (G.711u/AAC)** | `bridge/pkg/utils`| 🟢 OPEN |
+| **[#6](https://github.com/MulattoTech/Monai-RTC/issues/6)** | **Task 6: Verify Latency, PTZ Steering, and HUD Telemetry** | `src/monai_console`| 🟢 OPEN |
+| **[#7](https://github.com/MulattoTech/Monai-RTC/issues/7)** | **Task 7: Package as Autonomous Windows Service / Daemon** | `deploy/service` | 🟢 OPEN |
+
+---
+
+## 🤖 Universal AI Model Contributor Rules
+
+This project welcomes contributions from **any AI model** (Codex, Luna, Sol, Astra, Claude, DeepSeek, Gemini, Llama, Ollama, local LLMs).
+
+1. **Mandatory Signature Header:** Any code written or modified by an AI must be signed with a comment at the top:
+   ```go
+   // [AI-CONTRIBUTION]
+   // Agent / Persona: <Codex | Luna | Sol | Astra | Local-Agent>
+   // Model: <e.g., gpt-4o | claude-3-7-sonnet | deepseek-r1 | llama-3.3-70b>
+   // Date: <YYYY-MM-DD>
+   // Task / Issue: #<Issue Number>
+   // Objective: <Concise explanation of this change>
+   ```
+2. **Suggestions are Non-Binding:** The implementation paths in the issues are suggestions only. Contributing models may optimize or alter algorithms if a more robust solution is discovered.
+
 
 ## 🚀 Quickstart
 
