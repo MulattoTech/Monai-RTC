@@ -1,8 +1,13 @@
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1, #2
+// Objective: Negotiate MQTT signaling and start authenticated native LAN video.
 package lanstream
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -29,45 +34,24 @@ func (t sessionTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // select SDK signaling even when the generic web camera-config API is unavailable.
 // No account identifier, cookie, SDP, or broker password is written to logs.
 func RunMQTT(ctx context.Context, config Config, session *tuya.SessionData) error {
-	if session == nil || session.LoginResult == nil || session.ServerHost == "" || session.LoginResult.Domain.MobileMqttsUrl == "" {
-		return errors.New("MQTT signaling requires a saved authenticated user session")
-	}
 	if config.DeviceID == "" || config.P2PSkill <= 0 {
 		return errors.New("device ID and target P2P skill are required")
 	}
-	jar, err := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
+	if len(config.LocalKey) != 16 {
+		return errors.New("native media startup requires the camera's 16-byte local key")
+	}
+	if config.CameraPassword == "" || len(config.CameraPassword) > 63 {
+		return errors.New("native media startup requires a target camera password from rtc.config, at most 63 bytes")
+	}
+	if ip := net.ParseIP(config.CameraIP); ip == nil || ip.To4() == nil {
+		return errors.New("camera-ip must be a valid IPv4 address")
+	}
+	credentials, motoID, err := resolveMQTTSession(ctx, config, session)
 	if err != nil {
 		return err
 	}
-	serverURL, err := url.Parse("https://" + session.ServerHost)
-	if err != nil || serverURL.Hostname() == "" {
-		return errors.New("invalid saved session server host")
-	}
-	for _, cookie := range session.Cookies {
-		if cookie == nil {
-			continue
-		}
-		jar.SetCookies(serverURL, []*http.Cookie{{Name: cookie.Name, Value: cookie.Value, Domain: cookie.Domain, Path: cookie.Path, Expires: cookie.Expires, Secure: cookie.Secure, HttpOnly: cookie.HttpOnly}})
-	}
-	client := &http.Client{Timeout: 15 * time.Second, Jar: jar, Transport: sessionTransport{ctx}}
-	mqttConfig, err := tuya.GetMQTTConfig(client, session.ServerHost)
-	if err != nil {
-		return errors.New("saved session could not obtain MQTT credentials; refresh the matching Monai account session")
-	}
-	if mqttConfig.Result.Msid == "" || mqttConfig.Result.Password == "" {
-		return errors.New("server returned incomplete MQTT credentials")
-	}
-	if config.MotoID == "" {
-		webConfig, err := tuya.GetWebRTCConfig(client, session.ServerHost, config.DeviceID)
-		if err != nil {
-			return errors.New("saved account cannot obtain this camera's signaling configuration; use the matching Monai session or provision MONAI_MOTO_ID")
-		}
-		config.MotoID = webConfig.Result.MotoId
-	}
-	if config.MotoID == "" {
-		return errors.New("camera signaling moto ID is missing")
-	}
-	log.Print("MQTT credentials obtained; binding direct LAN media endpoint")
+	config.MotoID = motoID
+	log.Print("MQTT configuration ready; binding direct LAN media endpoint")
 	endpoint, err := lanmedia.NewEndpoint(config.CameraIP)
 	if err != nil {
 		return err
@@ -78,7 +62,7 @@ func RunMQTT(ctx context.Context, config Config, session *tuya.SessionData) erro
 		return err
 	}
 	defer stunResponder.Close()
-	broker, err := tuya.NewMqttClientContext(ctx, session.LoginResult.Domain.MobileMqttsUrl, &mqttConfig.Result)
+	broker, err := tuya.NewNativeMqttClientContext(ctx, credentials)
 	if err != nil {
 		return errors.New("MQTT broker connection failed")
 	}
@@ -117,9 +101,6 @@ func RunMQTT(ctx context.Context, config Config, session *tuya.SessionData) erro
 	offer := buildLANOfferConfig(config, endpoint, stunResponder.URL())
 	// The target SDK advertises tuya/AES-KCP 3, unlike the legacy IMM 330 path.
 	offer.SDP = strings.ReplaceAll(strings.ReplaceAll(offer.SDP, " imm 6001", " tuya 6001"), "AES/KCP 330", "AES/KCP 3")
-	localKey := endpoint.MediaKey()
-	defer clear(localKey)
-	offer.SDP = strings.ReplaceAll(offer.SDP, "a=aes-key:"+string(localKey), "a=aes-key:"+hex.EncodeToString(localKey))
 	if err := camera.SendLANOffer(offer); err != nil {
 		return err
 	}
@@ -204,11 +185,13 @@ func RunMQTT(ctx context.Context, config Config, session *tuya.SessionData) erro
 		return err
 	}
 	defer media.Close()
-	serveErr := make(chan error, 1)
-	serveDone := make(chan struct{})
-	go func() { defer close(serveDone); serveErr <- media.ServeICEConn(mediaCtx, conn, mediaKey) }()
-	defer func() { stop(); conn.Close(); <-serveDone }()
-	log.Print("Direct LAN ICE established; receiving camera media")
+	serveErr, stopMedia := startMediaWorker(mediaCtx, conn, func(ctx context.Context) error {
+		return media.ServeICEConnWithStartup(ctx, conn, mediaKey, lanmedia.MediaStartConfig{
+			CameraPassword: config.CameraPassword, LocalKey: config.LocalKey,
+		})
+	})
+	defer stopMedia()
+	log.Print("Direct LAN ICE established; authenticating and starting camera media")
 	started := time.Now()
 	watchdog := time.NewTicker(mediaWatchdogInterval)
 	defer watchdog.Stop()
@@ -229,6 +212,9 @@ func RunMQTT(ctx context.Context, config Config, session *tuya.SessionData) erro
 }
 
 func cameraLANMediaCandidate(raw, cameraIP string) (bool, error) {
+	if strings.TrimSpace(raw) == "" {
+		return true, nil
+	}
 	candidate, err := ice.UnmarshalCandidate(strings.TrimPrefix(strings.TrimSpace(raw), "a="))
 	if err != nil {
 		return false, errors.New("invalid camera ICE candidate")
@@ -252,4 +238,56 @@ func cameraLANAnswer(answer, cameraIP string) (string, error) {
 		filtered = append(filtered, line)
 	}
 	return strings.Join(filtered, "\r\n"), nil
+}
+
+// resolveMQTTSession uses an explicitly provisioned native session without
+// falling back to a web account when that configuration is incomplete.
+func resolveMQTTSession(ctx context.Context, config Config, session *tuya.SessionData) (tuya.MQTTCredentials, string, error) {
+	if config.NativeMQTT != nil {
+		if err := config.NativeMQTT.Validate(); err != nil {
+			return tuya.MQTTCredentials{}, "", err
+		}
+		if config.MotoID == "" {
+			return tuya.MQTTCredentials{}, "", errors.New("native MQTT session requires the target moto ID")
+		}
+		return *config.NativeMQTT, config.MotoID, nil
+	}
+	if session == nil || session.LoginResult == nil || session.ServerHost == "" || session.LoginResult.Domain.MobileMqttsUrl == "" {
+		return tuya.MQTTCredentials{}, "", errors.New("MQTT signaling requires a saved authenticated user session or complete native MQTT credentials")
+	}
+	jar, err := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
+	if err != nil {
+		return tuya.MQTTCredentials{}, "", err
+	}
+	serverURL, err := url.Parse("https://" + session.ServerHost)
+	if err != nil || serverURL.Hostname() == "" {
+		return tuya.MQTTCredentials{}, "", errors.New("invalid saved session server host")
+	}
+	for _, cookie := range session.Cookies {
+		if cookie == nil {
+			continue
+		}
+		jar.SetCookies(serverURL, []*http.Cookie{{Name: cookie.Name, Value: cookie.Value, Domain: cookie.Domain, Path: cookie.Path, Expires: cookie.Expires, Secure: cookie.Secure, HttpOnly: cookie.HttpOnly}})
+	}
+	client := &http.Client{Timeout: 15 * time.Second, Jar: jar, Transport: sessionTransport{ctx}}
+	mqttConfig, err := tuya.GetMQTTConfig(client, session.ServerHost)
+	if err != nil {
+		return tuya.MQTTCredentials{}, "", errors.New("saved session could not obtain MQTT credentials; refresh the matching Monai account session")
+	}
+	if mqttConfig.Result.Msid == "" || mqttConfig.Result.Password == "" {
+		return tuya.MQTTCredentials{}, "", errors.New("server returned incomplete MQTT credentials")
+	}
+	if config.MotoID == "" {
+		webConfig, err := tuya.GetWebRTCConfig(client, session.ServerHost, config.DeviceID)
+		if err != nil {
+			return tuya.MQTTCredentials{}, "", errors.New("saved account cannot obtain this camera's signaling configuration; use the matching Monai session or provision MONAI_MOTO_ID")
+		}
+		config.MotoID = webConfig.Result.MotoId
+	}
+	if config.MotoID == "" {
+		return tuya.MQTTCredentials{}, "", errors.New("camera signaling moto ID is missing")
+	}
+	username := "web_" + mqttConfig.Result.Msid
+	credentials := tuya.MQTTCredentials{BrokerURL: "wss://" + session.LoginResult.Domain.MobileMqttsUrl + "/mqtt", ClientID: username, Username: username, Password: mqttConfig.Result.Password, AccountUID: mqttConfig.Result.Msid}
+	return credentials, config.MotoID, credentials.Validate()
 }

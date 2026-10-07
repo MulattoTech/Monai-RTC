@@ -1,3 +1,10 @@
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Correct native LAN signaling and reliably start camera media.
+
 package tuya
 
 import (
@@ -615,10 +622,10 @@ func (s *Lan302Session) ReadIPC302Event(ctx context.Context) (Lan302Event, error
 
 // [AI-CONTRIBUTION]
 // Agent / Persona: Codex
-// Model: gpt-6.1-sol
-// Date: 2026-10-06
+// Model: GPT-6
+// Date: 2026-10-07
 // Task / Issue: #1
-// Objective: Decode LAN answer SDP and trickled ICE candidate fields.
+// Objective: Decode LAN events, including the camera's explicit empty end-of-candidates marker.
 func DecodeLan302Event(message json.RawMessage) (Lan302Event, error) {
 	var event Lan302Event
 	if !json.Valid(message) {
@@ -629,8 +636,8 @@ func DecodeLan302Event(message json.RawMessage) (Lan302Event, error) {
 			Type string `json:"type"`
 		} `json:"header"`
 		Msg struct {
-			SDP       string `json:"sdp"`
-			Candidate string `json:"candidate"`
+			SDP       string  `json:"sdp"`
+			Candidate *string `json:"candidate"`
 		} `json:"msg"`
 	}
 	if err := json.Unmarshal(message, &envelope); err != nil {
@@ -642,11 +649,13 @@ func DecodeLan302Event(message json.RawMessage) (Lan302Event, error) {
 	event.Type = envelope.Header.Type
 	event.Message = append(json.RawMessage(nil), message...)
 	event.SDP = envelope.Msg.SDP
-	event.Candidate = envelope.Msg.Candidate
+	if envelope.Msg.Candidate != nil {
+		event.Candidate = *envelope.Msg.Candidate
+	}
 	if event.Type == "answer" && event.SDP == "" {
 		return Lan302Event{}, errors.New("camera IPC_LAN_302 answer does not contain SDP")
 	}
-	if event.Type == "candidate" && event.Candidate == "" {
+	if event.Type == "candidate" && envelope.Msg.Candidate == nil {
 		return Lan302Event{}, errors.New("camera IPC_LAN_302 candidate event does not contain a candidate")
 	}
 	return event, nil
@@ -692,11 +701,17 @@ func v35VersionHeader() []byte {
 	return header
 }
 
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Send LAN 302 JSON directly inside the authenticated 3.5 frame.
 func v35CommandPayload(command uint32, payload []byte) []byte {
 	switch command {
 	case lanCmdSessionStart, lanCmdSessionResp, lanCmdSessionFinish,
 		lanCmdDPQuery, lanCmdDPQueryNew, lanCmdUpdatedps,
-		lanCmdHeartbeat, lanCmdLANExtStream:
+		lanCmdHeartbeat, lanCmdLANExtStream, lanCmdIPC302:
 		return append([]byte(nil), payload...)
 	default:
 		header := v35VersionHeader()

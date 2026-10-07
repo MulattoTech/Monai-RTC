@@ -1,4 +1,11 @@
 // [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Correct native LAN signaling and reliably start camera media.
+
+// [AI-CONTRIBUTION]
 // Agent / Persona: Antigravity
 // Model: Gemini 3.8 Flash
 // Date: 2026-10-07
@@ -45,6 +52,51 @@ func TestLANStartUsesOneMediaMTXRTPIngestAddress(t *testing.T) {
 	cmd := newLANStartCmd()
 	if cmd.Flags().Lookup("mediamtx-audio-rtp") != nil {
 		t.Fatal("LAN stream must use one MediaMTX RTP ingest address for all tracks")
+	}
+}
+
+func TestNativeMQTTEnvironmentDoesNotSilentlyFallBack(t *testing.T) {
+	for _, name := range []string{"MONAI_MQTT_BROKER_URL", "MONAI_MQTT_CLIENT_ID", "MONAI_MQTT_USERNAME", "MONAI_MQTT_PASSWORD"} {
+		t.Setenv(name, "")
+	}
+	if native, err := readNativeMQTTCredentials("account"); native != nil || err != nil {
+		t.Fatal("absent native config did not preserve saved-session selection")
+	}
+	t.Setenv("MONAI_MQTT_BROKER_URL", "ssl://broker.example:8883")
+	if _, err := readNativeMQTTCredentials("account"); err == nil {
+		t.Fatal("partial native configuration silently selected web session")
+	}
+	t.Setenv("MONAI_MQTT_CLIENT_ID", "native-client")
+	t.Setenv("MONAI_MQTT_USERNAME", "native-user")
+	t.Setenv("MONAI_MQTT_PASSWORD", "synthetic-secret")
+	got, err := readNativeMQTTCredentials("account")
+	if err != nil || got.AccountUID != "account" || got.ClientID != "native-client" {
+		t.Fatal("native session did not preserve issued identity")
+	}
+}
+
+func TestLANStartAcceptsOnlyEnvironmentReferenceForMediaPassword(t *testing.T) {
+	cmd := newLANStartCmd()
+	f := cmd.Flags().Lookup("camera-password-env")
+	if f == nil || f.DefValue != "MONAI_CAMERA_PASSWORD" {
+		t.Fatal("camera password environment flag is missing")
+	}
+	if cmd.Flags().Lookup("camera-password") != nil {
+		t.Fatal("camera password must not appear in process arguments")
+	}
+}
+
+func TestLANStartRejectsMissingMediaPasswordBeforeNetwork(t *testing.T) {
+	t.Setenv("MONAI_ACCOUNT_UID", "synthetic")
+	t.Setenv("MONAI_CAMERA_LOCAL_KEY", "0123456789abcdef")
+	t.Setenv("MONAI_CAMERA_PASSWORD", "")
+	cmd := newLANStartCmd()
+	_ = cmd.Flags().Set("camera-ip", "invalid")
+	_ = cmd.Flags().Set("device-id", "synthetic")
+	_ = cmd.Flags().Set("p2p-skill", "3")
+	err := runLANStart(cmd, nil)
+	if err == nil || !strings.Contains(err.Error(), "MONAI_CAMERA_PASSWORD") {
+		t.Fatalf("missing environment configuration error: %v", err)
 	}
 }
 

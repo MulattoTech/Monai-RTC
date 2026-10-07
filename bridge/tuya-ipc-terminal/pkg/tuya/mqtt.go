@@ -1,3 +1,9 @@
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Share bounded MQTT lifecycle across native TLS and web sessions.
 package tuya
 
 import (
@@ -61,36 +67,34 @@ func NewMqttClientContext(ctx context.Context, mobileMqttsUrl string, mqttConfig
 }
 
 func newMqttClient(ctx context.Context, mobileMqttsUrl string, mqttConfig *MQTConfig, reconnect bool) (*MQTTClient, error) {
+	if mqttConfig == nil || mqttConfig.Msid == "" || mqttConfig.Password == "" {
+		return nil, errors.New("MQTT credentials are incomplete")
+	}
+	username := fmt.Sprintf("web_%s", mqttConfig.Msid)
+	return connectMQTT(ctx, MQTTCredentials{
+		BrokerURL: fmt.Sprintf("wss://%s/mqtt", mobileMqttsUrl),
+		ClientID:  username, Username: username, Password: mqttConfig.Password, AccountUID: mqttConfig.Msid,
+	}, reconnect)
+}
+
+func connectMQTT(ctx context.Context, credentials MQTTCredentials, reconnect bool) (*MQTTClient, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if mqttConfig == nil || mqttConfig.Msid == "" || mqttConfig.Password == "" {
-		return nil, errors.New("MQTT credentials are incomplete")
+	opts, err := mqttOptions(credentials, reconnect)
+	if err != nil {
+		return nil, err
 	}
 	client := &MQTTClient{
 		ctx:            ctx,
 		Disconnected:   make(chan error, 1),
-		uid:            mqttConfig.Msid,
-		subscribeTopic: fmt.Sprintf("/av/u/%s", mqttConfig.Msid),
+		uid:            credentials.AccountUID,
+		subscribeTopic: fmt.Sprintf("/av/u/%s", credentials.AccountUID),
 		Connected:      utils.Waiter{},
 	}
 
-	wssUrl := fmt.Sprintf("wss://%s/mqtt", mobileMqttsUrl)
-	username := fmt.Sprintf("web_%s", mqttConfig.Msid)
-	password := mqttConfig.Password
-
-	opts := mqtt.NewClientOptions()
-	opts.AddBroker(wssUrl)
-	opts.SetClientID(username)
-	opts.SetUsername(username)
-	opts.SetPassword(password)
-	// opts.SetDefaultPublishHandler(messageHandler)
 	opts.SetOnConnectHandler(client.onConnect)
 	opts.SetConnectionLostHandler(client.onDisconnect)
-	opts.SetAutoReconnect(reconnect)
-	opts.SetConnectTimeout(10 * time.Second)
-	opts.SetKeepAlive(60 * time.Second)
-	opts.SetCleanSession(true)
 
 	client.mqtt = mqtt.NewClient(opts)
 	if err := waitMQTTToken(ctx, client.mqtt.Connect()); err != nil {

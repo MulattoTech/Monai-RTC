@@ -14,6 +14,8 @@ func TestMQTTMediaCandidatesStayOnTargetLAN(t *testing.T) {
 		candidate string
 		want      bool
 	}{
+		{"", true},
+		{" \r\n", true},
 		{"a=candidate:1 1 UDP 2130706431 192.0.2.9 50000 typ host", true},
 		{"a=candidate:2 1 UDP 2130706431 192.0.2.8 50000 typ host", false},
 		{"a=candidate:3 1 UDP 2130706431 192.0.2.9 50000 typ relay", false},
@@ -23,6 +25,43 @@ func TestMQTTMediaCandidatesStayOnTargetLAN(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Fatalf("candidate acceptance=%v err=%v want=%v", got, err, tc.want)
 		}
+	}
+}
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Reject a missing native startup key before any cloud request.
+func TestMQTTRequiresLocalKeyForNativeStartup(t *testing.T) {
+	requests := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+	previous := http.DefaultTransport
+	http.DefaultTransport = server.Client().Transport
+	defer func() { http.DefaultTransport = previous }()
+	session := &tuya.SessionData{ServerHost: strings.TrimPrefix(server.URL, "https://"), LoginResult: &tuya.LoginResult{Domain: tuya.Domain{MobileMqttsUrl: "unused.invalid"}}}
+	err := RunMQTT(context.Background(), Config{CameraIP: "127.0.0.1", DeviceID: "camera", P2PSkill: 1603}, session)
+	if err == nil || !strings.Contains(err.Error(), "local key") || requests != 0 {
+		t.Fatalf("native startup prerequisite not checked before cloud access: error=%v requests=%d", err, requests)
+	}
+}
+
+func TestMQTTRejectsInvalidCameraBeforeCloudAccess(t *testing.T) {
+	requests := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests++; w.WriteHeader(http.StatusForbidden) }))
+	defer server.Close()
+	previous := http.DefaultTransport
+	http.DefaultTransport = server.Client().Transport
+	defer func() { http.DefaultTransport = previous }()
+	session := &tuya.SessionData{ServerHost: strings.TrimPrefix(server.URL, "https://"), LoginResult: &tuya.LoginResult{Domain: tuya.Domain{MobileMqttsUrl: "unused.invalid"}}}
+	err := RunMQTT(context.Background(), Config{CameraIP: "invalid", DeviceID: "camera", P2PSkill: 1603, LocalKey: []byte("0123456789abcdef"), CameraPassword: "synthetic"}, session)
+	if err == nil || !strings.Contains(err.Error(), "IPv4") || requests != 0 {
+		t.Fatalf("invalid camera reached cloud: err=%v requests=%d", err, requests)
 	}
 }
 
@@ -47,8 +86,20 @@ func TestMQTTBootstrapRedactsServerErrorAndStopsBeforeBroker(t *testing.T) {
 	http.DefaultTransport = server.Client().Transport
 	defer func() { http.DefaultTransport = previous }()
 	session := &tuya.SessionData{ServerHost: strings.TrimPrefix(server.URL, "https://"), LoginResult: &tuya.LoginResult{Domain: tuya.Domain{MobileMqttsUrl: "unused.invalid"}}}
-	err := RunMQTT(context.Background(), Config{DeviceID: "camera", P2PSkill: 1603}, session)
+	err := RunMQTT(context.Background(), Config{CameraIP: "127.0.0.1", DeviceID: "camera", P2PSkill: 1603, LocalKey: []byte("0123456789abcdef"), CameraPassword: "synthetic"}, session)
 	if err == nil || !strings.Contains(err.Error(), "MQTT credentials") || strings.Contains(err.Error(), "private-session-cookie") {
 		t.Fatalf("unsafe or missing bootstrap failure: %v", err)
+	}
+}
+
+func TestNativeMQTTUsesItsOwnAuthorizedIdentityWithoutWebSession(t *testing.T) {
+	want := tuya.MQTTCredentials{BrokerURL: "ssl://broker.example:8883", ClientID: "native-client", Username: "native-user", Password: "synthetic", AccountUID: "native-account"}
+	got, moto, err := resolveMQTTSession(context.Background(), Config{MotoID: "target-moto", NativeMQTT: &want}, nil)
+	if err != nil || got != want || moto != "target-moto" {
+		t.Fatal("native identity required or inherited a web session")
+	}
+	want.Password = ""
+	if _, _, err := resolveMQTTSession(context.Background(), Config{MotoID: "target-moto", NativeMQTT: &want}, nil); err == nil {
+		t.Fatal("incomplete native credentials accepted")
 	}
 }

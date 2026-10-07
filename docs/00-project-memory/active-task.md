@@ -9,11 +9,11 @@ delivery_status: not-requested
 owner: codex-monai-stream
 branch: main
 base_sha: b163c66cc4d79c631e04d994f495926ca94e3c92
-revision: 18
+revision: 19
 verification_head: none
 verification_source_hash: none
 verified_at: none
-updated_at: 2026-10-07T20:37:43Z
+updated_at: 2026-10-07T20:53:55Z
 ---
 
 # Active Task
@@ -66,7 +66,7 @@ Skip when: The task is unrelated to the current execution context.
 - Last Failure: none
 - Failure Class: none
 - Attempted Fix: none
-- Next Concrete Action: User confirmed sole authorship. Assisted mode: primary owns all writes and live attempts; read-only media integration and target credential metadata audits. Integrate reviewed native startup with MQTT adapter, reconcile target account evidence, then bounded live answer/ICE/decrypted video/RTSP decode/console verification. Preserve all prior dirty work and sibling claim.
+- Next Concrete Action: Sole primary writer integrates native startup and MQTT credentials. Full Go suite/vet/build and six Python tests pass; visible console reports zero frames and RTSP404 honestly. User now authorizes tracing and confirms live video on unlocked connected phone. Trace existing authenticated Monai session and archived capture metadata in memory; no secrets in output/files, no emulator startup or device reset. Target rtc.config password/native MQTT session absent from runtime. Verify actual camera answer/ICE/authenticated H264/RTSP/console before any live PASS; preserve child pending claim.
 
 ## Record
 

@@ -1,3 +1,10 @@
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Correct native LAN signaling and reliably start camera media.
+
 package lanmedia
 
 import (
@@ -24,7 +31,7 @@ const (
 	VideoConversation uint32 = 1
 	// AudioConversation is the Tuya KCP channel used for camera audio.
 	AudioConversation uint32 = 2
-	// ControlConversation is the Tuya KCP channel used for media startup/control.
+	// ControlConversation is a separate Tuya control channel; startup uses conv=0.
 	ControlConversation uint32 = 0x010000f3
 )
 
@@ -95,7 +102,9 @@ func (r *KCPReceiver) FeedDatagram(datagram, mediaKey []byte) ([][]byte, []byte,
 		segmentPayload := body[kcpHeaderLength : kcpHeaderLength+int(length)]
 		switch command {
 		case kcpPush:
-			if sequence-r.nextSequence < r.window {
+			// ACK old duplicates as well as new in-window data. The camera may
+			// retransmit a delivered PUSH after losing our earlier ACK.
+			if int32(sequence-r.nextSequence) < int32(r.window) {
 				r.acks = append(r.acks, kcpAck{sequence: sequence, timestamp: timestamp})
 			}
 			if err := r.acceptPush(sequence, fragment, segmentPayload, mediaKey); err != nil {

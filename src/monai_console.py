@@ -1,6 +1,7 @@
 import sys
 import os
 import time
+import threading
 import datetime
 import subprocess
 import socket
@@ -82,6 +83,12 @@ class HeartbeatListenerThread(QThread):
 # -------------------------------------------------------------
 # Video Receiver Thread (Decodes H.264 asynchronously)
 # -------------------------------------------------------------
+# [AI-CONTRIBUTION]
+# Agent / Persona: Codex
+# Model: GPT-6
+# Date: 2026-10-07
+# Task / Issue: #6
+# Objective: Report decoded video truthfully and bound decoder shutdown.
 class VideoThread(QThread):
     change_pixmap_signal = Signal(QImage)
     stats_signal = Signal(float, int, int, float) # fps, width, height, average read wait ms
@@ -90,6 +97,7 @@ class VideoThread(QThread):
     def __init__(self):
         super().__init__()
         self._run_flag = True
+        self._stop_event = threading.Event()
         self.recording = False
         self.video_writer = None
         self.record_path = ""
@@ -125,14 +133,21 @@ class VideoThread(QThread):
         while self._run_flag:
             diag = self.check_rtsp_status()
             self.connection_signal.emit(False, diag)
-            cap = cv2.VideoCapture(RTSP_URL, cv2.CAP_FFMPEG)
+            if not self._run_flag:
+                break
+            cap = cv2.VideoCapture(
+                RTSP_URL, cv2.CAP_FFMPEG,
+                [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 1000,
+                 cv2.CAP_PROP_READ_TIMEOUT_MSEC, 1000],
+            )
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
             if not cap.isOpened():
-                time.sleep(2)
+                cap.release()
+                self._stop_event.wait(2)
                 continue
 
-            self.connection_signal.emit(True, "Live Connected")
+            decoded_frame_seen = False
             fps_count = 0
             read_wait_ms = 0.0
             read_count = 0
@@ -145,10 +160,14 @@ class VideoThread(QThread):
                 read_wait_ms += (time.perf_counter() - read_start) * 1000.0
                 read_count += 1
                 if not ret or cv_img is None:
-                    time.sleep(0.05)
+                    self.connection_signal.emit(False, "Stream interrupted; waiting for decoded video")
                     break
 
                 h, w, ch = cv_img.shape
+                if not decoded_frame_seen:
+                    self.connection_signal.emit(True, "Live Connected")
+                    self.stats_signal.emit(0.0, w, h, read_wait_ms / max(read_count, 1))
+                    decoded_frame_seen = True
                 fps_count += 1
                 now = time.time()
                 if now - start_time >= 1.0:
@@ -180,10 +199,12 @@ class VideoThread(QThread):
             if self.video_writer is not None:
                 self.video_writer.release()
                 self.video_writer = None
-            time.sleep(1)
+            if self._run_flag:
+                self._stop_event.wait(1)
 
     def stop(self):
         self._run_flag = False
+        self._stop_event.set()
         self.wait(1000)
 
     def start_recording(self, path):

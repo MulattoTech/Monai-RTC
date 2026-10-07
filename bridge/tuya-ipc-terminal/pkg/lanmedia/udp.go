@@ -1,3 +1,10 @@
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Correct native LAN signaling and reliably start camera media.
+
 package lanmedia
 
 import (
@@ -170,6 +177,10 @@ func (r *UDPReceiver) ServeMediaConn(ctx context.Context, conn net.Conn, mediaKe
 	if onVideo == nil && onAudio == nil {
 		return errors.New("video or audio packet callback is required")
 	}
+	// ICE connections do not implement read deadlines. Close on cancellation
+	// so an idle camera cannot strand this reader and its session resources.
+	stopClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopClose()
 	buffer := make([]byte, 65535)
 	receivers := newKCPReceivers()
 	for {
@@ -204,9 +215,10 @@ func (r *UDPReceiver) ServeMediaConn(ctx context.Context, conn net.Conn, mediaKe
 // Objective: Share authenticated KCP and IMM processing across raw UDP and ICE transports.
 func newKCPReceivers() map[uint32]*KCPReceiver {
 	return map[uint32]*KCPReceiver{
-		VideoConversation:   NewKCPReceiver(VideoConversation),
-		AudioConversation:   NewKCPReceiver(AudioConversation),
-		ControlConversation: NewKCPReceiver(ControlConversation),
+		MediaControlConversation: NewKCPReceiver(MediaControlConversation),
+		VideoConversation:        NewKCPReceiver(VideoConversation),
+		AudioConversation:        NewKCPReceiver(AudioConversation),
+		ControlConversation:      NewKCPReceiver(ControlConversation),
 	}
 }
 
