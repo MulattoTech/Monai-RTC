@@ -21,6 +21,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"tuya-ipc-terminal/pkg/camerasecrets"
 	"tuya-ipc-terminal/pkg/lanstream"
 	"tuya-ipc-terminal/pkg/storage"
 	"tuya-ipc-terminal/pkg/tuya"
@@ -40,7 +41,7 @@ func newLANStartCmd() *cobra.Command {
 		RunE:  runLANStart,
 	}
 	cmd.Flags().String("camera-ip", "", "camera IPv4 address")
-	cmd.Flags().String("signaling", "mqtt", "signaling transport: mqtt or lan")
+	cmd.Flags().String("signaling", "lan", "signaling transport: lan (verified native camera path) or mqtt")
 	cmd.Flags().Bool("once", false, "perform one bounded stream attempt without reconnecting")
 	cmd.Flags().Int("tcp-port", 6668, "camera LAN signaling TCP port")
 	cmd.Flags().String("device-id", "", "Tuya device identifier")
@@ -135,9 +136,9 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	if localKey == "" {
 		return fmt.Errorf("local key environment variable %q is not set", localKeyEnv)
 	}
-	cameraPassword := os.Getenv(cameraPasswordEnv)
-	if cameraPassword == "" {
-		return fmt.Errorf("camera media password environment variable %q is not set (rtc.config.password)", cameraPasswordEnv)
+	cameraPassword, err := resolveCameraPassword(deviceID, cameraPasswordEnv, camerasecrets.ReadPassword)
+	if err != nil {
+		return err
 	}
 	tokenJSON, err := readOptionalJSONEnv("MONAI_LAN_TOKEN_JSON")
 	if err != nil {

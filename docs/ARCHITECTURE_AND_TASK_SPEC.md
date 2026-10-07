@@ -5,6 +5,20 @@
 
 ---
 
+## Current authority: native video milestone (2026-10-07)
+
+This section supersedes earlier unverified roadmap statements below. Corrected LAN command 32 returns a real answer and ICE candidates. Native AUTH with the exact target RTC password produces authenticated HEVC RTP PT95. MediaMTX and Qt6 decode 1920x1080 video: 382 frames / 30.05 seconds from a fresh vault-backed launch after phone playback and diagnostic Android were closed. LAN is the default. MQTT has no target-answer acceptance.
+
+The owner expressly authorized plaintext target camera recovery material in this private repository. `private/camera-credentials.json`, `restore_camera_credentials.ps1`, and `research/trace_monai_runtime.py` preserve recovery and discovery. Never print values. The runtime uses Windows Credential Manager for the camera password.
+
+### Expanded console and browser requirements
+
+- Keep native HEVC for the desktop/NVR. Add an H264 browser path for browsers that cannot negotiate HEVC; preserve aspect ratio and measure decoded resolution.
+- Expose camera SD/HD/UHD through native command 9. Native startup payload is two little-endian uint32 values (zero, clarity), with SDK values 2/4/8. Confirm actual 480p and 4K output; never upscale and label it native 4K.
+- Provide asynchronous PTZ with bounded calls, visible errors, proper stop, inherited camera credentials and no popup terminals.
+- Recreate the standalone Cybernetic Console Qt6 with a capability inventory covering Monai controls, AI features, and camera configuration. Use actual supported capabilities and disclose cloud dependencies. Save configuration before restoring documented settings defaults; preserve camera pairing and avoid accidental factory reset.
+- Verify native decode, browser negotiation, physical controls, quality changes, recovery, and shutdown independently. Audio and service reboot acceptance remain pending.
+
 ## 1. Executive Summary & Objective
 
 The objective of **Monai-RTC** is to provide a native, headless, 24/7 video bridge that intercepts or negotiates the live video feed (H.264/H.265) directly from the physical camera on the local network (`192.168.1.209`), repackages the stream, and serves it over RTSP via MediaMTX:
@@ -17,6 +31,8 @@ This feeds the local desktop monitor (`MonaiConsole.exe`), Blue Iris, Home Assis
 1. **Zero Emulators / Zero ADB Screen Recording:** No background Android emulator (BlueStacks, WSA) or ADB screen capture can be used for 24/7 production streaming.
 2. **Monai OEM Cloud Continuity:** The camera **MUST NOT** be factory reset or re-paired to generic Tuya Smart. All proprietary Monai AI features (crying detection DP 250, face covering alerts DP 251, sleep analytics, lullaby DP 248) must remain intact on the user's mobile app.
 3. **Native Windows / Go / Python Service:** Must execute autonomously as a lightweight background service.
+
+The user explicitly authorized a temporary, isolated Android diagnostic instance on 2026-10-07 to inspect the official app's target RTC configuration. Its runtime tracing must keep secrets out of logs and repository files. Production acceptance still requires direct native camera media after the diagnostic instance is stopped.
 
 ---
 

@@ -9,6 +9,25 @@ import (
 
 // [AI-CONTRIBUTION]
 // Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #2
+// Objective: Keep verified HEVC traffic out of H.264 error counters.
+func TestMonaiHEVCDoesNotCountAsMalformedH264(t *testing.T) {
+	r := &UDPReceiver{}
+	r.observeVideoPacket(&rtp.Packet{Header: rtp.Header{PayloadType: 95, SequenceNumber: 10}, Payload: []byte{0x40, 0x01, 0x01}})
+	r.observeVideoPacket(&rtp.Packet{Header: rtp.Header{PayloadType: 95, SequenceNumber: 12}, Payload: []byte{0x02, 0x01, 0x01}})
+	stats := r.Stats()
+	if stats.H264NALParseErrors != 0 || stats.H264SPSCount != 0 || stats.H264NonIDRSliceCount != 0 {
+		t.Fatal("HEVC was interpreted as H.264")
+	}
+	if stats.VideoSequenceGaps != 1 {
+		t.Fatal("HEVC sequence loss was not tracked")
+	}
+}
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
 // Model: gpt-6.1-sol
 // Date: 2026-10-06
 // Task / Issue: #2

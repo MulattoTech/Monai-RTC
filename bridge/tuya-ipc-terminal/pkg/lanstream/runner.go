@@ -89,6 +89,7 @@ func Run(ctx context.Context, config Config) error {
 		return fmt.Errorf("create MediaMTX publisher: %w", err)
 	}
 	defer mediaBridge.Close()
+	defer func() { log.Printf("LAN media final counters: %+v", mediaBridge.Stats()) }()
 
 	session, err := tuya.DialLan302(ctx, net.JoinHostPort(config.CameraIP, strconv.Itoa(config.TCPPort)), config.LocalKey)
 	if err != nil {
@@ -105,6 +106,7 @@ func Run(ctx context.Context, config Config) error {
 		case <-stopClose:
 		}
 	}()
+	log.Print("LAN TCP authenticated; sending camera offer")
 	answerRaw, err := session.OfferAndAwaitAnswer(ctx, buildLANOfferConfig(config, endpoint, stunResponder.URL()))
 	if err != nil {
 		return fmt.Errorf("%w (LAN STUN stats: %+v)", err, stunResponder.Stats())
@@ -116,6 +118,7 @@ func Run(ctx context.Context, config Config) error {
 	if err := endpoint.SetRemoteSDP(answer.SDP); err != nil {
 		return err
 	}
+	log.Print("LAN camera answer received; establishing direct ICE")
 	for _, raw := range session.DrainPendingCandidates() {
 		event, err := tuya.DecodeLan302Event(raw)
 		if err != nil {
@@ -157,6 +160,7 @@ func Run(ctx context.Context, config Config) error {
 		return err
 	}
 	defer iceConn.Close()
+	log.Print("Direct LAN ICE established; authenticating and starting camera media")
 	serveErr, stopMedia := startMediaWorker(ctx, iceConn, func(mediaCtx context.Context) error {
 		return mediaBridge.ServeICEConnWithStartup(mediaCtx, iceConn, mediaKey, lanmedia.MediaStartConfig{
 			CameraPassword: config.CameraPassword, LocalKey: config.LocalKey,
@@ -179,6 +183,7 @@ func Run(ctx context.Context, config Config) error {
 		case <-ctx.Done():
 			return nil
 		case <-heartbeatTicker.C:
+			log.Printf("LAN media counters: %+v", mediaBridge.Stats())
 			if err := session.SendHeartbeat(ctx, config.DeviceID); err != nil {
 				return fmt.Errorf("send camera heartbeat: %w", err)
 			}

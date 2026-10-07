@@ -15,6 +15,7 @@
 package rtsp
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"tuya-ipc-terminal/pkg/storage"
@@ -55,6 +56,12 @@ func TestLANStartUsesOneMediaMTXRTPIngestAddress(t *testing.T) {
 	}
 }
 
+func TestLANStartDefaultsToVerifiedLocalSignaling(t *testing.T) {
+	if newLANStartCmd().Flags().Lookup("signaling").DefValue != "lan" {
+		t.Fatal("CLI default does not match the verified native launcher")
+	}
+}
+
 func TestNativeMQTTEnvironmentDoesNotSilentlyFallBack(t *testing.T) {
 	for _, name := range []string{"MONAI_MQTT_BROKER_URL", "MONAI_MQTT_CLIENT_ID", "MONAI_MQTT_USERNAME", "MONAI_MQTT_PASSWORD"} {
 		t.Setenv(name, "")
@@ -83,6 +90,41 @@ func TestLANStartAcceptsOnlyEnvironmentReferenceForMediaPassword(t *testing.T) {
 	}
 	if cmd.Flags().Lookup("camera-password") != nil {
 		t.Fatal("camera password must not appear in process arguments")
+	}
+}
+
+func TestCameraPasswordCanBeSavedWithoutASecretArgument(t *testing.T) {
+	root := NewRTSPCmd()
+	cmd, _, err := root.Find([]string{"save-camera-password"})
+	if err != nil || cmd.Name() != "save-camera-password" {
+		t.Fatal("missing explicit camera password provisioning command")
+	}
+	if cmd.Flags().Lookup("camera-password") != nil || cmd.Flags().Lookup("camera-password-env") == nil {
+		t.Fatal("provisioning must accept an environment reference, not a password argument")
+	}
+}
+
+func TestCameraPasswordLoadsOnlyRequestedCameraFromVault(t *testing.T) {
+	t.Setenv("MONAI_TEST_MEDIA_PASSWORD", "")
+	got, err := resolveCameraPassword("target-camera", "MONAI_TEST_MEDIA_PASSWORD", func(deviceID string) (string, error) {
+		if deviceID != "target-camera" {
+			t.Fatal("looked up another camera")
+		}
+		return "synthetic-password", nil
+	})
+	if err != nil || got != "synthetic-password" {
+		t.Fatal("did not load the target camera password from the vault")
+	}
+}
+
+func TestCameraPasswordEnvironmentWinsWithoutReadingVault(t *testing.T) {
+	t.Setenv("MONAI_TEST_MEDIA_PASSWORD", "synthetic-env-password")
+	got, err := resolveCameraPassword("camera", "MONAI_TEST_MEDIA_PASSWORD", func(string) (string, error) {
+		t.Fatal("vault read despite explicit environment password")
+		return "", errors.New("unused")
+	})
+	if err != nil || got != "synthetic-env-password" {
+		t.Fatal("environment password was not preserved")
 	}
 }
 

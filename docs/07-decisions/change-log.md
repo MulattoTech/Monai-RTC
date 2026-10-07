@@ -6,6 +6,14 @@ Skip when: You only need the active task or current state.
 
 ## 2026-10-07
 
+- Native independent video milestone: exact target runtime credential, LAN command32 answer, controlled ICE, authenticated AES/KCP, HEVC PT95, MediaMTX and Qt6. Fresh vault-backed launch decoded 382 frames at 1920x1080 in30.05s after phone playback and diagnostic Android stopped. Earlier no-LAN-answer/no-live-video conclusions are superseded.
+- Added explicit Windows Credential Manager provisioning/fallback and private camera recovery JSON/restorer, with owner authorization for plaintext private GitHub history. Values remain excluded from output. Preserved reusable target-bound Frida trace source.
+- User requests push/sync into main, full Qt6 Monai control/AI/configuration parity, working PTZ/quality controls, H264 browser compatibility, and verified 480p/4K. These expanded behaviors are tracked as pending until independently verified.
+
+
+- Authorized diagnostic runtime: created a separate `Pie64_4` Android instance from copied boot/root disks and a fresh data image, preserving the original emulator data and physical phone. Enabled diagnostic root only for that instance, installed official Monai APK splits from the phone, and verified a Frida 17.23.0 loopback connection. Monai requires Play account licensing before staying open; user sign-in is pending. No target RTC credential or native camera frames have been obtained from this step.
+- UI helper diagnosis: supported Computer Use retries and client reset still return native pipe error 2 although a helper process exists. Host/session recovery is required; no manual helper binary or alternate UI automation was introduced.
+
 - Change: Preserved inherited work in local commit `f54ea57` and integrated native media startup from `bc8c8cf` into MQTT. The merged receiver retains per-segment authentication; startup ACK handling now shares it and rejects partially authenticated batches. MQTT can use issued native TLS credentials while preserving their client, account, and username identities; partial native configuration fails before connection.
 - Verification: Three integration regressions first reproduced rejected per-segment startup ACKs, empty candidate markers, and missing local-key preflight. Focused and full Go tests pass after fixes; a duplicate test introduced by the merge was removed after confirming both bodies were identical. Real native authentication and camera frames remain pending.
 - Runtime boundary: User confirmed exclusive authorship. The target media password is absent. The connected Pixel is now unlocked with Monai foregrounded; the non-debuggable app's existing logs expose no usable RTC configuration. Requested an existing authenticated local export without asking for secrets in chat. No credential changes, camera reset, or external publication occurred.

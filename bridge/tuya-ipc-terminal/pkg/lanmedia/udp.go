@@ -33,6 +33,7 @@ type UDPStats struct {
 	InvalidHMAC           uint64
 	KCPMessages           uint64
 	VideoRTPPacket        uint64
+	VideoPayloadType      uint8
 	AudioRTPPacket        uint64
 	VideoSequenceGaps     uint64
 	VideoDuplicatePackets uint64
@@ -296,9 +297,9 @@ func (r *UDPReceiver) observeVideoPacket(packet *rtp.Packet) {
 	if r == nil || packet == nil {
 		return
 	}
-	units, parseErr := parseH264NALUnits(packet.Payload)
 	var logMessages []string
 	r.mu.Lock()
+	r.stats.VideoPayloadType = packet.PayloadType
 	if r.haveVideoSequence {
 		delta := uint16(packet.SequenceNumber - r.lastVideoSequence)
 		switch {
@@ -314,6 +315,13 @@ func (r *UDPReceiver) observeVideoPacket(packet *rtp.Packet) {
 		r.haveVideoSequence = true
 		r.lastVideoSequence = packet.SequenceNumber
 	}
+	// This camera's verified HEVC stream uses PT 95. Its RTP is forwarded
+	// unchanged; decoding and HEVC parameter-set validation belong to MediaMTX.
+	if packet.PayloadType == 95 {
+		r.mu.Unlock()
+		return
+	}
+	units, parseErr := parseH264NALUnits(packet.Payload)
 	if parseErr != nil {
 		r.stats.H264NALParseErrors++
 	} else {

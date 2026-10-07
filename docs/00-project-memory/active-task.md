@@ -9,11 +9,11 @@ delivery_status: not-requested
 owner: codex-monai-stream
 branch: main
 base_sha: b163c66cc4d79c631e04d994f495926ca94e3c92
-revision: 21
+revision: 25
 verification_head: none
 verification_source_hash: none
 verified_at: none
-updated_at: 2026-10-07T21:08:05Z
+updated_at: 2026-10-07T21:59:45Z
 ---
 
 # Active Task
@@ -66,7 +66,7 @@ Skip when: The task is unrelated to the current execution context.
 - Last Failure: none
 - Failure Class: none
 - Attempted Fix: none
-- Next Concrete Action: Local bridge integrated at29355bc plus reviewed nativeUID fix; full Go tests/vet/build and six Python tests pass. Live evidence: native UID from saved LoginResult can subscribeQoS1; numeric Monai UID rejected128. NativeUID offer still noanswer/messages20s. Target RTC config/password unavailable: unlocked-phone logs/private access, Feedbackemail UI, full10.9GB archive and exactID/key/MAC/UUID correlations exhausted without a usable target record. No further supported local retrieval path evidenced. Need authenticated target Monai/OEM RTC configuration/export or supported SDK access before new changed-condition camera attempt. Live RTSP remains404/zero frames; preserve pending child claim; no publication, email, reset, or credential guessing.
+- Next Concrete Action: Native independent HEVC video proven; publish verified foundation and owner-authorized private recovery now. Assisted read-only browser and media audits; sole writer codex-monai-stream. Then implement H264 browser relay, camera clarity 2/4/8 with measured dimensions, PTZ, full capability-driven Qt6 controls/AI/settings. User explicitly authorizes main push and credential backup.
 
 ## Record
 
