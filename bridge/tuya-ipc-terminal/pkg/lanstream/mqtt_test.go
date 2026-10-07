@@ -103,3 +103,35 @@ func TestNativeMQTTUsesItsOwnAuthorizedIdentityWithoutWebSession(t *testing.T) {
 		t.Fatal("incomplete native credentials accepted")
 	}
 }
+
+// [AI-CONTRIBUTION]
+// Agent / Persona: Codex
+// Model: GPT-6
+// Date: 2026-10-07
+// Task / Issue: #1
+// Objective: Keep broker login identity distinct from the native SDK answer identity.
+func TestSavedSessionUsesAuthenticatedNativeUIDForSDKSignaling(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"success":true,"result":{"msid":"issued-msid","password":"synthetic"}}`))
+	}))
+	defer server.Close()
+	previous := http.DefaultTransport
+	http.DefaultTransport = server.Client().Transport
+	defer func() { http.DefaultTransport = previous }()
+	session := &tuya.SessionData{
+		ServerHost:  strings.TrimPrefix(server.URL, "https://"),
+		LoginResult: &tuya.LoginResult{Uid: "authenticated-native-uid", Domain: tuya.Domain{MobileMqttsUrl: "broker.example"}},
+	}
+	got, _, err := resolveMQTTSession(context.Background(), Config{MotoID: "moto", AccountUID: "numeric-monai-id"}, session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AccountUID != session.LoginResult.Uid || got.ClientID != "web_issued-msid" || got.Username != "web_issued-msid" {
+		t.Fatal("SDK signaling did not retain the authenticated native UID independently of broker credentials")
+	}
+	session.LoginResult.Uid = ""
+	if _, _, err := resolveMQTTSession(context.Background(), Config{MotoID: "moto"}, session); err == nil {
+		t.Fatal("missing authenticated native UID fell back to a different signaling identity")
+	}
+}

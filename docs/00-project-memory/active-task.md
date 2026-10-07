@@ -9,11 +9,11 @@ delivery_status: not-requested
 owner: codex-monai-stream
 branch: main
 base_sha: b163c66cc4d79c631e04d994f495926ca94e3c92
-revision: 19
+revision: 21
 verification_head: none
 verification_source_hash: none
 verified_at: none
-updated_at: 2026-10-07T20:53:55Z
+updated_at: 2026-10-07T21:08:05Z
 ---
 
 # Active Task
@@ -66,7 +66,7 @@ Skip when: The task is unrelated to the current execution context.
 - Last Failure: none
 - Failure Class: none
 - Attempted Fix: none
-- Next Concrete Action: Sole primary writer integrates native startup and MQTT credentials. Full Go suite/vet/build and six Python tests pass; visible console reports zero frames and RTSP404 honestly. User now authorizes tracing and confirms live video on unlocked connected phone. Trace existing authenticated Monai session and archived capture metadata in memory; no secrets in output/files, no emulator startup or device reset. Target rtc.config password/native MQTT session absent from runtime. Verify actual camera answer/ICE/authenticated H264/RTSP/console before any live PASS; preserve child pending claim.
+- Next Concrete Action: Local bridge integrated at29355bc plus reviewed nativeUID fix; full Go tests/vet/build and six Python tests pass. Live evidence: native UID from saved LoginResult can subscribeQoS1; numeric Monai UID rejected128. NativeUID offer still noanswer/messages20s. Target RTC config/password unavailable: unlocked-phone logs/private access, Feedbackemail UI, full10.9GB archive and exactID/key/MAC/UUID correlations exhausted without a usable target record. No further supported local retrieval path evidenced. Need authenticated target Monai/OEM RTC configuration/export or supported SDK access before new changed-condition camera attempt. Live RTSP remains404/zero frames; preserve pending child claim; no publication, email, reset, or credential guessing.
 
 ## Record
 

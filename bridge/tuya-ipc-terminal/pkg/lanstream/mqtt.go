@@ -288,6 +288,9 @@ func resolveMQTTSession(ctx context.Context, config Config, session *tuya.Sessio
 		return tuya.MQTTCredentials{}, "", errors.New("camera signaling moto ID is missing")
 	}
 	username := "web_" + mqttConfig.Result.Msid
-	credentials := tuya.MQTTCredentials{BrokerURL: "wss://" + session.LoginResult.Domain.MobileMqttsUrl + "/mqtt", ClientID: username, Username: username, Password: mqttConfig.Result.Password, AccountUID: mqttConfig.Result.Msid}
+	// This adapter sends native SDK offers. Keep the issued web transport login,
+	// but route answers to the authenticated native account rather than its web
+	// session ID or the separate numeric Monai account identifier.
+	credentials := tuya.MQTTCredentials{BrokerURL: "wss://" + session.LoginResult.Domain.MobileMqttsUrl + "/mqtt", ClientID: username, Username: username, Password: mqttConfig.Result.Password, AccountUID: session.LoginResult.Uid}
 	return credentials, config.MotoID, credentials.Validate()
 }

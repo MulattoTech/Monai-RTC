@@ -107,7 +107,7 @@ Set-Location ../..
 .\start_bridge.ps1
 ```
 
-The saved `.tuya-data` session can supply web MQTT credentials. This installed generic web session has not obtained a camera answer. To use an issued native Monai MQTT session instead, provision all of `MONAI_MQTT_BROKER_URL` (for example `ssl://m1-us.iotbing.com:8883`), `MONAI_MQTT_CLIENT_ID`, `MONAI_MQTT_USERNAME`, `MONAI_MQTT_PASSWORD`, and its `MONAI_ACCOUNT_UID`, plus the target `MONAI_MOTO_ID`. These must come from the same authorized session. Partial native configuration is rejected, and native identities are not rewritten into web identities. No TLS verification bypass is provided.
+The saved `.tuya-data` session can supply web MQTT credentials; the native SDK signaling adapter uses its authenticated `LoginResult.Uid` for answer routing, independently of the broker's web MSID and the numeric Monai account ID. The installed session can subscribe to that native topic but has not obtained a camera answer. To use separately issued native Monai MQTT credentials, provision all of `MONAI_MQTT_BROKER_URL` (for example `ssl://m1-us.iotbing.com:8883`), `MONAI_MQTT_CLIENT_ID`, `MONAI_MQTT_USERNAME`, `MONAI_MQTT_PASSWORD`, and its `MONAI_ACCOUNT_UID`, plus the target `MONAI_MOTO_ID`. These must come from the same authorized session. Partial native configuration is rejected, and native identities are not rewritten into web identities. No TLS verification bypass is provided.
 
 Both signaling modes now start native media with authenticated conversation-0 commands and handle individually authenticated KCP segments. Real camera password acceptance, decrypted frames, and RTSP playback remain unverified; a passing build or broker connection does not establish live video.
 
