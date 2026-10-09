@@ -110,8 +110,16 @@ mediamtx.exe ./mediamtx.yml
 ```
 
 The launcher defaults to 4K (`-Clarity 8`). Use `4` for 1080p or `2` for 480p.
-MediaMTX starts the browser relay automatically. On a different host, update the
-relay script path in `mediamtx.yml` and set `MONAI_FFMPEG` if FFmpeg is not discovered.
+MediaMTX starts each browser encoder **only when a viewer requests that quality**.
+The full-resolution and 480p feeds run independently; switching to 480p does not
+also start a 4K encoder. FFmpeg stops roughly 8 seconds after the last reader
+leaves that feed. The Qt desktop console uses the native HEVC path and does not
+need either browser encoder. The MediaMTX gateway can remain running at Windows
+login without consuming GPU resources for unused browser feeds.
+
+On a different host, update the relay script paths in `mediamtx.yml` and set
+`MONAI_FFMPEG` if FFmpeg is not discovered. The on-demand script uses a Windows
+kill-on-close job to prevent orphaned FFmpeg processes after viewer disconnects.
 These defaults describe the current single-camera installation.
 
 ### Desktop console
@@ -185,6 +193,8 @@ go test ./...
 go vet ./...
 Set-Location ../..
 python -m unittest discover -s src -p 'test_*.py'
+./deploy/windows/tests/browser_relay_on_demand_test.ps1
+./deploy/windows/tests/relay_job_cleanup_test.ps1
 ./deploy/windows/tests/mediamtx_rtsp_smoke_test.ps1 -MediaMTXPath (Get-Command mediamtx.exe).Source
 ```
 
