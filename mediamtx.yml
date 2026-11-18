@@ -26,13 +26,13 @@ paths:
   MonaiBabyCameraBrowser:
     source: publisher
     # Start the GPU encoder only when a viewer requests this quality.
-    runOnDemand: powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:/Tools/Dev/Monai-RTC/start_browser_relay.ps1 -Variant full
+    runOnDemand: powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:/Tools/Dev/BabyCam/start_browser_relay.ps1 -Variant full
     runOnDemandRestart: yes
     runOnDemandStartTimeout: 35s
     runOnDemandCloseAfter: 8s
   MonaiBabyCamera480:
     source: publisher
-    runOnDemand: powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:/Tools/Dev/Monai-RTC/start_browser_relay.ps1 -Variant 480p
+    runOnDemand: powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:/Tools/Dev/BabyCam/start_browser_relay.ps1 -Variant 480p
     runOnDemandRestart: yes
     runOnDemandStartTimeout: 35s
     runOnDemandCloseAfter: 8s

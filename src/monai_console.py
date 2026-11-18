@@ -28,6 +28,8 @@ RTSP_URL = "rtsp://127.0.0.1:8554/MonaiBabyCamera"
 SNAPSHOT_DIR = r"C:\Users\Dylan\Pictures\MonaiSnapshots"
 RECORDING_DIR = r"C:\Users\Dylan\Videos\MonaiRecordings"
 CAMERA_IP = os.environ.get("MONAI_CAMERA_HOST", "192.168.1.209")
+DECODER_OPEN_TIMEOUT_MS = int(os.environ.get("MONAI_DECODER_OPEN_TIMEOUT_MS", "5000"))
+DECODER_READ_TIMEOUT_MS = int(os.environ.get("MONAI_DECODER_READ_TIMEOUT_MS", "5000"))
 BRIDGE_EXE = os.environ.get(
     "MONAI_BRIDGE_EXE",
     os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bridge", "tuya-ipc-terminal", "tuya-ipc-terminal.exe"),
@@ -145,8 +147,8 @@ class VideoThread(QThread):
                 break
             cap = cv2.VideoCapture(
                 RTSP_URL, cv2.CAP_FFMPEG,
-                [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 1000,
-                 cv2.CAP_PROP_READ_TIMEOUT_MSEC, 1000],
+                [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, DECODER_OPEN_TIMEOUT_MS,
+                 cv2.CAP_PROP_READ_TIMEOUT_MSEC, DECODER_READ_TIMEOUT_MS],
             )
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 

@@ -8,6 +8,7 @@ build/
 *.spec
 
 # Logs and captures
+logs/
 *.log
 *.pcap
 *.pcapng

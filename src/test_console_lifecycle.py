@@ -40,8 +40,8 @@ class ConsoleLifecycleTests(unittest.TestCase):
         self.assertNotIn(True, states, "opening a decoder is not decoded video")
         open_capture.assert_called_once_with(
             monai_console.RTSP_URL, monai_console.cv2.CAP_FFMPEG,
-            [monai_console.cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 1000,
-             monai_console.cv2.CAP_PROP_READ_TIMEOUT_MSEC, 1000],
+            [monai_console.cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, monai_console.DECODER_OPEN_TIMEOUT_MS,
+             monai_console.cv2.CAP_PROP_READ_TIMEOUT_MSEC, monai_console.DECODER_READ_TIMEOUT_MS],
         )
 
     def test_failed_decoder_retry_is_interruptible(self):
