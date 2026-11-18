@@ -88,6 +88,7 @@ func ListenUDP(bindAddress string) (*UDPReceiver, error) {
 	if err != nil {
 		return nil, err
 	}
+	_ = conn.SetReadBuffer(8 * 1024 * 1024)
 	return &UDPReceiver{conn: conn}, nil
 }
 

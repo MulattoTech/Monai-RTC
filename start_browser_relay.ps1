@@ -37,7 +37,7 @@ if ($Encoder -eq 'h264_amf') {
 $arguments = @($common)
 if ($Variant -in @('both', 'full')) {
     $arguments += @('-map', '0:v:0', '-map', '0:a:0') + $codec +
-        @('-b:v', '12M', '-maxrate', '12M', '-bufsize', '2M',
+        @('-b:v', '6M', '-maxrate', '8M', '-bufsize', '1M',
           '-f', 'rtsp', '-rtsp_transport', 'tcp',
           'rtsp://127.0.0.1:8554/MonaiBabyCameraBrowser')
 }

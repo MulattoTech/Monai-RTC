@@ -35,6 +35,7 @@ func NewRTPPublisher(address string) (*RTPPublisher, error) {
 	if err != nil {
 		return nil, err
 	}
+	_ = conn.SetWriteBuffer(8 * 1024 * 1024)
 	return &RTPPublisher{conn: conn}, nil
 }
 
