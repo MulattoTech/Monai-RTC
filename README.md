@@ -160,7 +160,23 @@ The native camera quality selector affects every viewer.
 
 Use the gateway's LAN address instead of `127.0.0.1` from another device.
 MediaMTX serves WebRTC on port **9889**. RTP ingest and desktop control stay on
-loopback ports **10000** and **10001**. No public internet exposure was added.
+loopback ports **10000** and **10001**.
+
+## Remote & Internet Access (Cloudflare Tunnel / M-TechLabs.com)
+
+To expose this monitor securely over the public internet (e.g. for viewing on mobile devices outside the local Wi-Fi via `m-techlabs.com`):
+
+### 1. Ingress Architecture
+* **Web UI (Port 80):** Served by Nginx container `home-portal` mounting `web/` assets (`index.html`, `camera.html`, `reader.js`, `manifest.json`, icons).
+* **WebRTC WHEP Signaling (Port 9889):** MediaMTX handles HTTP WHEP negotiations (`POST /.../whep`, `PATCH`, `OPTIONS`). Cloudflare Tunnel can route this over HTTPS directly (e.g. `https://babycam.m-techlabs.com/api/webrtc` -> `http://localhost:9889`).
+* **Direct WebRTC Media (UDP 8189):** MediaMTX WebRTC media transport is bound to UDP port 8189. Cloudflare Tunnel HTTP routes handle WHEP signaling; for external WebRTC media traversal, configure standard STUN/TURN servers or direct public ingress.
+
+### 2. Autonomous Service Supervisor
+The background guardian daemon (`monai_guardian.pyw`) maintains:
+* Automatic recovery & health monitoring for `mediamtx.exe` and `tuya-ipc-terminal.exe`.
+* Expanded 8MB/16MB kernel socket buffers preventing I-frame packet drops.
+* Baseline 1080p HD stream default (eliminating mobile Wi-Fi congestion) with dynamic 4K switching.
+* mDNS Zeroconf responder broadcasting `mulattotechbox.local -> 192.168.1.243`.
 
 ## A shared dashboard, without camera-specific UI assumptions
 

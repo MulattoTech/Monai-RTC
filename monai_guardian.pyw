@@ -87,7 +87,45 @@ class CameraGuardian:
         self.p_bridge = None
         self.running = True
         self.restart_bridge_flag = False
+        self.zc = None
         self._lock = threading.Lock()
+
+    def start_mdns_responder(self):
+        """Broadcast mulattotechbox.local via mDNS/Zeroconf for iOS and Android phones."""
+        def responder():
+            try:
+                from zeroconf import Zeroconf, ServiceInfo, IPVersion
+                host_ip = "192.168.1.243"
+                try:
+                    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                    s.connect(("8.8.8.8", 80))
+                    host_ip = s.getsockname()[0]
+                    s.close()
+                except Exception:
+                    pass
+
+                info = ServiceInfo(
+                    "_http._tcp.local.",
+                    "MulattoTechBox Web Gateway._http._tcp.local.",
+                    addresses=[socket.inet_aton(host_ip)],
+                    port=80,
+                    server="mulattotechbox.local.",
+                    properties={"path": "/camera.html"}
+                )
+                self.zc = Zeroconf(ip_version=IPVersion.V4Only)
+                self.zc.register_service(info)
+                log(f"mDNS Zeroconf responder active: mulattotechbox.local -> {host_ip}")
+                while self.running:
+                    time.sleep(2)
+                try:
+                    self.zc.close()
+                except Exception:
+                    pass
+            except Exception as e:
+                log(f"mDNS responder error: {e}")
+
+        t = threading.Thread(target=responder, daemon=True)
+        t.start()
 
     def discover_ip_from_arp(self):
         """Find camera IP by MAC address in ARP table if connection fails."""
@@ -241,6 +279,11 @@ class CameraGuardian:
     def cleanup(self):
         self.running = False
         log("Guardian shutting down, terminating child processes...")
+        if self.zc:
+            try:
+                self.zc.close()
+            except Exception:
+                pass
         self.stop_bridge()
         self.stop_mediamtx()
 
@@ -251,6 +294,7 @@ class CameraGuardian:
         log(f"Target Camera IP: {self.camera_ip} (Device: {DEVICE_ID})")
         log("==================================================")
 
+        self.start_mdns_responder()
         self.start_heartbeat_listener()
         self.start_mediamtx()
         time.sleep(1)

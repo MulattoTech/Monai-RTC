@@ -1,38 +1,57 @@
 <!DOCTYPE html>
-<!-- [AI-CONTRIBUTION] Agent: Codex; Model: GPT-6; Date: 2026-10-07
-Objective: Compatible H264 playback with measured dimensions and quality selection. -->
+<!-- [AI-CONTRIBUTION] Agent: Codex & Antigravity; Model: GPT-6 / UltronBurst; Date: 2026-11-18
+Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fallback for phones & LAN devices. -->
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Monai Baby Camera - Live Feed</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#090d16">
+  <script src="/reader.js"></script>
   <style>
+    :root {
+      --bg: #090d16;
+      --card: #111827;
+      --border: #1f2937;
+      --primary: #38bdf8;
+      --primary-hover: #0284c7;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --success: #22c55e;
+    }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body {
-      background: #090d16;
-      color: #f8fafc;
+      background: var(--bg);
+      color: var(--text);
       min-height: 100vh;
       display: flex;
       flex-direction: column;
     }
     header {
-      background: #111827;
-      padding: 1rem 1.5rem;
+      background: var(--card);
+      padding: 0.85rem 1.5rem;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      border-bottom: 1px solid #1f2937;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+      gap: 0.5rem;
     }
     .brand {
       display: flex;
       align-items: center;
       gap: 0.75rem;
       font-weight: 700;
-      font-size: 1.2rem;
-      color: #38bdf8;
+      font-size: 1.15rem;
+      color: var(--primary);
     }
     .back-btn {
-      color: #94a3b8;
+      color: var(--muted);
       text-decoration: none;
       font-size: 0.95rem;
       display: flex;
@@ -47,15 +66,16 @@ Objective: Compatible H264 playback with measured dimensions and quality selecti
       gap: 0.4rem;
       font-size: 0.8rem;
       background: rgba(34, 197, 94, 0.15);
-      color: #22c55e;
-      padding: 0.25rem 0.6rem;
+      color: var(--success);
+      padding: 0.25rem 0.65rem;
       border-radius: 9999px;
       font-weight: 600;
+      border: 1px solid rgba(34, 197, 94, 0.25);
     }
     .dot {
       width: 7px;
       height: 7px;
-      background: #22c55e;
+      background: var(--success);
       border-radius: 50%;
       animation: pulse 1.5s infinite;
     }
@@ -69,16 +89,18 @@ Objective: Compatible H264 playback with measured dimensions and quality selecti
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 1.5rem;
+      padding: 1.25rem;
+      gap: 1rem;
+      width: 100%;
     }
     .player-container {
       width: 100%;
-      max-width: 1100px;
+      max-width: 1150px;
       background: #000;
       border-radius: 14px;
       overflow: hidden;
-      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
-      border: 1px solid #1f2937;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.7);
+      border: 1px solid var(--border);
       position: relative;
     }
     .video-wrapper {
@@ -95,26 +117,27 @@ Objective: Compatible H264 playback with measured dimensions and quality selecti
       border: none;
     }
     .controls {
-      background: #111827;
+      background: var(--card);
       padding: 0.85rem 1.25rem;
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
       gap: 0.75rem;
+      border-top: 1px solid var(--border);
     }
     .controls-left {
       display: flex;
       align-items: center;
-      gap: 1rem;
-      color: #94a3b8;
+      gap: 0.75rem;
+      color: var(--muted);
       font-size: 0.9rem;
     }
     .btn {
       background: rgba(255, 255, 255, 0.1);
       color: #fff;
       border: 1px solid #374151;
-      padding: 0.5rem 1rem;
+      padding: 0.5rem 0.9rem;
       border-radius: 8px;
       font-size: 0.85rem;
       cursor: pointer;
@@ -124,13 +147,37 @@ Objective: Compatible H264 playback with measured dimensions and quality selecti
       transition: background 0.2s;
     }
     .btn:hover { background: rgba(255, 255, 255, 0.2); }
+    .network-bar {
+      font-size: 0.82rem;
+      color: var(--muted);
+      text-align: center;
+      background: rgba(255, 255, 255, 0.04);
+      padding: 0.5rem 1rem;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      max-width: 1150px;
+      width: 100%;
+    }
+    .network-bar a {
+      color: var(--primary);
+      text-decoration: none;
+    }
+    .network-bar a:hover {
+      text-decoration: underline;
+    }
+    @media (max-width: 640px) {
+      main { padding: 0.5rem; }
+      header { padding: 0.75rem 1rem; }
+      .controls { flex-direction: column; align-items: stretch; }
+      .controls > div { display: flex; justify-content: space-between; width: 100%; }
+    }
   </style>
 </head>
 <body>
 
   <header>
     <div class="brand">
-      <a href="/" class="back-btn">&#8592; Back</a>
+      <a href="/" class="back-btn">&#8592; Portal</a>
       <span>👶 Satele's Monai Monitor</span>
       <span class="status-pill" id="status">CONNECTING</span>
     </div>
@@ -148,33 +195,61 @@ Objective: Compatible H264 playback with measured dimensions and quality selecti
         <div class="controls-left">
           <span>Resolution: <strong id="resolution">Waiting for frames</strong></span>
           <span>&bull;</span>
-          <span>H.264 · WebRTC</span>
+          <span id="sub-msg">H.264 · WebRTC</span>
         </div>
-        <div style="display: flex; gap: 0.5rem;">
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
           <select id="quality" class="btn" aria-label="Stream quality">
-            <option value="MonaiBabyCameraBrowser">Full resolution (up to 4K)</option>
-            <option value="MonaiBabyCamera480">480p · Lower bandwidth</option>
+            <option value="MonaiBabyCameraBrowser">Full Resolution (HD/4K)</option>
+            <option value="MonaiBabyCamera480">480p · Low Bandwidth</option>
           </select>
+          <button class="btn" onclick="toggleMute()" id="mute-btn">🔊 Unmute</button>
           <button class="btn" onclick="toggleFullScreen()">⛶ Fullscreen</button>
           <button class="btn" onclick="reloadStream()">↻ Reconnect</button>
         </div>
       </div>
     </div>
+
+    <div class="network-bar">
+      📱 Phone / Tablet Access: <a href="http://192.168.1.243/camera.html">http://192.168.1.243/camera.html</a> or <a href="http://mulattotechbox/camera.html">http://mulattotechbox/camera.html</a>
+    </div>
   </main>
 
-  <p id="message" role="status" style="padding:0 1.5rem 1rem;text-align:center;color:#94a3b8">Connecting to the camera…</p>
+  <p id="message" role="status" style="padding:0 1.5rem 1rem;text-align:center;color:#94a3b8;font-size:0.85rem">Connecting to the camera…</p>
+
   <script>
     const video = document.getElementById('camera-video');
     const status = document.getElementById('status');
     const message = document.getElementById('message');
     const resolution = document.getElementById('resolution');
     const quality = document.getElementById('quality');
-    const base = `${window.location.protocol}//${window.location.hostname || 'localhost'}:9889`;
-    let reader, lastFrameAt = 0, generation = 0;
-    const savedQuality = localStorage.getItem('monai-view-quality');
-    if (['MonaiBabyCameraBrowser', 'MonaiBabyCamera480'].includes(savedQuality)) quality.value = savedQuality;
+    const muteBtn = document.getElementById('mute-btn');
+    const subMsg = document.getElementById('sub-msg');
 
-    function setStatus(text, detail = '') { status.textContent = text; message.textContent = detail; }
+    const host = window.location.hostname || '192.168.1.243';
+    let base = `${window.location.protocol}//${host}:9889`;
+    let reader, lastFrameAt = 0, generation = 0;
+
+    const savedQuality = localStorage.getItem('monai-view-quality');
+    if (['MonaiBabyCameraBrowser', 'MonaiBabyCamera480'].includes(savedQuality)) {
+      quality.value = savedQuality;
+    }
+
+    function setStatus(text, detail = '') {
+      status.textContent = text;
+      if (detail) {
+        message.textContent = detail;
+        subMsg.textContent = detail;
+      }
+    }
+
+    function toggleMute() {
+      video.muted = !video.muted;
+      muteBtn.textContent = video.muted ? '🔊 Unmute' : '🔇 Mute';
+      if (!video.muted) {
+        video.play().catch(() => {});
+      }
+    }
+
     function frameSeen() {
       lastFrameAt = Date.now();
       if (video.videoWidth) {
@@ -182,46 +257,83 @@ Objective: Compatible H264 playback with measured dimensions and quality selecti
         setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? '480p browser feed' : 'Full camera resolution · H.264 browser feed');
       }
     }
+
     if ('requestVideoFrameCallback' in video) {
       const onFrame = () => { frameSeen(); video.requestVideoFrameCallback(onFrame); };
       video.requestVideoFrameCallback(onFrame);
-    } else { video.addEventListener('timeupdate', frameSeen); }
+    } else {
+      video.addEventListener('timeupdate', frameSeen);
+    }
+
     video.addEventListener('waiting', () => setStatus('BUFFERING', 'Waiting for camera frames…'));
-    video.addEventListener('error', () => setStatus('ERROR', 'Playback failed. Try the 480p option or reconnect.'));
+    video.addEventListener('error', () => setStatus('ERROR', 'Playback failed. Try 480p or reconnect.'));
+
     setInterval(() => {
-      if (lastFrameAt && Date.now() - lastFrameAt > 8000) reloadStream();
-    }, 1000);
+      if (lastFrameAt && Date.now() - lastFrameAt > 9000) reloadStream();
+    }, 1500);
 
     function reloadStream() {
       const current = ++generation;
       if (reader) reader.close();
       video.srcObject = null;
       lastFrameAt = 0;
-      resolution.textContent = 'Waiting for frames';
-      setStatus('CONNECTING', 'Connecting to the camera…');
+      resolution.textContent = 'Negotiating…';
+      setStatus('CONNECTING', 'Connecting to camera…');
+
+      if (!window.MediaMTXWebRTCReader) {
+        loadReaderScript(() => reloadStream());
+        return;
+      }
+
       reader = new MediaMTXWebRTCReader({
         url: `${base}/${quality.value}/whep`,
-        onError: error => { if (current === generation) setStatus('RECONNECTING', error); },
+        onError: error => {
+          if (current === generation) setStatus('RECONNECTING', error);
+        },
         onTrack: event => {
           if (current !== generation) return;
           video.srcObject = event.streams[0] || new MediaStream([event.track]);
-          video.play().catch(error => { if (current === generation) setStatus('PLAYBACK ERROR', `${error.name}: ${error.message}`); });
+          video.play().catch(error => {
+            if (current === generation) setStatus('LIVE (MUTED)', 'Tap Unmute for audio');
+          });
         },
       });
     }
+
     quality.addEventListener('change', () => {
       localStorage.setItem('monai-view-quality', quality.value);
       reloadStream();
     });
+
     function toggleFullScreen() {
-      if (!document.fullscreenElement) document.querySelector('.player-container').requestFullscreen().catch(error => { message.textContent = error.message; });
-      else document.exitFullscreen();
+      const target = document.querySelector('.player-container');
+      if (!document.fullscreenElement) {
+        target.requestFullscreen().catch(error => { message.textContent = error.message; });
+      } else {
+        document.exitFullscreen();
+      }
     }
-    const script = document.createElement('script');
-    script.src = `${base}/reader.js`;
-    script.onload = reloadStream;
-    script.onerror = () => setStatus('OFFLINE', 'Camera gateway unavailable. Check the bridge on MulattoTechBox.');
-    document.head.appendChild(script);
+
+    function loadReaderScript(onSuccess) {
+      const script = document.createElement('script');
+      script.src = `${base}/reader.js`;
+      script.onload = onSuccess;
+      script.onerror = () => {
+        if (!base.includes('192.168.1.243')) {
+          base = `${window.location.protocol}//192.168.1.243:9889`;
+          const fallbackScript = document.createElement('script');
+          fallbackScript.src = `${base}/reader.js`;
+          fallbackScript.onload = onSuccess;
+          fallbackScript.onerror = () => setStatus('OFFLINE', 'Camera gateway unavailable. Check bridge.');
+          document.head.appendChild(fallbackScript);
+        } else {
+          setStatus('OFFLINE', 'Camera gateway unavailable. Check bridge.');
+        }
+      };
+      document.head.appendChild(script);
+    }
+
+    loadReaderScript(() => reloadStream());
     window.addEventListener('pagehide', () => reader?.close());
   </script>
 
