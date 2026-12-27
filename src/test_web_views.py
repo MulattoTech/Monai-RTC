@@ -39,6 +39,59 @@ def serve_ready_camera(page):
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_settings_reconnect_ignores_old_save_reply_and_reads_again(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.camera_ip = '192.168.1.2'
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome') as browser:
+                    page = browser.new_page()
+                    serve_ready_camera(page)
+                    ready = True
+                    reads = []
+                    snapshot = {'at':'2026-02-02T10:00:00Z', 'values':{'indicator':False},
+                                'fields':{'indicator':{'label':'Status light', 'type':'boolean', 'editable':True}}}
+                    page.route('**/api/stream-state', lambda route: route.fulfill(json={'ready':ready}))
+                    page.route('**/api/quality', lambda route: route.fulfill(json={'requestedClarity':4}))
+
+                    def settings(route):
+                        reads.append(route.request.post_data_json)
+                        route.fulfill(json=snapshot)
+
+                    page.route('**/api/settings', settings)
+                    page.add_init_script("""(() => {
+                        const original = window.fetch;
+                        window.settingWrites = [];
+                        window.fetch = (url, options) => {
+                            if (url === '/api/settings' && JSON.parse(options.body || '{}').field) {
+                                settingWrites.push(JSON.parse(options.body));
+                                return new Promise(resolve => { window.resolveOldSave = resolve; });
+                            }
+                            return original.call(window, url, options);
+                        };
+                    })();""")
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.locator('[data-panel="camera"]').click()
+                    page.locator('#device-summary > summary').click()
+                    light = page.get_by_role('checkbox', name='Status light')
+                    light.check()
+                    page.locator('#reported-values').get_by_role('button', name='Save', exact=True).click()
+                    self.assertEqual(page.evaluate('settingWrites.length'), 1)
+                    ready = False
+                    page.get_by_role('button', name='Reconnect', exact=True).click()
+                    page.wait_for_function("document.querySelector('#reported-at').textContent === 'Save unconfirmed. Waiting for the camera to reconnect.'", timeout=4000)
+                    ready = True
+                    page.get_by_role('button', name='Reconnect', exact=True).click()
+                    page.evaluate('snapshot => resolveOldSave(Response.json(snapshot))',
+                                  {**snapshot, 'values':{'indicator':True}})
+                    page.wait_for_function("document.querySelector('#reported-at').textContent === 'Save unconfirmed. Current camera settings are shown.'", timeout=6000)
+                    self.assertFalse(light.is_checked())
+                    self.assertEqual(reads, [{}, {}])
+                    self.assertEqual(page.evaluate('settingWrites'), [{'field':'indicator', 'expected':False, 'value':True}])
+            finally:
+                server.shutdown()
+
     def test_sd_calendar_respects_the_latest_reported_card_state(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.camera_ip = '192.168.1.2'

@@ -575,7 +575,10 @@ body.player-expanded{overflow:hidden}
       const aiFields = document.querySelector('#ai-reported-values');
       const readButtons = document.querySelectorAll('#reload-settings, #reload-ai-settings, #reload-card-settings');
       const messages = document.querySelectorAll('#reported-at, #ai-reported-at');
+      const settingsPanels = Array.from(document.querySelectorAll('#device-summary, #ai-summary, #recording-calendar'));
       let haveSettings = false;
+      let settingsRevision = 0, cameraUnavailable = false, readingSettings = false;
+      let savingSetting = false, interruptedSave = false;
       let showFence = false;
       const aiNames = new Set([
         'detectionOverlay', 'cry', 'coo', 'soothing', 'crySensitivity', 'sootheStart', 'sootheEnd',
@@ -586,6 +589,36 @@ body.player-expanded{overflow:hidden}
       function settingsMessage(text) {
         for (const message of messages) message.textContent = text;
       }
+
+      function clearReportedSettings(checking = false) {
+        haveSettings = false;
+        video.dispatchEvent(new CustomEvent('monai-card-state', {detail:{checking}}));
+        video.dispatchEvent(new CustomEvent('monai-fence', {detail:null}));
+        cameraFields.replaceChildren();
+        aiFields.replaceChildren();
+      }
+
+      function updateSettingsButtons() {
+        for (const button of readButtons) button.disabled = cameraUnavailable || readingSettings;
+      }
+
+      function readOpenSettings() {
+        if (!haveSettings && settingsPanels.some(panel => panel.open)) readSettings();
+      }
+
+      video.addEventListener('monai-camera-available', event => {
+        cameraUnavailable = !event.detail;
+        updateSettingsButtons();
+        if (cameraUnavailable) {
+          settingsRevision++;
+          interruptedSave ||= savingSetting;
+          clearReportedSettings();
+          settingsMessage(interruptedSave ? 'Save unconfirmed. Waiting for the camera to reconnect.'
+            : 'Waiting for the camera to reconnect.');
+        } else {
+          readOpenSettings();
+        }
+      });
 
       function renderSettings({values, fields, at}) {
         settingsMessage('Camera read at ' + new Date(at).toLocaleTimeString());
@@ -713,11 +746,12 @@ body.player-expanded{overflow:hidden}
         }
       }
 
-      async function recoverSettings(edit) {
+      async function recoverSettings(edit, revision) {
         settingsMessage('Save unconfirmed. Reading the camera again…');
         try {
           // An empty request queries the active camera without issuing another write.
           const {snapshot} = await requestSettings();
+          if (revision !== settingsRevision) return;
           if (snapshot?.values?.[edit.field] !== undefined) {
             renderSettings(snapshot);
             haveSettings = true;
@@ -725,20 +759,20 @@ body.player-expanded{overflow:hidden}
             return;
           }
         } catch {}
-        settingsMessage('The camera did not confirm the change. Read again to check its current value.');
+        if (revision === settingsRevision) settingsMessage('The camera did not confirm the change. Read again to check its current value.');
       }
 
       async function readSettings(edit) {
-        if (readButtons[0].disabled) return;
-        haveSettings = false;
-        video.dispatchEvent(new CustomEvent('monai-card-state', {detail:{checking:true}}));
-        video.dispatchEvent(new CustomEvent('monai-fence', {detail:null}));
-        cameraFields.replaceChildren();
-        aiFields.replaceChildren();
-        for (const button of readButtons) button.disabled = true;
+        if (cameraUnavailable || readingSettings) return;
+        const revision = settingsRevision;
+        readingSettings = true;
+        savingSetting = Boolean(edit);
+        clearReportedSettings(true);
+        updateSettingsButtons();
         settingsMessage(edit ? 'Saving and checking the camera…' : 'Reading camera settings…');
         try {
           const {status, snapshot} = await requestSettings(edit);
+          if (revision !== settingsRevision) return;
           if (status === 409) {
             settingsMessage('The camera setting changed or another command is running. Read the camera again.');
             return;
@@ -755,15 +789,20 @@ body.player-expanded{overflow:hidden}
           renderSettings(snapshot);
           haveSettings = true;
           if (edit) settingsMessage('Saved and confirmed by the camera.');
+          else if (interruptedSave) settingsMessage('Save unconfirmed. Current camera settings are shown.');
           else if (!aiFields.childElementCount) {
             document.querySelector('#ai-reported-at').textContent = 'The camera reported no AI settings.';
           }
+          interruptedSave = false;
         } catch {
-          if (edit) await recoverSettings(edit);
+          if (revision !== settingsRevision) return;
+          if (edit) await recoverSettings(edit, revision);
           else settingsMessage('Camera settings are unavailable. Try again when the bridge is connected.');
         } finally {
+          readingSettings = savingSetting = false;
           if (!haveSettings) video.dispatchEvent(new CustomEvent('monai-card-state', {detail:{}}));
-          for (const button of readButtons) button.disabled = false;
+          updateSettingsButtons();
+          if (revision !== settingsRevision) readOpenSettings();
         }
       }
       for (const summary of document.querySelectorAll('#device-summary, #ai-summary')) {
@@ -1161,6 +1200,7 @@ body.player-expanded{overflow:hidden}
     });
     function frameSeen() {
       if (video.paused || (!video.srcObject && !video.src) || video.readyState < 2) return;
+      cameraFeedReturned();
       lastFrameAt = Date.now();
       if (transport.value === 'http' && !playClock) playClock = [lastFrameAt, video.currentTime];
       retryDelay = 1500;
@@ -1321,9 +1361,16 @@ body.player-expanded{overflow:hidden}
     }
 
     function waitForCameraFeed() {
+      if (!waitForCamera) video.dispatchEvent(new CustomEvent('monai-camera-available', {detail:false}));
       waitForCamera = true;
       resolution.textContent = 'No camera feed';
       retryStream('The bridge is waiting for the camera.');
+    }
+
+    function cameraFeedReturned() {
+      if (!waitForCamera) return;
+      waitForCamera = false;
+      video.dispatchEvent(new CustomEvent('monai-camera-available', {detail:true}));
     }
 
     async function reloadStream(automatic = false, detail = 'Connecting to camera…') {
@@ -1367,7 +1414,7 @@ body.player-expanded{overflow:hidden}
           waitForCameraFeed();
           return;
         }
-        waitForCamera = false;
+        if (ready === true) cameraFeedReturned();
         if (timedFailures >= 2) plainHttp = true;
       }
       const timed = buffered && !plainHttp && document.documentElement.hasAttribute('data-timed');
