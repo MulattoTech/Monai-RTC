@@ -8,15 +8,26 @@ import (
 	"github.com/pion/rtp"
 )
 
-func nativeReplyPayload(p []byte, requestID uint32, command uint16) ([]byte, bool) {
+type nativeReply struct {
+	requestID uint32
+	command   uint16
+	status    uint16
+	payload   []byte
+}
+
+func parseNativeReply(p []byte) (nativeReply, bool) {
 	const header = 20
 	if len(p) < header || binary.LittleEndian.Uint32(p[:4]) != mediaStartMagic ||
-		binary.LittleEndian.Uint32(p[4:8]) != requestID || binary.LittleEndian.Uint32(p[8:12]) != 1 ||
-		binary.LittleEndian.Uint16(p[12:14]) != command || binary.LittleEndian.Uint16(p[14:16]) != 0 ||
+		binary.LittleEndian.Uint32(p[8:12]) != 1 ||
 		uint64(binary.LittleEndian.Uint32(p[16:20])) != uint64(len(p)-header) {
-		return nil, false
+		return nativeReply{}, false
 	}
-	return p[header:], true
+	return nativeReply{
+		requestID: binary.LittleEndian.Uint32(p[4:8]),
+		command:   binary.LittleEndian.Uint16(p[12:14]),
+		status:    binary.LittleEndian.Uint16(p[14:16]),
+		payload:   p[header:],
+	}, true
 }
 
 // QueryAudioInfo returned [channel0, enabled1, codec0x81, rateIndex3,
@@ -25,12 +36,13 @@ func nativeReplyPayload(p []byte, requestID uint32, command uint16) ([]byte, boo
 // Restrict this adapter to that measured profile; other cameras need their
 // own capability negotiation, never a universal assumption about PT99.
 func isMonaiPCM16Description(p []byte) bool {
-	payload, ok := nativeReplyPayload(p, mediaAudioInfoRequest, mediaAudioInfoCommand)
-	if !ok || len(payload) != 24 {
+	reply, ok := parseNativeReply(p)
+	if !ok || reply.requestID != mediaAudioInfoRequest || reply.command != mediaAudioInfoCommand ||
+		reply.status != 0 || len(reply.payload) != 24 {
 		return false
 	}
 	for i, want := range []uint32{0, 1, 129, 3, 1, 0} {
-		if binary.LittleEndian.Uint32(payload[i*4:]) != want {
+		if binary.LittleEndian.Uint32(reply.payload[i*4:]) != want {
 			return false
 		}
 	}

@@ -71,6 +71,7 @@ type UDPReceiver struct {
 	diagnosticControls int
 	diagnosticAudio    bool
 	audioPCM16         bool
+	speakerCheck       *speakerProbe
 }
 
 // [AI-CONTRIBUTION]
@@ -263,6 +264,9 @@ func (r *UDPReceiver) processDatagram(datagram, mediaKey []byte, receivers map[u
 	for _, message := range messages {
 		r.bump(func(stats *UDPStats) { stats.KCPMessages++ })
 		if conversation != VideoConversation && conversation != AudioConversation {
+			if r.speakerCheck != nil {
+				r.speakerCheck.observe(message)
+			}
 			if isMonaiPCM16Description(message) {
 				r.audioPCM16 = true
 				log.Printf("Camera audio format confirmed: PCM16LE, 16000Hz, mono")

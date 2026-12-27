@@ -61,6 +61,7 @@ type Config struct {
 	P2PSkill        int
 	StreamType      int
 	Clarity         int
+	SpeakerProbe    bool
 	TokenJSON       json.RawMessage
 	TCPTokenJSON    json.RawMessage
 	LogJSON         json.RawMessage
@@ -192,6 +193,7 @@ func run(ctx context.Context, config Config, markStable func()) error {
 	serveErr, stopMedia := startMediaWorker(ctx, iceConn, func(mediaCtx context.Context) error {
 		return mediaBridge.ServeICEConnWithStartup(mediaCtx, iceConn, mediaKey, lanmedia.MediaStartConfig{
 			CameraPassword: config.CameraPassword, LocalKey: config.LocalKey, Clarity: config.Clarity,
+			SpeakerProbe: config.SpeakerProbe,
 		})
 	})
 	// This defer runs before clear(mediaKey), closing and joining every media

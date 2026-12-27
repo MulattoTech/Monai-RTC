@@ -213,6 +213,12 @@ audio format reply. A live speaker start and stop, the returned format and
 request ID used for uplink, and delivery of microphone audio still need
 target verification.
 
+Use the existing credential-backed LAN launch with `--once --probe-speaker`
+to check speaker start and stop acknowledgments without sending audio samples.
+This diagnostic takes a camera session for its short run, so use it at a time
+when briefly pausing the PC's live feed is appropriate. It exits after the
+stop attempt and reports a missing or rejected reply.
+
 `ThingNetProtocolManager::SendAudioData` builds this little-endian header:
 
 |Offset|Value|

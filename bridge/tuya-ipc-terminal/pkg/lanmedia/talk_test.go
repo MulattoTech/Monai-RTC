@@ -4,9 +4,71 @@ package lanmedia
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"testing"
 )
+
+func TestSpeakerProbeAlwaysSendsStopAndNeverAudio(t *testing.T) {
+	for _, startStatus := range []uint16{0, 4} {
+		probe := newSpeakerProbe()
+		startup := make(chan struct{})
+		close(startup)
+		ready := make([]byte, 44)
+		for i, word := range []uint32{mediaStartMagic, mediaAudioInfoRequest, 1, 2, 24, 0, 1, 129, 3, 1, 0} {
+			binary.LittleEndian.PutUint32(ready[i*4:], word)
+		}
+		probe.observe(ready)
+		key := []byte("0123456789abcdef")
+		var requests []uint32
+		respond := func(id uint32, command, result uint16) {
+			packet := make([]byte, 20)
+			binary.LittleEndian.PutUint32(packet, mediaStartMagic)
+			binary.LittleEndian.PutUint32(packet[4:], id)
+			binary.LittleEndian.PutUint32(packet[8:], 1)
+			binary.LittleEndian.PutUint16(packet[12:], command)
+			binary.LittleEndian.PutUint16(packet[14:], result)
+			probe.observe(packet)
+		}
+		write := func(packet []byte) (int, error) {
+			kcp, err := verifyAndStripDatagramHMAC(packet, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if binary.LittleEndian.Uint32(kcp) != MediaControlConversation {
+				t.Fatal("speaker probe wrote a packet outside the control conversation")
+			}
+			body, err := decryptSegmentCBC(kcp[kcpHeaderLength:], key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(body) != 28 || binary.LittleEndian.Uint16(body[12:]) != speakerCommand {
+				t.Fatalf("unexpected speaker request body length %d", len(body))
+			}
+			id := binary.LittleEndian.Uint32(body[4:])
+			op := binary.LittleEndian.Uint32(body[24:])
+			if op != uint32(len(requests)) || binary.LittleEndian.Uint32(kcp[12:]) != 6+op {
+				t.Fatal("speaker start and stop were not sent in sequence")
+			}
+			requests = append(requests, id)
+			if op == 0 {
+				respond(id, 2, 0)
+				respond(id+20, speakerCommand, 0)
+				respond(id, speakerCommand, startStatus)
+			} else {
+				respond(id, speakerCommand, 0)
+			}
+			return len(packet), nil
+		}
+		err := probe.run(context.Background(), startup, write, key, 6)
+		if (err == nil) != (startStatus == 0) {
+			t.Fatalf("unexpected result for start status %d: %v", startStatus, err)
+		}
+		if len(requests) != 2 || requests[0] != speakerStartRequest || requests[1] != speakerStopRequest {
+			t.Fatalf("probe did not close speaker after start: %v", requests)
+		}
+	}
+}
 
 func TestNativeSpeakerControlFraming(t *testing.T) {
 	for _, operation := range []uint32{0, 1} {

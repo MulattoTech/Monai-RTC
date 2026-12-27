@@ -45,6 +45,7 @@ func newLANStartCmd() *cobra.Command {
 	cmd.Flags().Int("clarity", 4, "camera clarity: 2 SD, 4 HD, 8 UHD (actual dimensions depend on hardware)")
 	cmd.Flags().String("control-address", "127.0.0.1:10001", "local desktop quality control address; empty disables")
 	cmd.Flags().Bool("once", false, "perform one bounded stream attempt without reconnecting")
+	cmd.Flags().Bool("probe-speaker", false, "diagnose speaker start and stop without sending audio (LAN and --once only)")
 	cmd.Flags().Int("tcp-port", 6668, "camera LAN signaling TCP port")
 	cmd.Flags().String("device-id", "", "Tuya device identifier")
 	cmd.Flags().String("account-uid", "", "Tuya account UID (or MONAI_ACCOUNT_UID)")
@@ -135,12 +136,16 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	mediamtxRTP, _ := cmd.Flags().GetString("mediamtx-rtp")
 	signaling, _ := cmd.Flags().GetString("signaling")
 	once, _ := cmd.Flags().GetBool("once")
+	probe, _ := cmd.Flags().GetBool("probe-speaker")
 	clarity, _ := cmd.Flags().GetInt("clarity")
 	if clarity != 2 && clarity != 4 && clarity != 8 {
 		return errors.New("clarity must be 2, 4 or 8")
 	}
 	if signaling != "mqtt" && signaling != "lan" {
 		return errors.New("signaling must be mqtt or lan")
+	}
+	if probe && (!once || signaling != "lan") {
+		return errors.New("the speaker check requires --once and --signaling lan")
 	}
 	if accountUID == "" {
 		accountUID = os.Getenv("MONAI_ACCOUNT_UID")
@@ -182,6 +187,7 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 		P2PSkill:        p2pSkill,
 		StreamType:      0,
 		Clarity:         clarity,
+		SpeakerProbe:    probe,
 		TokenJSON:       tokenJSON,
 		TCPTokenJSON:    tcpTokenJSON,
 		LogJSON:         logJSON,
@@ -212,6 +218,19 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 		return lanstream.RunMQTT(ctx, config, session)
 	}
 	if once {
+		if probe {
+			limited, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			err := lanstream.Run(limited, config)
+			if err != nil {
+				return err
+			}
+			if limited.Err() != nil {
+				return limited.Err()
+			}
+			cmd.Println("Camera acknowledged speaker start and stop. No audio was sent.")
+			return nil
+		}
 		return lanstream.Run(ctx, config)
 	}
 	controlAddress, _ := cmd.Flags().GetString("control-address")

@@ -32,6 +32,7 @@ type MediaStartConfig struct {
 	CameraPassword string
 	LocalKey       []byte
 	Clarity        int
+	SpeakerProbe   bool
 }
 
 type mediaStartSender struct {
@@ -179,6 +180,17 @@ func (r *UDPReceiver) ServeMediaConnWithStartup(ctx context.Context, conn net.Co
 			_ = conn.Close()
 		}
 	}()
+	var probeResult chan error
+	if config.SpeakerProbe {
+		probe := newSpeakerProbe()
+		r.speakerCheck = probe
+		defer func() { r.speakerCheck = nil }()
+		probeResult = make(chan error, 1)
+		go func() {
+			probeResult <- probe.run(ctx, sender.done, conn.Write, mediaKey, uint32(len(packets)))
+			_ = conn.Close()
+		}()
+	}
 	readErr := r.ServeMediaConn(ctx, mediaStartConn{conn, sender}, mediaKey, onVideo, onAudio)
 	var startupErr error
 	var senderStopped bool
@@ -191,6 +203,13 @@ func (r *UDPReceiver) ServeMediaConnWithStartup(ctx context.Context, conn net.Co
 	_ = conn.Close()
 	if !senderStopped {
 		<-sendErr
+	}
+	if probeResult != nil {
+		probeErr := <-probeResult
+		if startupErr != nil {
+			return startupErr
+		}
+		return probeErr
 	}
 	if startupErr != nil && readErr != nil {
 		return startupErr
