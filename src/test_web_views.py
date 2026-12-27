@@ -39,6 +39,29 @@ def serve_ready_camera(page):
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_fixed_media_volume_uses_device_volume_and_keeps_mute(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', args=['--mute-audio']) as browser:
+                    page = browser.new_page(viewport={'width': 390, 'height': 844})
+                    page.add_init_script("""Object.defineProperty(HTMLMediaElement.prototype, 'volume', {
+                        get() { return 1; }, set(value) {}, configurable: true,
+                    });""")
+                    serve_ready_camera(page)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.2", timeout=5000)
+                    page.get_by_text('Use your device volume controls.').wait_for(timeout=3000)
+                    self.assertTrue(page.locator('#listen-level-row').is_hidden())
+                    self.assertTrue(page.evaluate("document.querySelector('#camera-video').muted"))
+                    page.get_by_role('button', name='Unmute', exact=True).click()
+                    self.assertFalse(page.evaluate("document.querySelector('#camera-video').muted"))
+                    page.get_by_role('button', name='Mute', exact=True).click()
+                    self.assertTrue(page.evaluate("document.querySelector('#camera-video').muted"))
+            finally:
+                server.shutdown()
+
     def test_playback_preferences_work_without_browser_storage(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})

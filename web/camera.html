@@ -192,6 +192,7 @@ body.player-expanded{overflow:hidden}
             <output for="listen-level" id="listen-level-value">100%</output>
           </span>
         </label>
+        <p id="device-volume-tip" role="status" hidden>Use your device volume controls.</p>
         <label class="line">Playback quality<select id="quality" aria-label="Stream quality">
           <option value="MonaiBabyCameraBrowser">Full resolution</option>
           <option value="MonaiBabyCamera480">480p</option>
@@ -980,26 +981,33 @@ body.player-expanded{overflow:hidden}
 
     const listenLevel = document.querySelector('#listen-level');
     const listenValue = document.querySelector('#listen-level-value');
+    function useDeviceVolume() {
+      document.querySelector('#listen-level-row').hidden = true;
+      document.querySelector('#device-volume-tip').hidden = false;
+    }
+    function setListeningVolume(volume) {
+      try { video.volume = volume; } catch { return false; }
+      return Math.abs(video.volume - volume) < 0.001;
+    }
     function refreshListeningVolume() {
       const level = Math.round(video.volume * 100);
       listenLevel.value = level;
       listenValue.value = level + '%';
-      return level;
     }
-    try {
-      const saved = localStorage.getItem('monai-listen-volume');
-      if (saved !== null && /^(100|[0-9]{1,2})$/.test(saved)) video.volume = Number(saved) / 100;
-    } catch {}
+    // Probe while the player is still muted and before connecting to the stream.
+    const initialVolume = video.volume;
+    const savedVolume = readPlaybackPreference('monai-listen-volume');
+    const desiredVolume = /^(100|[0-9]{1,2})$/.test(savedVolume) ? Number(savedVolume) / 100 : initialVolume;
+    if (!setListeningVolume(initialVolume === 0.5 ? 0.75 : 0.5) || !setListeningVolume(desiredVolume)) {
+      setListeningVolume(initialVolume);
+      useDeviceVolume();
+    }
     refreshListeningVolume();
     listenLevel.addEventListener('input', () => {
       const requested = Number(listenLevel.value);
-      try { video.volume = requested / 100; } catch {}
-      const applied = refreshListeningVolume();
-      if (applied === requested) {
-        try { localStorage.setItem('monai-listen-volume', String(applied)); } catch {}
-      } else {
-        document.querySelector('#listen-level-row').hidden = true;
-      }
+      if (setListeningVolume(requested / 100)) savePlaybackPreference('monai-listen-volume', String(requested));
+      else useDeviceVolume();
+      refreshListeningVolume();
     });
     video.addEventListener('volumechange', () => {
       muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
