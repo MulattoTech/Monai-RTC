@@ -211,6 +211,40 @@ class WebViews(unittest.TestCase):
                     }""", timeout=8000)
                     self.assertEqual(len(requests), 2)
                     self.assertNotEqual(requests[0], requests[1])
+
+                    fail_mse = False
+                    requests.clear()
+                    page.add_init_script("""(() => {
+                      const fetchMedia = window.fetch;
+                      let held = false;
+                      window.fetch = async (url, options) => {
+                        const response = await fetchMedia(url, options);
+                        if (held || !url.startsWith('/live/') || !response.ok) return response;
+                        held = true;
+                        const media = new Uint8Array(await response.arrayBuffer());
+                        return new Response(new ReadableStream({start(controller) {
+                          controller.enqueue(media);
+                          window.interruptMedia = () => controller.error(new TypeError('Connection lost'));
+                        }}));
+                      };
+                    })();""")
+                    page.reload(wait_until='domcontentloaded')
+                    page.wait_for_function("document.querySelector('video').currentTime > 0.2")
+                    previous = page.locator('#camera-video').get_attribute('data-view')
+                    page.unroute('**/api/stream-state')
+                    page.route('**/api/stream-state', lambda route: route.abort())
+                    page.evaluate('window.interruptMedia()')
+                    page.get_by_text('The camera portal is unreachable.', exact=False).wait_for()
+                    self.assertEqual(len(requests), 1)
+                    page.unroute('**/api/stream-state')
+                    page.route('**/api/stream-state', lambda route: route.fulfill(json={'ready': True}))
+                    page.evaluate("window.dispatchEvent(new Event('online'))")
+                    page.wait_for_function("""old => {
+                      const video = document.querySelector('video');
+                      return video.dataset.view && video.dataset.view !== old &&
+                             video.src.startsWith('blob:') && video.currentTime > 0.2;
+                    }""", arg=previous)
+                    self.assertTrue(page.locator('#show-person').is_enabled())
             finally:
                 server.shutdown()
 

@@ -43,21 +43,31 @@
       URL.revokeObjectURL(objectURL);
     }
 
-    function fail() {
+    function fail(retry = false) {
       if (signal.aborted) return;
       close();
-      onFailure();
+      onFailure(retry);
+    }
+
+    function receive(request) {
+      return request.catch(error => {
+        if (!signal.aborted) fail(true);
+        throw error;
+      });
     }
 
     source.addEventListener('sourceopen', async () => {
       try {
-        const response = await fetch(url, {signal, cache:'no-store'});
-        if (!response.ok || !response.body) throw new Error('Camera video unavailable');
+        const response = await receive(fetch(url, {signal, cache:'no-store'}));
+        if (!response.ok || !response.body) {
+          fail(true);
+          return;
+        }
         const reader = response.body.getReader();
         let initial = new Uint8Array();
         let codec;
         while (!codec) {
-          const {value, done} = await reader.read();
+          const {value, done} = await receive(reader.read());
           if (done || initial.length + value.length > MAX_INIT_BYTES) {
             throw new Error('Camera video initialization unavailable');
           }
@@ -92,7 +102,7 @@
         if (buffer.buffered.length) clearTimeout(startup);
         video.play().catch(() => {});
         while (!signal.aborted) {
-          const {value, done} = await reader.read();
+          const {value, done} = await receive(reader.read());
           if (done) {
             if (!buffer.buffered.length) throw new Error('Camera sent no playable frames');
             if (source.readyState === 'open') source.endOfStream();

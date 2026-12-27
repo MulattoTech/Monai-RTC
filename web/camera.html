@@ -993,6 +993,9 @@ body.player-expanded{overflow:hidden}
     video.addEventListener('ended', () => {
       if (transport.value === 'http') retryStream();
     });
+    window.addEventListener('online', () => {
+      if (!leaving && !document.hidden && retryTimer) reloadStream(true);
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         hiddenAt = Date.now();
@@ -1069,6 +1072,10 @@ body.player-expanded{overflow:hidden}
       if (sameOrigin) {
         const ready = await cameraReady();
         if (current !== generation || leaving) return;
+        if (ready === null && buffered) {
+          retryStream('The camera portal is unreachable.');
+          return;
+        }
         if (ready === false) {
           plainHttp = false;
           timedFailures = 0;
@@ -1094,8 +1101,12 @@ body.player-expanded{overflow:hidden}
         }
         const url = '/live/' + quality.value + '.mp4' + (timed ? '?view=' + video.dataset.view : '');
         if (timed && !bufferedFallback && window.MediaSource && window.MonaiBufferedPlayback) {
-          stopBuffered = window.MonaiBufferedPlayback(video, url, () => {
+          stopBuffered = window.MonaiBufferedPlayback(video, url, retry => {
             if (current !== generation || leaving) return;
+            if (retry) {
+              retryStream('The camera video connection was interrupted.');
+              return;
+            }
             bufferedFallback = true;
             reloadStream(true, 'Reconnecting with compatible playback…');
           });
