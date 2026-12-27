@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"sync"
 	"time"
+
+	"tuya-ipc-terminal/pkg/lanmedia"
 )
 
 // Only the current signaling session may supply controls. During a reconnect
@@ -20,11 +22,40 @@ type liveDevice interface {
 }
 
 type cameraSettings struct {
-	mu     sync.RWMutex
-	seen   time.Time
-	values map[string]any
-	fields map[string]any
-	client liveDevice
+	mu       sync.RWMutex
+	seen     time.Time
+	values   map[string]any
+	fields   map[string]any
+	client   liveDevice
+	calendar lanmedia.RecordingCalendar
+}
+
+func (s *cameraSettings) bindCalendar(calendar lanmedia.RecordingCalendar) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calendar = calendar
+}
+
+func (s *cameraSettings) serveCalendar(w http.ResponseWriter, r *http.Request) {
+	date := r.URL.Query().Get("month")
+	month, err := time.Parse("2006-01", date)
+	if err != nil || month.IsZero() || month.Format("2006-01") != date || r.URL.RawQuery != "month="+date {
+		http.Error(w, "valid calendar month required", http.StatusBadRequest)
+		return
+	}
+	s.mu.RLock()
+	query := s.calendar
+	s.mu.RUnlock()
+	if query == nil {
+		http.Error(w, "waiting for camera calendar", http.StatusServiceUnavailable)
+		return
+	}
+	days, err := query(r.Context(), month)
+	if err != nil {
+		http.Error(w, "camera did not return a recording calendar", http.StatusBadGateway)
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]any{"month": date, "days": days})
 }
 
 func (s *cameraSettings) bind(device liveDevice) {

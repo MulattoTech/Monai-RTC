@@ -35,6 +35,7 @@ type MediaStartConfig struct {
 	SpeakerProbe   bool
 	RecordingMonth time.Time
 	RecordingDays  func([]int)
+	BindCalendar   func(RecordingCalendar)
 }
 
 type mediaProbe interface {
@@ -204,6 +205,18 @@ func (r *UDPReceiver) ServeMediaConnWithStartup(ctx context.Context, conn net.Co
 		go func() {
 			probeResult <- probe.run(ctx, sender.done, conn.Write, mediaKey, uint32(len(packets)))
 			_ = conn.Close()
+		}()
+	} else if config.BindCalendar != nil {
+		calendar := &recordingCalendar{
+			ctx: ctx, startupDone: sender.done, write: conn.Write, ready: make(chan struct{}),
+			key: append([]byte(nil), mediaKey...), sequence: uint32(len(packets)), request: recordingMonthRequest,
+		}
+		r.controlProbe = calendar
+		config.BindCalendar(calendar.query)
+		defer func() {
+			config.BindCalendar(nil)
+			calendar.close()
+			r.controlProbe = nil
 		}()
 	}
 	readErr := r.ServeMediaConn(ctx, mediaStartConn{conn, sender}, mediaKey, onVideo, onAudio)

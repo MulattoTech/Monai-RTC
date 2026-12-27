@@ -142,6 +142,11 @@ after reconnecting to check the current value before trying another change.
 
 ## SD card information
 
+Open **Camera → SD card calendar**, select a month, and choose **Read dates**
+in a viewer with camera controls enabled. It queries the active bridge without
+starting recorded playback. An empty month and an unavailable camera return
+different messages.
+
 The portal can read card status through the bridge. The official app uses
 Tuya's authenticated P2P camera SDK for the recording calendar, daily clips
 and playback. The native LAN bridge still needs verified date queries and

@@ -44,7 +44,7 @@ func controlHandler(initial int, updates chan int, settings *cameraSettings) htt
 			settings.inspect(w)
 			return
 		}
-		if r.URL.Path != "/quality" && r.URL.Path != "/settings" && r.URL.Path != "/nudge" {
+		if r.URL.Path != "/quality" && r.URL.Path != "/settings" && r.URL.Path != "/nudge" && r.URL.Path != "/recordings" {
 			http.NotFound(w, r)
 			return
 		}
@@ -55,6 +55,14 @@ func controlHandler(initial int, updates chan int, settings *cameraSettings) htt
 		defer mu.Unlock()
 		if r.Method == "GET" && r.URL.Path == "/quality" {
 			json.NewEncoder(w).Encode(map[string]any{"requestedClarity": requested})
+			return
+		}
+		if r.URL.Path == "/recordings" {
+			if r.Method != http.MethodGet || r.Header.Get("X-Monai-Control") != "desktop" {
+				http.Error(w, "calendar access requires local viewer authorization", http.StatusForbidden)
+				return
+			}
+			settings.serveCalendar(w, r)
 			return
 		}
 		if r.Method != "POST" {

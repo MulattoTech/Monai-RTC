@@ -1,5 +1,6 @@
 """Local Monai web player with a read-only view of camera HEVC metadata."""
 import argparse
+import calendar
 import http.client
 import ipaddress
 import json
@@ -19,6 +20,7 @@ WEB = Path(__file__).resolve().parents[1] / 'web'
 STREAM = 'rtsp://127.0.0.1:8554/MonaiBabyCamera'
 START_CODE = re.compile(rb'\x00\x00\x00?\x01')
 FRAME_ROUTE = re.compile(r'/api/frames/([a-f0-9]{32})\?at=(\d{1,11})')
+RECORDING_MONTH = re.compile(r'month=([0-9]{4})-(0[1-9]|1[0-2])')
 MAX_AGE = 0.45
 WHEP_PATH = re.compile(r'/(MonaiBabyCameraBrowser|MonaiBabyCamera480)/whep(?:/([a-zA-Z0-9_-]{1,128}))?')
 REMOTE_HOST = 'babycam.m-techlabs.com'
@@ -586,6 +588,39 @@ class Portal(BaseHTTPRequestHandler):
             conn.close()
         return None
 
+    def read_recording_calendar(self, query):
+        month = RECORDING_MONTH.fullmatch(query)
+        if not month or int(month[1]) == 0:
+            return self.send_error(400)
+        conn = http.client.HTTPConnection('127.0.0.1', 10001, timeout=9)
+        try:
+            conn.request('GET', '/recordings?' + query, headers={'X-Monai-Control': 'desktop'})
+            reply = conn.getresponse()
+            if self.expires and self.expires <= time.time():
+                return self.deny()
+            if reply.status != 200:
+                return self.send_error(reply.status if reply.status in (409, 503) else 502)
+            data = json.loads(reply.read(513))
+            if self.expires and self.expires <= time.time():
+                return self.deny()
+            days = data.get('days') if isinstance(data, dict) else None
+            end = calendar.monthrange(int(month[1]), int(month[2]))[1]
+            if (not isinstance(days, list) or len(days) > end
+                    or any(type(day) is not int or day < 1 or day > end for day in days)
+                    or days != sorted(set(days)) or data.get('month') != query[6:]):
+                return self.send_error(502)
+            body = json.dumps({'month': data['month'], 'days': days}).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (OSError, http.client.HTTPException, ValueError):
+            self.send_error(502)
+        finally:
+            conn.close()
+
     def do_GET(self):
         path, _, query = self.path.partition('?')
         frames = FRAME_ROUTE.fullmatch(self.path)
@@ -595,7 +630,7 @@ class Portal(BaseHTTPRequestHandler):
             if path in ('/', '/index.html'):
                 path = '/camera.html'
             if (not frames and path not in VIEWER_PATHS and not (path == '/api/detections' and lan_webrtc)
-                    and not (path in ('/api/settings', '/api/quality') and self.control_origin())):
+                    and not (path in ('/api/settings', '/api/quality', '/api/recordings') and self.control_origin())):
                 self.send_error(404)
                 return
         stream = re.fullmatch(r'/live/(MonaiBabyCameraBrowser|MonaiBabyCamera480)\.mp4', path)
@@ -630,6 +665,10 @@ class Portal(BaseHTTPRequestHandler):
             mime = 'application/json'
         elif path == '/api/settings':
             return self.forward_settings()
+        elif path == '/api/recordings':
+            if not self.control_origin():
+                return self.deny()
+            return self.read_recording_calendar(query)
         elif path == '/api/detections':
             body = json.dumps(self.server.metadata.read()).encode()
             mime = 'application/json'

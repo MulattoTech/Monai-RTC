@@ -88,3 +88,47 @@ func TestRecordingCalendarRejectsMalformedResponse(t *testing.T) {
 		t.Fatal("accepted invalid calendar day")
 	}
 }
+
+func TestLiveCalendarCorrelatesSuccessiveMonthsWithoutClosingSession(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := make(chan struct{})
+	close(started)
+	ready := make(chan struct{})
+	close(ready)
+	key := []byte("0123456789abcdef")
+	calendar := &recordingCalendar{ctx: ctx, startupDone: started, ready: ready, key: key,
+		sequence: 6, request: recordingMonthRequest}
+	count := 0
+	calendar.write = func(packet []byte) (int, error) {
+		kcp, err := verifyAndStripDatagramHMAC(packet, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := decryptSegmentCBC(kcp[kcpHeaderLength:], key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := binary.LittleEndian.Uint32(body[4:])
+		month := binary.LittleEndian.Uint32(body[28:])
+		if request != recordingMonthRequest+uint32(count) ||
+			binary.LittleEndian.Uint32(kcp[12:]) != 6+uint32(count) || month != 2+uint32(count) {
+			t.Fatalf("invalid request sequence/id/month: %d/%d/%d", binary.LittleEndian.Uint32(kcp[12:]), request, month)
+		}
+		result := make([]byte, 20)
+		binary.LittleEndian.PutUint32(result[12:], 1<<month)
+		calendar.observe(nativeTestReply(request-1, recordingMonthCommand, make([]byte, 20)))
+		calendar.observe(nativeTestReply(request, recordingMonthCommand, result))
+		count++
+		return len(packet), nil
+	}
+	for _, month := range []time.Month{time.February, time.March} {
+		days, err := calendar.query(ctx, time.Date(2026, month, 1, 0, 0, 0, 0, time.UTC))
+		if err != nil || !slices.Equal(days, []int{int(month)}) {
+			t.Fatalf("calendar month %s returned %v: %v", month, days, err)
+		}
+	}
+	if count != 2 || ctx.Err() != nil {
+		t.Fatal("month requests did not share the active session")
+	}
+}

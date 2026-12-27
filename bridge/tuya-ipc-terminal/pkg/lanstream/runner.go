@@ -192,11 +192,16 @@ func run(ctx context.Context, config Config, markStable func()) error {
 	}
 	defer iceConn.Close()
 	log.Print("Direct LAN ICE established; authenticating and starting camera media")
+	var bindCalendar func(lanmedia.RecordingCalendar)
+	if config.settings != nil {
+		bindCalendar = config.settings.bindCalendar
+	}
 	serveErr, stopMedia := startMediaWorker(ctx, iceConn, func(mediaCtx context.Context) error {
 		return mediaBridge.ServeICEConnWithStartup(mediaCtx, iceConn, mediaKey, lanmedia.MediaStartConfig{
 			CameraPassword: config.CameraPassword, LocalKey: config.LocalKey, Clarity: config.Clarity,
 			SpeakerProbe:   config.SpeakerProbe,
 			RecordingMonth: config.RecordingMonth, RecordingDays: config.RecordingDays,
+			BindCalendar: bindCalendar,
 		})
 	})
 	// This defer runs before clear(mediaKey), closing and joining every media

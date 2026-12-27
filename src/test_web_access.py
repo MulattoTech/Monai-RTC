@@ -125,6 +125,7 @@ class OriginTests(unittest.TestCase):
                 self.assertIn(b'data-lan-view', body)
                 self.assertNotIn(b'data-controls', next(line for line in body.splitlines() if line.startswith(b'<html ')))
                 self.assertEqual(request('/api/settings')[0], 404)
+                self.assertEqual(request('/api/recordings?month=2026-12')[0], 404)
                 self.assertEqual(request('/api/quality')[0], 404)
                 self.assertEqual(request('/api/detections')[0], 404)
                 self.assertEqual(request('/api/control', 'POST')[0], 403)
@@ -186,6 +187,46 @@ class OriginTests(unittest.TestCase):
                     self.assertEqual(send(**auth), 204)
                     self.assertEqual(bridge.return_value.request.call_args.args[1], '/nudge')
                     self.assertNotIn('Cf-Access-Jwt-Assertion', bridge.return_value.request.call_args.args[3])
+            finally:
+                server.shutdown()
+
+    def test_recording_calendar_requires_origin_authorization_and_filters_reply(self):
+        connection = http.client.HTTPConnection
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
+            server.access = Mock()
+            server.access.expiry.side_effect = lambda value: time.time() + 30 if value == 'fixture' else 0
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            path = '/api/recordings?month=2026-02'
+
+            def fetch(target, authorized=True):
+                headers = {'Host': REMOTE_HOST}
+                if authorized:
+                    headers['Cf-Access-Jwt-Assertion'] = 'fixture'
+                client = connection('127.0.0.1', server.server_port, timeout=3)
+                try:
+                    client.request('GET', target, headers=headers)
+                    reply = client.getresponse()
+                    return reply.status, reply.read()
+                finally:
+                    client.close()
+
+            try:
+                with patch('web_portal.http.client.HTTPConnection') as bridge:
+                    self.assertEqual(fetch(path, authorized=False)[0], 403)
+                    self.assertEqual(fetch(path)[0], 404)
+                    server.access_controls = True
+                    self.assertEqual(fetch(path + '&extra=1')[0], 400)
+                    bridge.assert_not_called()
+                    backend = bridge.return_value.getresponse.return_value
+                    backend.status = 200
+                    backend.read.return_value = b'{"month":"2026-02","days":[1,28],"private":"discard"}'
+                    code, body = fetch(path)
+                    self.assertEqual(code, 200)
+                    self.assertEqual(body, b'{"month": "2026-02", "days": [1, 28]}')
+                    bridge.return_value.request.assert_called_once_with(
+                        'GET', '/recordings?month=2026-02', headers={'X-Monai-Control': 'desktop'})
+                    backend.read.return_value = b'{"month":"2026-02","days":[1,29]}'
+                    self.assertEqual(fetch(path)[0], 502)
             finally:
                 server.shutdown()
 

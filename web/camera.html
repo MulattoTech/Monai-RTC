@@ -219,6 +219,15 @@ body.player-expanded{overflow:hidden}
           <dl class="reported-values" id="reported-values"></dl>
           <button class="btn" type="button" id="reload-settings">Read camera</button>
         </details>
+        <details id="recording-calendar" hidden>
+          <summary>SD card calendar</summary>
+          <form id="recording-month-form" class="setting-form">
+            <label class="time-field">Month<input id="recording-month" type="month" required pattern="[0-9]{4}-(0[1-9]|1[0-2])"></label>
+            <button class="btn" type="submit">Read dates</button>
+          </form>
+          <p id="recording-calendar-status" role="status"></p>
+          <ul id="recording-dates" aria-label="Dates with camera recordings"></ul>
+        </details>
       </section>
       <section id="ai" class="panel" hidden>
         <h2>Follow baby</h2>
@@ -673,6 +682,44 @@ body.player-expanded{overflow:hidden}
       document.querySelector('[data-panel="camera"]').addEventListener('click', readCameraQuality);
       controls.hidden = false;
       document.querySelector('#local-only').hidden = true;
+      const records = document.querySelector('#recording-calendar');
+      const monthForm = document.querySelector('#recording-month-form');
+      const monthInput = document.querySelector('#recording-month');
+      const dates = document.querySelector('#recording-dates');
+      const monthStatus = document.querySelector('#recording-calendar-status');
+      const monthButton = monthForm.querySelector('button');
+      const today = new Date();
+      monthInput.value = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0');
+      records.hidden = false;
+      monthForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (monthButton.disabled || !monthForm.checkValidity()) return;
+        const month = monthInput.value;
+        dates.replaceChildren();
+        monthButton.disabled = monthInput.disabled = true;
+        monthStatus.textContent = 'Reading recording dates…';
+        try {
+          const response = await fetch('/api/recordings?month=' + encodeURIComponent(month), {cache:'no-store'});
+          if (response.status === 409) {
+            monthStatus.textContent = 'Another camera command is running. Try again when it finishes.';
+            return;
+          }
+          if (!response.ok) throw new Error();
+          const result = await response.json();
+          if (result.month !== month || !Array.isArray(result.days)) throw new Error();
+          const format = new Intl.DateTimeFormat(undefined, {dateStyle:'medium'});
+          for (const day of result.days) {
+            const item = document.createElement('li');
+            item.textContent = format.format(new Date(month + '-' + String(day).padStart(2, '0') + 'T12:00:00'));
+            dates.append(item);
+          }
+          monthStatus.textContent = result.days.length ? 'Dates with recordings' : 'No recordings this month.';
+        } catch {
+          monthStatus.textContent = 'The camera calendar is unavailable. Try again while the camera is connected.';
+        } finally {
+          monthButton.disabled = monthInput.disabled = false;
+        }
+      });
       function release(event) {
         if (held && (event?.pointerId === undefined || event.pointerId === held.pointerId)) held = null;
       }

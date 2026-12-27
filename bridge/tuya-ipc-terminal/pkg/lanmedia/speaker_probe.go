@@ -107,7 +107,7 @@ func waitNativeReply(ctx context.Context, write func([]byte) (int, error), packe
 		select {
 		case reply := <-result:
 			if reply.status != 0 {
-				return nativeReply{}, fmt.Errorf("camera reported status %d", reply.status)
+				return reply, fmt.Errorf("camera reported status %d", reply.status)
 			}
 			return reply, nil
 		case <-ctx.Done():
