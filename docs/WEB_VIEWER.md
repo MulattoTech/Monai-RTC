@@ -114,8 +114,9 @@ Python's windowless executable. The installer does not edit firewall rules.
 ## Physical camera position
 
 Tap a direction for one short step. Holding a direction requests successive
-bounded steps for up to three seconds. Release, switching panels, or leaving
-the page stops further requests. The bridge sends a stop for each step.
+bounded steps for up to three seconds. Release, dragging off the direction,
+reconnecting, switching panels or leaving the page stops further requests.
+The bridge sends a stop for each step.
 
 Use **Read camera position** to request the current pan and tilt coordinates
 when the camera reports them. After a nudge, the viewer checks the position

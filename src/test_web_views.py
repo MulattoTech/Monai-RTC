@@ -205,6 +205,23 @@ class WebViews(unittest.TestCase):
                     page.touchscreen.tap(target['x']+target['width']/2, target['y']+target['height']/2)
                     page.get_by_text('Camera acknowledged movement and stop.').wait_for()
                     self.assertEqual(len(moves), count+1)
+
+                    for interrupt in ('drag', 'reconnect'):
+                        left.hover()
+                        page.mouse.down()
+                        page.wait_for_timeout(250)
+                        if interrupt == 'drag':
+                            page.mouse.move(1, 1)
+                        else:
+                            page.evaluate("document.querySelector('#camera-video').dispatchEvent("
+                                          "new Event('monai-reset'))")
+                        page.wait_for_timeout(150)
+                        stopped = len(moves)
+                        left.hover()
+                        page.wait_for_timeout(300)
+                        self.assertEqual(len(moves), stopped, interrupt)
+                        page.mouse.up()
+                        page.get_by_text('Camera acknowledged movement and stop.').wait_for()
             finally:
                 server.shutdown()
 

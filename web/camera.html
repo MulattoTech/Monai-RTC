@@ -866,11 +866,20 @@ body.player-expanded{overflow:hidden}
         held = {button, pointerId:event.pointerId, until:performance.now() + 3000};
         runControl(button.dataset.action, held);
       });
+      pad.addEventListener('pointermove', event => {
+        if (!held || event.pointerId !== held.pointerId) return;
+        const {left, right, top, bottom} = held.button.getBoundingClientRect();
+        if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom) {
+          release(event);
+        }
+      });
       for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
         pad.addEventListener(name, release);
       }
       window.addEventListener('blur', release);
       window.addEventListener('pagehide', release);
+      window.addEventListener('offline', release);
+      video.addEventListener('monai-reset', release);
       document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
       for (const tab of tabs) tab.addEventListener('click', () => release());
 
