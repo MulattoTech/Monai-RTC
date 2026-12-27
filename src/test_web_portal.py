@@ -88,6 +88,59 @@ class PortalTests(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_writes_settings_only_after_camera_readback(self):
+        client_class = http.client.HTTPConnection
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
+            server.camera_ip = '192.168.1.2'
+            server.control_lock = threading.Lock()
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            headers = {'Origin': f'http://127.0.0.1:{server.server_port}',
+                       'Content-Type': 'application/json', 'X-Monai-Control': 'local'}
+            change = {'field': 'watermark', 'expected': True, 'value': False}
+
+            def save(data, **overrides):
+                client = client_class('127.0.0.1', server.server_port, timeout=3)
+                try:
+                    client.request('POST', '/api/settings', json.dumps(data), headers | overrides)
+                    reply = client.getresponse()
+                    return reply.status, reply.read()
+                finally:
+                    client.close()
+
+            try:
+                with patch('web_portal.http.client.HTTPConnection') as connection:
+                    response = connection.return_value.getresponse.return_value
+                    self.assertEqual(save(change, Origin='https://other.invalid')[0], 403)
+                    self.assertEqual(save(change | {'field': '104'})[0], 400)
+                    self.assertEqual(save(change | {'field': 'privacy'})[0], 400)
+                    self.assertEqual(save(change | {'value': 0})[0], 400)
+                    connection.assert_not_called()
+                    response.status = 409
+                    self.assertEqual(save(change)[0], 409)
+                    response.status = 200
+
+                    def snapshot(value):
+                        return json.dumps({
+                            'at': '2026-12-27T00:00:00Z', 'connected': True,
+                            'editable': ['watermark', 'unknown', 'privacy'],
+                            'values': {'watermark': value, 'unknown': 1, 'privacy': False}
+                        }).encode()
+
+                    response.read.return_value = snapshot(True)
+                    self.assertEqual(save(change)[0], 502)
+                    response.read.return_value = snapshot(False)
+                    status, payload = save(change)
+                    self.assertEqual(status, 200)
+                    settings = json.loads(payload)
+                    self.assertEqual(settings['values'], {'watermark': False, 'privacy': False})
+                    self.assertTrue(settings['fields']['watermark']['editable'])
+                    self.assertFalse(settings['fields']['privacy']['editable'])
+                    args = connection.return_value.request.call_args.args
+                    self.assertEqual(args[:2], ('POST', '/settings'))
+                    self.assertEqual(json.loads(args[2]), change)
+            finally:
+                server.shutdown()
+
     def test_sei_format_and_class_boundary(self):
         header = b'\x4e\x01'
         green = user_data(b'0,3:120,350;7000,6900')

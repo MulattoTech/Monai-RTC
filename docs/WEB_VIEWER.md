@@ -32,7 +32,7 @@ The sign-in link leads to the separate Cloudflare Access viewer.
 ## Viewer controls
 
 - **View** switches between the whole room and a digital close-up. Drag while zoomed and use Save current for up to six named crops held in local browser storage. These positions do not move the camera.
-- **Camera** exposes bounded nudges and camera resolution on a local control-enabled process. The updated native bridge also filters a small snapshot of known speaker, indicator, sleep schedule, face, cry and soothing values from its normal connection reply. Unknown types and absent fields stay unavailable. Restarting the viewer alone cannot upgrade an older bridge. These values describe connection time and are cleared on bridge session exit.
+- **Camera** offers bounded movement and camera resolution. Open **Camera settings** and select **Read camera** to query the active native session. The bridge reports which settings are present and editable. Edits include the last-read value, and the viewer confirms success only after the native bridge reads the requested value back. Privacy mode is shown when reported and remains read-only. An older bridge may need an upgrade before these controls work.
 - **AI & tracking** can center the browser crop on a single baby detection. Losing the box or seeing multiple targets restores the full view. Outline visibility is independent. Manual framing ends automatic centering. Physical tracking settings require a verified camera interface.
 - Floating video and screen wake controls are conditional on the browser. A floating video window does not include web overlays.
 
@@ -59,8 +59,8 @@ python src/web_portal.py --port 8766 --access-team <team-slug> --access-audience
 
 Only after establishing the Access application, route the hostname through Cloudflare Tunnel to `http://127.0.0.1:8766`. Preserve the public Host header, bypass caching on the entire hostname and enable [Protect with Access](https://developers.cloudflare.com/tunnel/reference/origin-parameters/) with the same team and audience. The viewer independently checks the signed assertion and expiry. Never put tokens in URLs. Remote playback sends media through Cloudflare to the authorized viewer. Leave this disabled for strictly local viewing.
 
-Run `./start_viewer.ps1 -Remote -RemoteControls` to enable pan, tilt and native
-camera resolution after confirming that the Access application allows only
+Run `./start_viewer.ps1 -Remote -RemoteControls` to enable pan, tilt, native
+camera resolution and supported settings after confirming that the Access application allows only
 approved identities. Each command requires a fresh Access assertion at the
 origin and the exact HTTPS origin. The portal forwards only explicit commands
 to the existing loopback bridge. Restart without `-RemoteControls` to return

@@ -31,6 +31,58 @@ window.MediaMTXWebRTCReader = class {
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_camera_settings_edit_and_conflict(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.camera_ip = '192.168.1.2'
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page(viewport={'width': 390, 'height': 844})
+                    page.set_default_timeout(5000)
+                    page.route('**/reader.js', lambda route: route.fulfill(body=READER, content_type='text/javascript'))
+                    page.route('**/api/detections', lambda route: route.fulfill(
+                        json={'online': False, 'ttl': 0, 'boxes': []}))
+                    reported, writes, reject = False, [], False
+
+                    def settings(route):
+                        nonlocal reported
+                        change = route.request.post_data_json
+                        if change:
+                            writes.append(change)
+                            if reject:
+                                route.fulfill(status=409)
+                                return
+                            reported = change['value']
+                        route.fulfill(json={
+                            'at': '2026-12-27T00:00:00Z',
+                            'values': {'watermark': reported, 'privacy': False},
+                            'fields': {
+                                'watermark': {'label': 'Timestamp watermark', 'type': 'boolean', 'editable': True},
+                                'privacy': {'label': 'Privacy mode', 'type': 'boolean', 'editable': False},
+                            },
+                        })
+
+                    page.route('**/api/settings', settings)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.locator('[data-panel="camera"]').click()
+                    page.get_by_text('Camera settings', exact=True).click()
+                    watermark = page.get_by_role('checkbox', name='Timestamp watermark')
+                    watermark.check()
+                    self.assertEqual(page.get_by_role('checkbox', name='Privacy mode').count(), 0)
+                    page.get_by_role('button', name='Save', exact=True).click()
+                    page.get_by_text('Saved and confirmed by the camera.').wait_for()
+                    self.assertTrue(watermark.is_checked())
+                    self.assertEqual(writes, [{'field': 'watermark', 'expected': False, 'value': True}])
+                    reject = True
+                    watermark.uncheck()
+                    page.get_by_role('button', name='Save', exact=True).click()
+                    page.get_by_text('The camera setting changed', exact=False).wait_for()
+                    page.get_by_role('button', name='Read camera').click()
+                    watermark.wait_for()
+                    self.assertTrue(watermark.is_checked())
+            finally:
+                server.shutdown()
+
     def test_resize_with_suspended_frame_callback(self):
         """Resize while video advances but the compositor callback stops arriving."""
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:

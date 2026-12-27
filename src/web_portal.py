@@ -30,6 +30,69 @@ VIEWER_PATHS = frozenset((
 ))
 
 
+BOOL_SETTINGS = {
+    'indicator': 'Status light', 'rotate': 'Rotate image', 'watermark': 'Timestamp watermark',
+    'privacy': 'Privacy mode', 'motionTracking': 'Motion tracking', 'cardRecording': 'SD card recording',
+    'sleepSchedule': 'Scheduled sleep mode', 'cry': 'Cry detection', 'coo': 'Infant cooing',
+    'soothing': 'Cry soothing', 'covered': 'Face covered', 'missing': 'Face missing',
+}
+TIME_SETTINGS = {
+    'sleepStart': 'Sleep mode start', 'sleepEnd': 'Sleep mode end',
+    'sootheStart': 'Soothing start', 'sootheEnd': 'Soothing end',
+}
+CHOICE_SETTINGS = {
+    'night': ('Infrared night vision', {'0': 'Automatic', '1': 'Off', '2': 'On'}),
+    'cardMode': ('SD recording mode', {'1': 'Events', '2': 'Continuous'}),
+}
+
+
+def setting_field(name, value):
+    if name in BOOL_SETTINGS and type(value) is bool:
+        return {'label': BOOL_SETTINGS[name], 'type': 'boolean'}
+    if name in TIME_SETTINGS and isinstance(value, str) and re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]', value):
+        return {'label': TIME_SETTINGS[name], 'type': 'time'}
+    if name in CHOICE_SETTINGS and isinstance(value, str):
+        label, choices = CHOICE_SETTINGS[name]
+        if value in choices:
+            return {'label': label, 'type': 'choice', 'choices': choices}
+    if name == 'volume' and type(value) is int and 0 <= value <= 100:
+        return {'label': 'Camera speaker volume', 'type': 'number', 'min': 1, 'max': 100}
+    return None
+
+
+def filter_snapshot(payload):
+    data = json.loads(payload)
+    if not isinstance(data, dict) or not isinstance(data.get('values'), dict):
+        raise ValueError('Invalid settings snapshot')
+    stamp = data.get('at')
+    if not isinstance(stamp, str) or not re.fullmatch(r'[0-9T:.Z-]{20,35}', stamp):
+        raise ValueError('Invalid settings timestamp')
+    values, fields = {}, {}
+    editable = data.get('editable')
+    for name, value in data['values'].items():
+        field = setting_field(name, value)
+        if field is not None:
+            values[name] = value
+            field['editable'] = (name != 'privacy' and data.get('connected') is True
+                                 and isinstance(editable, list) and name in editable)
+            fields[name] = field
+    if not values:
+        raise ValueError('No supported settings')
+    return {'at': stamp, 'values': values, 'fields': fields}
+
+
+def valid_setting_request(data):
+    if data == {}:
+        return True
+    if not isinstance(data, dict) or data.keys() != {'field', 'expected', 'value'}:
+        return False
+    name = data['field']
+    if not isinstance(name, str) or name == 'privacy' or (name == 'volume' and data['value'] == 0):
+        return False
+    return (setting_field(name, data['expected']) is not None
+            and setting_field(name, data['value']) is not None and data['expected'] != data['value'])
+
+
 class Access:
     """Optional, read-only Cloudflare Access origin. Never trust identity headers alone."""
     def __init__(self, team, audience):
@@ -186,7 +249,7 @@ class Portal(BaseHTTPRequestHandler):
     def deny(self):
         # Closing a socket with unread control bytes can reset the response on Windows.
         size = self.headers.get('Content-Length', '')
-        if (self.command == 'POST' and self.path in ('/api/control', '/api/phone')
+        if (self.command == 'POST' and self.path in ('/api/control', '/api/settings', '/api/phone')
                 and re.fullmatch('[1-9][0-9]{0,2}', size) and 'Transfer-Encoding' not in self.headers):
             self.rfile.read(int(size))
         self.send_error(403)
@@ -211,7 +274,7 @@ class Portal(BaseHTTPRequestHandler):
         access = getattr(self.server, 'access', None)
         if access:
             can_post = (getattr(self.server, 'access_controls', False)
-                        and self.command == 'POST' and self.path == '/api/control')
+                        and self.command == 'POST' and self.path in ('/api/control', '/api/settings'))
             if (self.headers.get_all('Host') == [REMOTE_HOST] and (self.command == 'GET' or can_post)
                     and (self.headers.get('Sec-Fetch-Site') != 'cross-site'
                          or self.headers.get('Sec-Fetch-Mode') == 'navigate')):
@@ -346,7 +409,7 @@ class Portal(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path == '/api/phone':
             return self.deny()
-        if self.path != '/api/control':
+        if self.path not in ('/api/control', '/api/settings'):
             return self.forward_whep()
         origin = self.control_origin()
         if (not origin or self.headers.get_all('Origin') != [origin] or
@@ -354,7 +417,8 @@ class Portal(BaseHTTPRequestHandler):
                 self.headers.get_all('X-Monai-Control') != ['local']):
             return self.deny()
         length = self.headers.get('Content-Length', '')
-        if (not re.fullmatch('[1-9][0-9]?', length)
+        maximum = 256 if self.path == '/api/settings' else 99
+        if (not re.fullmatch('[1-9][0-9]{0,2}', length) or int(length) > maximum
                 or len(self.headers.get_all('Content-Length', [])) != 1
                 or 'Transfer-Encoding' in self.headers):
             self.send_error(400)
@@ -364,6 +428,10 @@ class Portal(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError):
             self.send_error(400)
             return
+        if self.path == '/api/settings':
+            if not valid_setting_request(action):
+                return self.send_error(400)
+            return self.forward_settings(action)
         directions = ('up', 'right', 'down', 'left')
         if not isinstance(action, str) or action not in (*directions, '2', '4', '8'):
             self.send_error(400)
@@ -395,6 +463,48 @@ class Portal(BaseHTTPRequestHandler):
         finally:
             self.server.control_lock.release()
 
+    def forward_settings(self, edit=None):
+        locked = edit is not None
+        if locked and not self.server.control_lock.acquire(blocking=False):
+            return self.send_error(409)
+        conn = http.client.HTTPConnection('127.0.0.1', 10001, timeout=9 if locked else 2)
+        try:
+            if locked:
+                if self.expires and self.expires <= time.time():
+                    return self.send_error(403)
+                conn.request('POST', '/settings', json.dumps(edit).encode(), {
+                    'Content-Type': 'application/json', 'X-Monai-Control': 'desktop',
+                })
+            else:
+                conn.request('GET', '/settings')
+            upstream = conn.getresponse()
+            if upstream.status != 200:
+                if not locked:
+                    self.send_response(204)
+                    self.send_header('Cache-Control', 'no-store')
+                    self.end_headers()
+                    return
+                return self.send_error(upstream.status if upstream.status in (400, 409, 503, 504) else 502)
+            data = upstream.read(4097)
+            if len(data) > 4096:
+                raise ValueError('Settings reply too large')
+            snapshot = filter_snapshot(data)
+            if edit and snapshot['values'].get(edit['field']) != edit['value']:
+                raise ValueError('Camera readback did not confirm the setting')
+            body = json.dumps(snapshot).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (http.client.HTTPException, OSError, ValueError):
+            self.send_error(502)
+        finally:
+            conn.close()
+            if locked:
+                self.server.control_lock.release()
+
     def do_GET(self):
         path, _, query = self.path.partition('?')
         frames = FRAME_ROUTE.fullmatch(self.path)
@@ -422,34 +532,7 @@ class Portal(BaseHTTPRequestHandler):
             body = json.dumps({'frames': timeline.at(int(frames[2]))}, separators=(',', ':')).encode()
             mime = 'application/json'
         elif path == '/api/settings':
-            # Only the local bridge's filtered session-start snapshot is exposed.
-            upstream = http.client.HTTPConnection('127.0.0.1', 10001, timeout=2)
-            try:
-                upstream.request('GET', '/settings')
-                response = upstream.getresponse()
-                payload = response.read(2049)
-                if response.status != 200 or len(payload) > 2048:
-                    self.send_response(204)
-                    self.end_headers()
-                    return
-                snapshot = json.loads(payload)
-                if not isinstance(snapshot, dict) or not isinstance(snapshot.get('values'), dict):
-                    raise ValueError()
-                allowed = ('cry', 'covered', 'missing', 'sleepSchedule', 'soothing', 'indicator')
-                values = {k: v for k, v in snapshot['values'].items() if k in allowed and type(v) is bool}
-                volume = snapshot['values'].get('volume')
-                if type(volume) is int and 0 <= volume <= 100:
-                    values['volume'] = volume
-                stamp = snapshot.get('at')
-                if not values or not isinstance(stamp, str) or not re.fullmatch(r'[0-9T:.Z-]{20,35}', stamp):
-                    raise ValueError()
-                body = json.dumps({'values': values, 'at': stamp}).encode()
-                mime = 'application/json'
-            except (http.client.HTTPException, OSError, ValueError):
-                self.send_error(502)
-                return
-            finally:
-                upstream.close()
+            return self.forward_settings()
         elif path == '/api/detections':
             body = json.dumps(self.server.metadata.read()).encode()
             mime = 'application/json'

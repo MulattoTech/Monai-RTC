@@ -72,6 +72,13 @@ p{font-size:14px;color:var(--muted);line-height:1.5;margin:9px 0 15px}
 .line,summary{border-top:1px solid var(--line);min-height:58px;justify-content:space-between;gap:8px;font-size:15px;font-weight:500}
 .line strong{font-weight:500}
 .text-action{padding-right:0}
+#reported-values{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+#reported-values dt{padding-top:10px;font-size:14px}
+#reported-values dd{margin:2px 0 9px}
+.setting-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.setting-form input:not([type="checkbox"]){max-width:10em;min-height:36px;color:inherit;background:#121a28;border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+.setting-form .btn{margin-left:auto}
+
 #preset-msg{margin-top:-5px}
 #presets .row{padding-bottom:12px}
 #presets .row button:last-child{flex:0 0 auto}
@@ -182,15 +189,13 @@ section[aria-label]{padding:12px}
           <p>Changing resolution reconnects everyone watching.</p>
           <p id="control-result" role="status"></p>
         </div>
-        <p id="local-only">Pan, tilt and camera resolution require a local viewer with camera controls enabled.</p>
+        <p id="local-only">Sign in to a viewer with camera controls enabled to pan, tilt or change device settings.</p>
         <details id="device-summary" hidden>
-          <summary>Settings at connection</summary>
+          <summary>Camera settings</summary>
           <p id="reported-at" role="status"></p>
           <dl id="reported-values"></dl>
-          <button class="btn" type="button" id="reload-settings">Check bridge again</button>
+          <button class="btn" type="button" id="reload-settings">Read camera</button>
         </details>
-        <h3>In the Monai app</h3>
-        <p>Adjust night vision, image rotation, status light, speaker volume and sleep mode under device settings.</p>
       </section>
       <section id="ai" class="panel" hidden>
         <h2>Follow baby</h2>
@@ -416,34 +421,88 @@ section[aria-label]{padding:12px}
       const label = document.querySelector('#reported-at');
       const list = document.querySelector('#reported-values');
       const refresh = document.querySelector('#reload-settings');
-      const names = {volume:'Speaker volume', indicator:'Status light', sleepSchedule:'Sleep schedule',
-        cry:'Cry detection', soothing:'Cry soothing', covered:'Face covering', missing:'Face missing'};
+      const canEdit = document.documentElement.hasAttribute('data-controls');
       summary.hidden = false;
-      async function readSettings() {
+
+      function renderSettings({values, fields, at}) {
+        list.replaceChildren();
+        label.textContent = 'Camera read at ' + new Date(at).toLocaleTimeString();
+        for (const [key, spec] of Object.entries(fields)) {
+          const original = values[key];
+          const term = document.createElement('dt');
+          term.textContent = spec.label;
+          const item = document.createElement('dd');
+          term.id = 'setting-' + key;
+          if (!canEdit || !spec.editable) {
+            item.textContent = spec.type === 'boolean' ? (original ? 'On' : 'Off')
+              : (spec.choices?.[original] ?? String(original));
+          } else {
+            const form = document.createElement('form');
+            form.className = 'setting-form';
+            const input = document.createElement(spec.type === 'choice' ? 'select' : 'input');
+            input.setAttribute('aria-labelledby', term.id);
+            if (spec.type === 'choice') {
+              for (const [code, name] of Object.entries(spec.choices)) input.add(new Option(name, code));
+            } else {
+              input.type = spec.type === 'boolean' ? 'checkbox' : spec.type;
+              if (spec.type === 'number') { input.min = spec.min; input.max = spec.max; }
+              input.required = spec.type !== 'boolean';
+            }
+            if (spec.type === 'boolean') input.checked = original;
+            else input.value = original;
+            const value = () => spec.type === 'boolean' ? input.checked
+              : spec.type === 'number' ? input.valueAsNumber : input.value;
+            const save = document.createElement('button');
+            save.className = 'btn';
+            save.textContent = 'Save';
+            save.disabled = true;
+            input.addEventListener('input', () => { save.disabled = value() === original || !input.checkValidity(); });
+            form.addEventListener('submit', event => {
+              event.preventDefault();
+              const next = value();
+              if (!save.disabled && input.checkValidity() && next !== original) {
+                readSettings({field:key, expected:original, value:next});
+              }
+            });
+            form.append(input, save);
+            item.append(form);
+          }
+          list.append(term, item);
+        }
+      }
+
+      async function readSettings(edit) {
+        if (refresh.disabled) return;
         list.replaceChildren();
         refresh.disabled = true;
-        label.textContent = 'Checking the bridge…';
+        label.textContent = edit ? 'Saving and checking the camera…' : 'Reading camera settings…';
         try {
-          const reply = await fetch('/api/settings', {cache:'no-store'});
-          if (!reply.ok || reply.status === 204) throw new Error();
-          const {values, at} = await reply.json();
-          label.textContent = 'Reported ' + new Date(at).toLocaleString() + ' · Updates on bridge reconnect';
-          for (const [key, name] of Object.entries(names)) {
-            if (!Object.hasOwn(values, key)) continue;
-            const term = document.createElement('dt');
-            const value = document.createElement('dd');
-            term.textContent = name;
-            value.textContent = key === 'volume' ? String(values[key]) : values[key] ? 'On' : 'Off';
-            list.append(term, value);
+          const request = canEdit ? {
+            method:'POST', headers:{'Content-Type':'application/json', 'X-Monai-Control':'local'},
+            body:JSON.stringify(edit ?? {}), cache:'no-store'
+          } : {cache:'no-store'};
+          const reply = await fetch('/api/settings', request);
+          if (reply.status === 409) {
+            label.textContent = 'The camera setting changed or another command is running. Read the camera again.';
+            return;
           }
+          if (reply.status === 503 || reply.status === 204) {
+            label.textContent = 'The bridge is waiting for camera settings.';
+            return;
+          }
+          if (!reply.ok) throw new Error();
+          const snapshot = await reply.json();
+          renderSettings(snapshot);
+          if (edit) label.textContent = 'Saved and confirmed by the camera.';
         } catch {
-          label.textContent = 'The running bridge has no settings snapshot available.';
+          label.textContent = edit ? 'The camera did not confirm the change. Read again to check its current value.'
+            : 'Camera settings are unavailable. Try again when the bridge is connected.';
         } finally {
           refresh.disabled = false;
         }
       }
       summary.addEventListener('toggle', () => { if (summary.open) readSettings(); });
-      refresh.addEventListener('click', readSettings);
+      refresh.addEventListener('click', () => readSettings());
     }
     if (document.documentElement.hasAttribute('data-controls')) {
       const controls = document.querySelector('#camera-controls');

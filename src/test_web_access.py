@@ -69,6 +69,7 @@ class OriginTests(unittest.TestCase):
                 self.assertEqual(request('/api/settings')[0], 404)
                 self.assertEqual(request('/api/detections')[0], 404)
                 self.assertEqual(request('/api/control', 'POST')[0], 403)
+                self.assertEqual(request('/api/settings', 'POST')[0], 403)
                 self.assertEqual(request('/MonaiBabyCameraBrowser/whep', 'OPTIONS')[0], 403)
                 self.assertEqual(request(Host=REMOTE_HOST)[0], 403)
                 self.assertEqual(request(Forwarded='for=127.0.0.1')[0], 403)
