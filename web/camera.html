@@ -71,6 +71,10 @@ p{font-size:14px;color:var(--muted);line-height:1.5;margin:9px 0 15px}
 .view-choices svg{width:34px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 .line,summary{border-top:1px solid var(--line);min-height:58px;justify-content:space-between;gap:8px;font-size:15px;font-weight:500}
 .line strong{font-weight:500}
+.listen-level{display:flex;align-items:center;gap:8px;min-width:0}
+.listen-level input{width:clamp(66px,12vw,112px);accent-color:var(--accent)}
+.listen-level output{min-width:3ch;text-align:right;font-variant-numeric:tabular-nums}
+
 .text-action{padding-right:0}
 #reported-values{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
 #reported-values dt{padding-top:10px;font-size:14px}
@@ -164,6 +168,13 @@ section[aria-label]{padding:12px}
         <label class="line switch"><span>Baby box</span><input type="checkbox" id="show-baby" checked></label>
         <label class="line switch"><span>Blue detection box</span><input type="checkbox" id="show-person" checked></label>
         <span id="box-state" role="status"></span>
+        <label class="line" id="listen-level-row">
+          <span>Listening volume</span>
+          <span class="listen-level">
+            <input id="listen-level" type="range" min="0" max="100" value="100">
+            <output for="listen-level" id="listen-level-value">100%</output>
+          </span>
+        </label>
         <label class="line">Playback quality<select id="quality" aria-label="Stream quality">
           <option value="MonaiBabyCameraBrowser">Full resolution</option>
           <option value="MonaiBabyCamera480">480p</option>
@@ -586,8 +597,32 @@ section[aria-label]{padding:12px}
       }
     }
 
+    const listenLevel = document.querySelector('#listen-level');
+    const listenValue = document.querySelector('#listen-level-value');
+    function refreshListeningVolume() {
+      const level = Math.round(video.volume * 100);
+      listenLevel.value = level;
+      listenValue.value = level + '%';
+      return level;
+    }
+    try {
+      const saved = localStorage.getItem('monai-listen-volume');
+      if (saved !== null && /^(100|[0-9]{1,2})$/.test(saved)) video.volume = Number(saved) / 100;
+    } catch {}
+    refreshListeningVolume();
+    listenLevel.addEventListener('input', () => {
+      const requested = Number(listenLevel.value);
+      try { video.volume = requested / 100; } catch {}
+      const applied = refreshListeningVolume();
+      if (applied === requested) {
+        try { localStorage.setItem('monai-listen-volume', String(applied)); } catch {}
+      } else {
+        document.querySelector('#listen-level-row').hidden = true;
+      }
+    });
     video.addEventListener('volumechange', () => {
       muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
+      refreshListeningVolume();
     });
     video.addEventListener('pause', () => {
       if (!retryTimer && !video.ended && !video.error && (video.srcObject || video.src)) setStatus('PAUSED', 'Tap play to resume.');
