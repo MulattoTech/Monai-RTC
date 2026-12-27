@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>MulattoTechBox - Monai Baby Monitor</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
@@ -28,6 +28,7 @@
       background-color: var(--bg);
       color: var(--text);
       min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -125,11 +126,18 @@
       color: var(--muted);
       font-size: 0.9rem;
     }
+    .control-actions {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
     .btn {
       background: rgba(255, 255, 255, 0.1);
       color: #fff;
       border: 1px solid #374151;
-      padding: 0.5rem 0.9rem;
+      min-height: 44px;
+      padding: 0.5rem 0.75rem;
       border-radius: 8px;
       font-size: 0.85rem;
       cursor: pointer;
@@ -152,7 +160,7 @@
     }
     .cards-container {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
       gap: 1.5rem;
     }
     .card {
@@ -203,11 +211,32 @@
       font-size: 0.85rem;
       text-align: center;
     }
+    .player-card:fullscreen {
+      display: flex;
+      flex-direction: column;
+      max-width: none;
+      border: none;
+      border-radius: 0;
+    }
+    .player-card:fullscreen .video-wrapper { flex: 1; padding: 0; }
     @media (max-width: 640px) {
-      body { padding: 0.75rem 0.5rem; }
+      body {
+        padding: max(0.75rem, env(safe-area-inset-top))
+          max(0.5rem, env(safe-area-inset-right))
+          max(0.75rem, env(safe-area-inset-bottom))
+          max(0.5rem, env(safe-area-inset-left));
+      }
+      .card { padding: 1rem; }
       header h1 { font-size: 1.4rem; }
       .controls { flex-direction: column; align-items: stretch; }
-      .controls > div { display: flex; justify-content: space-between; width: 100%; }
+      .controls { padding: 0.75rem; }
+      .controls-left { flex-wrap: wrap; gap: 0.25rem 0.5rem; }
+      .control-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .control-actions .btn { min-width: 0; justify-content: center; }
+      .control-actions select { grid-column: 1 / -1; font-size: 1rem; }
     }
   </style>
 </head>
@@ -235,7 +264,7 @@
           <span>&bull;</span>
           <span id="detail-msg">WebRTC · Low Latency</span>
         </div>
-        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        <div class="control-actions">
           <select id="quality" class="btn" aria-label="Stream quality">
             <option value="MonaiBabyCameraBrowser">Full Resolution (HD/4K)</option>
             <option value="MonaiBabyCamera480">480p · Low Bandwidth</option>
@@ -382,10 +411,14 @@
 
     function toggleFullScreen() {
       const target = document.querySelector('.player-card');
-      if (!document.fullscreenElement) {
-        target.requestFullscreen().catch(() => {});
-      } else {
+      if (document.fullscreenElement) {
         document.exitFullscreen();
+      } else if (target.requestFullscreen) {
+        target.requestFullscreen().catch(() => { detailMsg.textContent = 'Fullscreen is unavailable.'; });
+      } else if (video.webkitEnterFullscreen && video.readyState >= 2) {
+        video.webkitEnterFullscreen();
+      } else {
+        detailMsg.textContent = 'Fullscreen is unavailable.';
       }
     }
 
@@ -422,7 +455,7 @@
       document.head.appendChild(script);
     }
 
-    loadReaderScript(() => reloadStream());
+    reloadStream();
     window.addEventListener('pagehide', () => reader?.close());
   </script>
 

@@ -4,7 +4,7 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Monai Baby Camera - Live Feed</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
@@ -29,6 +29,7 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
       background: var(--bg);
       color: var(--text);
       min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       flex-direction: column;
     }
@@ -133,11 +134,18 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
       color: var(--muted);
       font-size: 0.9rem;
     }
+    .control-actions {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
     .btn {
       background: rgba(255, 255, 255, 0.1);
       color: #fff;
       border: 1px solid #374151;
-      padding: 0.5rem 0.9rem;
+      min-height: 44px;
+      padding: 0.5rem 0.75rem;
       border-radius: 8px;
       font-size: 0.85rem;
       cursor: pointer;
@@ -165,11 +173,34 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
     .network-bar a:hover {
       text-decoration: underline;
     }
+    .player-container:fullscreen {
+      display: flex;
+      flex-direction: column;
+      max-width: none;
+      border: none;
+      border-radius: 0;
+    }
+    .player-container:fullscreen .video-wrapper { flex: 1; padding: 0; }
     @media (max-width: 640px) {
-      main { padding: 0.5rem; }
-      header { padding: 0.75rem 1rem; }
+      body {
+        padding-left: env(safe-area-inset-left);
+        padding-right: env(safe-area-inset-right);
+        padding-bottom: env(safe-area-inset-bottom);
+      }
+      main { padding: 0.5rem; justify-content: flex-start; }
+      header { padding: max(0.75rem, env(safe-area-inset-top)) 0.75rem 0.75rem; }
+      .brand { flex-wrap: wrap; gap: 0.25rem 0.75rem; }
+      .back-btn { min-height: 44px; }
+      .network-bar { overflow-wrap: anywhere; }
       .controls { flex-direction: column; align-items: stretch; }
-      .controls > div { display: flex; justify-content: space-between; width: 100%; }
+      .controls { padding: 0.75rem; }
+      .controls-left { flex-wrap: wrap; gap: 0.25rem 0.5rem; }
+      .control-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .control-actions .btn { min-width: 0; justify-content: center; }
+      .control-actions select { grid-column: 1 / -1; font-size: 1rem; }
     }
   </style>
 </head>
@@ -195,9 +226,9 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
         <div class="controls-left">
           <span>Resolution: <strong id="resolution">Waiting for frames</strong></span>
           <span>&bull;</span>
-          <span id="sub-msg">H.264 · WebRTC</span>
+          <span id="message" role="status">Connecting to the camera…</span>
         </div>
-        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        <div class="control-actions">
           <select id="quality" class="btn" aria-label="Stream quality">
             <option value="MonaiBabyCameraBrowser">Full Resolution (HD/4K)</option>
             <option value="MonaiBabyCamera480">480p · Low Bandwidth</option>
@@ -214,8 +245,6 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
     </div>
   </main>
 
-  <p id="message" role="status" style="padding:0 1.5rem 1rem;text-align:center;color:#94a3b8;font-size:0.85rem">Connecting to the camera…</p>
-
   <script>
     const video = document.getElementById('camera-video');
     const status = document.getElementById('status');
@@ -223,7 +252,6 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
     const resolution = document.getElementById('resolution');
     const quality = document.getElementById('quality');
     const muteBtn = document.getElementById('mute-btn');
-    const subMsg = document.getElementById('sub-msg');
 
     const host = window.location.hostname || '192.168.1.243';
     let base = `${window.location.protocol}//${host}:9889`;
@@ -236,10 +264,7 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
 
     function setStatus(text, detail = '') {
       status.textContent = text;
-      if (detail) {
-        message.textContent = detail;
-        subMsg.textContent = detail;
-      }
+      if (detail && message.textContent !== detail) message.textContent = detail;
     }
 
     function toggleMute() {
@@ -307,10 +332,14 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
 
     function toggleFullScreen() {
       const target = document.querySelector('.player-container');
-      if (!document.fullscreenElement) {
-        target.requestFullscreen().catch(error => { message.textContent = error.message; });
-      } else {
+      if (document.fullscreenElement) {
         document.exitFullscreen();
+      } else if (target.requestFullscreen) {
+        target.requestFullscreen().catch(() => { message.textContent = 'Fullscreen is unavailable.'; });
+      } else if (video.webkitEnterFullscreen && video.readyState >= 2) {
+        video.webkitEnterFullscreen();
+      } else {
+        message.textContent = 'Fullscreen is unavailable.';
       }
     }
 
@@ -333,7 +362,7 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
       document.head.appendChild(script);
     }
 
-    loadReaderScript(() => reloadStream());
+    reloadStream();
     window.addEventListener('pagehide', () => reader?.close());
   </script>
 
