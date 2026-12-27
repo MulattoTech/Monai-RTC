@@ -104,6 +104,25 @@ func TestMonaiAIFieldsKeepCoupledSettingsReadOnly(t *testing.T) {
 	}
 }
 
+func TestFenceSensitivityOnlyChangesTheReportedLevel(t *testing.T) {
+	points := parsePoints(json.RawMessage(`{"dps":{"235":true,"236":2,"237":"[0.1,0.2]","241":0}}`))
+	if points.values()["fenceSensitivity"] != float64(2) {
+		t.Fatal("did not read reported fence sensitivity")
+	}
+	id, value, err := points.mutation("fenceSensitivity", float64(2), float64(3))
+	if err != nil || id != "236" || value != float64(3) {
+		t.Fatalf("expected only integer DP 236, got %s=%v, %v", id, value, err)
+	}
+	for _, invalid := range []any{float64(0), float64(4), 2.5, true, "3"} {
+		if _, _, err := points.mutation("fenceSensitivity", float64(2), invalid); err == nil {
+			t.Errorf("accepted invalid sensitivity %v", invalid)
+		}
+	}
+	if _, _, err := points.mutation("fenceSensitivity", float64(1), float64(3)); err == nil {
+		t.Fatal("accepted stale sensitivity")
+	}
+}
+
 func TestReportedPTZPositionIsAtomicAndReadOnly(t *testing.T) {
 	p := devicePoints{}
 	p["232"], _ = json.Marshal("12.5, -8.75")

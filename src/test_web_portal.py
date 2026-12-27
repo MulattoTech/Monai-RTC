@@ -165,6 +165,21 @@ class PortalTests(unittest.TestCase):
         self.assertTrue(valid_setting_request({'field':'crySensitivity', 'expected':1, 'value':2}))
         self.assertFalse(valid_setting_request({'field':'crySensitivity', 'expected':1, 'value':'2'}))
 
+    def test_fence_sensitivity_requires_reported_integer_and_bridge_permission(self):
+        payload = {'at': '2026-12-27T00:00:00Z', 'connected': True,
+                   'editable': ['fenceSensitivity'], 'values': {'fenceSensitivity': 2, 'fenceEnabled': True}}
+        snapshot = filter_snapshot(json.dumps(payload))
+        field = snapshot['fields']['fenceSensitivity']
+        self.assertTrue(field['editable'])
+        self.assertEqual(set(field['choices']), {'1', '2', '3'})
+        self.assertTrue(valid_setting_request({'field': 'fenceSensitivity', 'expected': 2, 'value': 3}))
+        for invalid in (True, '3', 3.5, 0, 4):
+            self.assertFalse(valid_setting_request({'field': 'fenceSensitivity', 'expected': 2, 'value': invalid}))
+        payload['connected'] = False
+        self.assertFalse(filter_snapshot(json.dumps(payload))['fields']['fenceSensitivity']['editable'])
+        payload['values']['fenceSensitivity'] = '2'
+        self.assertNotIn('fenceSensitivity', filter_snapshot(json.dumps(payload))['fields'])
+
     def test_writes_settings_only_after_camera_readback(self):
         client_class = http.client.HTTPConnection
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:

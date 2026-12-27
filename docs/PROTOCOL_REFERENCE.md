@@ -160,12 +160,19 @@ hollow/distorted audio compared with the official app.
 |Cry detection/soothing|DP250 JSON string; detectionOpen,humOpen,sen,comfortOpen,startTime,endTime|Target readback plus APK; scheduling is separate from music playback|
 |Sleep schedule|DP249 JSON string; open,startTime,endTime|Target readback; cloud analytics separate|
 |Face covering/missing|DP251 JSON string; faceCover,faceMiss,mode|Target readback plus APK; enum meanings/defaults need further evidence|
+|Virtual fence sensitivity|DP236 integer 1–3|APK writes this field independently. Web read/write supported when reported by the bridge. Target change and reconnect readback pending.|
+|Virtual fence region|DP237 JSON-array string; app can send DP235, 236 and 241 along with it|Coordinate scaling, accepted region and interaction with tracking need target verification.|
 |Light|DP255 JSON appears in APK; absent from target status|Do not invent support/defaults|
 
 PTZ motor movement is continuous until STOP. Never send direction alone, and
 never terminate the control process before it sends STOP. The Qt implementation
 uses press/release, stdin EOF and a1.5s cap; CLI default250ms. A fresh stop context
 is used even after movement cancellation. DP status8 may precede control13 ACK.
+
+The installed `FaceDetectionActivity` writes the DP251 flags as integers. In
+some changes it also sends DP239 for sleep detection or disables human follow
+through DP241 or the `hfOpen` member of DP250. A single-field face edit can
+miss those dependencies. The portal currently displays these camera values.
 
 ### Music catalog and app provenance
 

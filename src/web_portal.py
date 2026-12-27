@@ -51,6 +51,7 @@ CHOICE_SETTINGS = {
 
 INTEGER_CHOICES = {
     'crySensitivity': ('Cry sensitivity', {'0': 'Low', '1': 'Medium', '2': 'High'}),
+    'fenceSensitivity': ('Virtual fence sensitivity', {'1': 'Level 1', '2': 'Level 2', '3': 'Level 3'}),
     'faceMode': ('Face detection mode', {'0': 'After sleep', '1': 'All day'}),
 }
 CARD_STATES = {'1': 'Ready', '2': 'Card error', '3': 'Low space', '4': 'Formatting', '5': 'No card'}

@@ -28,6 +28,7 @@ var deviceFields = map[string]settingSpec{
 	"cardRecording":    {"150", "", "bool", true},
 	"cardMode":         {"151", "", "recording", true},
 	"fenceEnabled":     {"235", "", "bool", false},
+	"fenceSensitivity": {"236", "", "fenceSensitivity", true},
 	"sleepDetection":   {"239", "", "bool", false},
 	"trackingActive":   {"241", "", "flag", false},
 	"detectionOverlay": {"245", "", "bool", true},
@@ -97,6 +98,9 @@ func (spec settingSpec) valid(value any) bool {
 	case "binary", "sensitivity":
 		n, ok := value.(float64)
 		return ok && (n == 0 || n == 1 || (n == 2 && spec.kind == "sensitivity"))
+	case "fenceSensitivity":
+		n, ok := value.(float64)
+		return ok && (n == 1 || n == 2 || n == 3)
 	case "clock":
 		text, ok := value.(string)
 		return ok && clockValue.MatchString(text)
