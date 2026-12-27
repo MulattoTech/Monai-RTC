@@ -19,15 +19,15 @@ const (
 type speakerProbe struct {
 	ready     chan struct{}
 	readyOnce sync.Once
-	start     chan uint16
-	stop      chan uint16
+	start     chan nativeReply
+	stop      chan nativeReply
 }
 
 func newSpeakerProbe() *speakerProbe {
 	return &speakerProbe{
 		ready: make(chan struct{}),
-		start: make(chan uint16, 1),
-		stop:  make(chan uint16, 1),
+		start: make(chan nativeReply, 1),
+		stop:  make(chan nativeReply, 1),
 	}
 }
 
@@ -40,7 +40,7 @@ func (p *speakerProbe) observe(message []byte) {
 	if !ok || reply.command != speakerCommand {
 		return
 	}
-	var results chan uint16
+	var results chan nativeReply
 	switch reply.requestID {
 	case speakerStartRequest:
 		results = p.start
@@ -50,7 +50,7 @@ func (p *speakerProbe) observe(message []byte) {
 		return
 	}
 	select {
-	case results <- reply.status:
+	case results <- reply:
 	default:
 	}
 }
@@ -75,10 +75,10 @@ func (p *speakerProbe) run(ctx context.Context, startupDone <-chan struct{}, wri
 		return err
 	}
 
-	startErr := waitSpeakerReply(ctx, write, start, p.start)
+	_, startErr := waitNativeReply(ctx, write, start, p.start, speakerReplyTimeout)
 	// Even a missing start reply may leave the speaker open. Attempt STOP
 	// using the next sequence without sending any audio data.
-	stopErr := waitSpeakerReply(context.WithoutCancel(ctx), write, stop, p.stop)
+	_, stopErr := waitNativeReply(context.WithoutCancel(ctx), write, stop, p.stop, speakerReplyTimeout)
 	if startErr != nil {
 		startErr = fmt.Errorf("speaker start unconfirmed: %w", startErr)
 	}
@@ -88,30 +88,30 @@ func (p *speakerProbe) run(ctx context.Context, startupDone <-chan struct{}, wri
 	return errors.Join(startErr, stopErr)
 }
 
-func waitSpeakerReply(ctx context.Context, write func([]byte) (int, error), packet []byte, result <-chan uint16) error {
-	ctx, cancel := context.WithTimeout(ctx, speakerReplyTimeout)
+func waitNativeReply(ctx context.Context, write func([]byte) (int, error), packet []byte, result <-chan nativeReply, timeout time.Duration) (nativeReply, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nativeReply{}, err
 		}
 		n, err := write(packet)
 		if err != nil {
-			return err
+			return nativeReply{}, err
 		}
 		if n != len(packet) {
-			return io.ErrShortWrite
+			return nativeReply{}, io.ErrShortWrite
 		}
 		select {
-		case status := <-result:
-			if status != 0 {
-				return fmt.Errorf("camera reported status %d", status)
+		case reply := <-result:
+			if reply.status != 0 {
+				return nativeReply{}, fmt.Errorf("camera reported status %d", reply.status)
 			}
-			return nil
+			return reply, nil
 		case <-ctx.Done():
-			return ctx.Err()
+			return nativeReply{}, ctx.Err()
 		case <-ticker.C:
 		}
 	}

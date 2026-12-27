@@ -33,6 +33,13 @@ type MediaStartConfig struct {
 	LocalKey       []byte
 	Clarity        int
 	SpeakerProbe   bool
+	RecordingMonth time.Time
+	RecordingDays  func([]int)
+}
+
+type mediaProbe interface {
+	observe([]byte)
+	run(context.Context, <-chan struct{}, func([]byte) (int, error), []byte, uint32) error
 }
 
 type mediaStartSender struct {
@@ -180,11 +187,19 @@ func (r *UDPReceiver) ServeMediaConnWithStartup(ctx context.Context, conn net.Co
 			_ = conn.Close()
 		}
 	}()
-	var probeResult chan error
+	var probe mediaProbe
 	if config.SpeakerProbe {
-		probe := newSpeakerProbe()
-		r.speakerCheck = probe
-		defer func() { r.speakerCheck = nil }()
+		probe = newSpeakerProbe()
+	} else if config.RecordingDays != nil {
+		probe = &recordingMonthProbe{
+			month: config.RecordingMonth, report: config.RecordingDays,
+			ready: make(chan struct{}), reply: make(chan nativeReply, 1),
+		}
+	}
+	var probeResult chan error
+	if probe != nil {
+		r.controlProbe = probe
+		defer func() { r.controlProbe = nil }()
 		probeResult = make(chan error, 1)
 		go func() {
 			probeResult <- probe.run(ctx, sender.done, conn.Write, mediaKey, uint32(len(packets)))

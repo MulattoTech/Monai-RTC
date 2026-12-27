@@ -1,0 +1,88 @@
+package lanmedia
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"sync"
+	"time"
+)
+
+const (
+	recordingMonthCommand uint16 = 3
+	recordingMonthRequest uint32 = 0x10007
+)
+
+type recordingMonthProbe struct {
+	month     time.Time
+	ready     chan struct{}
+	readyOnce sync.Once
+	reply     chan nativeReply
+	report    func([]int)
+}
+
+func (p *recordingMonthProbe) observe(message []byte) {
+	if isMonaiPCM16Description(message) {
+		p.readyOnce.Do(func() { close(p.ready) })
+		return
+	}
+	reply, ok := parseNativeReply(message)
+	if ok && reply.requestID == recordingMonthRequest && reply.command == recordingMonthCommand {
+		select {
+		case p.reply <- reply:
+		default:
+		}
+	}
+}
+
+func (p *recordingMonthProbe) run(ctx context.Context, startupDone <-chan struct{}, write func([]byte) (int, error), key []byte, sequence uint32) error {
+	select {
+	case <-startupDone:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-p.ready:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	body := []uint32{0, uint32(p.month.Year()), uint32(p.month.Month()), 0}
+	packet, err := buildNativeControl(sequence, recordingMonthRequest, uint32(recordingMonthCommand), body, key)
+	if err != nil {
+		return err
+	}
+	reply, err := waitNativeReply(ctx, write, packet, p.reply, 8*time.Second)
+	if err != nil {
+		return err
+	}
+	days, err := recordingDays(p.month, reply.payload)
+	if err != nil {
+		return err
+	}
+	p.report(days)
+	return nil
+}
+
+func recordingDays(month time.Time, payload []byte) ([]int, error) {
+	var mask uint32
+	switch len(payload) {
+	case 16:
+		mask = binary.LittleEndian.Uint32(payload[12:16])
+	case 80:
+		mask = binary.LittleEndian.Uint32(payload[76:80])
+	default:
+		return nil, errors.New("unrecognized camera recording calendar response size")
+	}
+	maxDay := time.Date(month.Year(), month.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
+	// Day zero is reserved in the SDK bitmap.
+	if mask&1 != 0 || (maxDay < 31 && mask>>(maxDay+1) != 0) {
+		return nil, errors.New("camera recording calendar contains an invalid day")
+	}
+	days := []int{}
+	for day := 1; day <= maxDay; day++ {
+		if mask&(uint32(1)<<day) != 0 {
+			days = append(days, day)
+		}
+	}
+	return days, nil
+}

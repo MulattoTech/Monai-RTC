@@ -46,6 +46,7 @@ func newLANStartCmd() *cobra.Command {
 	cmd.Flags().String("control-address", "127.0.0.1:10001", "local desktop quality control address; empty disables")
 	cmd.Flags().Bool("once", false, "perform one bounded stream attempt without reconnecting")
 	cmd.Flags().Bool("probe-speaker", false, "diagnose speaker start and stop without sending audio (LAN and --once only)")
+	cmd.Flags().String("probe-recordings", "", "query SD recording dates for YYYY-MM (LAN and --once only)")
 	cmd.Flags().Int("tcp-port", 6668, "camera LAN signaling TCP port")
 	cmd.Flags().String("device-id", "", "Tuya device identifier")
 	cmd.Flags().String("account-uid", "", "Tuya account UID (or MONAI_ACCOUNT_UID)")
@@ -137,6 +138,7 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	signaling, _ := cmd.Flags().GetString("signaling")
 	once, _ := cmd.Flags().GetBool("once")
 	probe, _ := cmd.Flags().GetBool("probe-speaker")
+	calendar, _ := cmd.Flags().GetString("probe-recordings")
 	clarity, _ := cmd.Flags().GetInt("clarity")
 	if clarity != 2 && clarity != 4 && clarity != 8 {
 		return errors.New("clarity must be 2, 4 or 8")
@@ -146,6 +148,17 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	}
 	if probe && (!once || signaling != "lan") {
 		return errors.New("the speaker check requires --once and --signaling lan")
+	}
+	var month time.Time
+	if calendar != "" {
+		if probe || !once || signaling != "lan" {
+			return errors.New("the recording calendar check requires --once and --signaling lan, without another probe")
+		}
+		var err error
+		month, err = time.Parse("2006-01", calendar)
+		if err != nil || month.IsZero() || month.Format("2006-01") != calendar {
+			return errors.New("set --probe-recordings to a valid YYYY-MM")
+		}
 	}
 	if accountUID == "" {
 		accountUID = os.Getenv("MONAI_ACCOUNT_UID")
@@ -193,6 +206,11 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 		LogJSON:         logJSON,
 		MediaMTXRTPAddr: mediamtxRTP,
 	}
+	var days []int
+	if calendar != "" {
+		config.RecordingMonth = month
+		config.RecordingDays = func(result []int) { days = result }
+	}
 	if signaling == "mqtt" {
 		config.NativeMQTT, err = readNativeMQTTCredentials(accountUID)
 		if err != nil {
@@ -218,7 +236,7 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 		return lanstream.RunMQTT(ctx, config, session)
 	}
 	if once {
-		if probe {
+		if probe || calendar != "" {
 			limited, cancel := context.WithTimeout(ctx, 20*time.Second)
 			defer cancel()
 			err := lanstream.Run(limited, config)
@@ -228,7 +246,13 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 			if limited.Err() != nil {
 				return limited.Err()
 			}
-			cmd.Println("Camera acknowledged speaker start and stop. No audio was sent.")
+			if probe {
+				cmd.Println("Camera acknowledged speaker start and stop. No audio was sent.")
+			} else if days != nil {
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"month": calendar, "days": days})
+			} else {
+				return errors.New("camera did not return a recording calendar")
+			}
 			return nil
 		}
 		return lanstream.Run(ctx, config)

@@ -62,6 +62,8 @@ type Config struct {
 	StreamType      int
 	Clarity         int
 	SpeakerProbe    bool
+	RecordingMonth  time.Time
+	RecordingDays   func([]int)
 	TokenJSON       json.RawMessage
 	TCPTokenJSON    json.RawMessage
 	LogJSON         json.RawMessage
@@ -193,7 +195,8 @@ func run(ctx context.Context, config Config, markStable func()) error {
 	serveErr, stopMedia := startMediaWorker(ctx, iceConn, func(mediaCtx context.Context) error {
 		return mediaBridge.ServeICEConnWithStartup(mediaCtx, iceConn, mediaKey, lanmedia.MediaStartConfig{
 			CameraPassword: config.CameraPassword, LocalKey: config.LocalKey, Clarity: config.Clarity,
-			SpeakerProbe: config.SpeakerProbe,
+			SpeakerProbe:   config.SpeakerProbe,
+			RecordingMonth: config.RecordingMonth, RecordingDays: config.RecordingDays,
 		})
 	})
 	// This defer runs before clear(mediaKey), closing and joining every media

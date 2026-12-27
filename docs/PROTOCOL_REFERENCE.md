@@ -238,6 +238,16 @@ The native PCM path uses chunks up to320bytes. Codec0x81 passes PCM directly;
 and final argument25. This is a proprietary audio PDU, not ordinary RTP output.
 Do not feed an RTSP player microphone bytes and assume the camera will receive it.
 
+### SD recording calendar
+
+The installed camera SDK requests a month with command 3 and little-endian
+words `{channel, year, month, 0}`. Its calendar callback reads a day bitmap
+from byte offset 12 in the shorter reply or 76 in the extended reply. Day 1
+maps to bit 1. The one-shot bridge check uses `--once --probe-recordings YYYY-MM`
+with the existing paired LAN credentials. It only asks for recorded dates.
+Daily clip queries and recorded-media playback are separate operations.
+[Tuya Memory Card Recording](https://developer.tuya.com/en/docs/app-development/ipc-key-sample-sd-playback?id=Kdmyzlv497uqo)
+
 ## 5. Fleet architecture contract
 
 The common console should depend on camera identity, stream variants, health,
