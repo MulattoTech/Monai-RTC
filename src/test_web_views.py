@@ -38,6 +38,65 @@ def serve_ready_camera(page):
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_holding_camera_direction_repeats_bounded_steps_and_stops_on_release_or_blur(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            server.camera_ip = '192.168.1.2'
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page(has_touch=True)
+                    page.set_default_timeout(6000)
+                    moves = []
+                    serve_ready_camera(page)
+                    page.route('**/api/quality', lambda route: route.fulfill(json={'requestedClarity': 4}))
+                    page.route('**/api/settings', lambda route: route.fulfill(json={'values': {'cameraPan': 0.2, 'cameraTilt': 1}}))
+
+                    def nudge(route):
+                        moves.append(route.request.post_data_json)
+                        route.fulfill(status=204)
+
+                    page.route('**/api/control', nudge)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.get_by_role('button', name='Camera', exact=True).click()
+                    left = page.get_by_role('button', name='Pan left')
+                    left.click()
+                    page.get_by_text('Camera acknowledged movement and stop.').wait_for()
+                    self.assertEqual(moves, ['left'])
+                    left.focus()
+                    page.keyboard.press('Enter')
+                    page.get_by_text('Camera acknowledged movement and stop.').wait_for()
+                    self.assertEqual(moves, ['left', 'left'])
+
+                    left.hover()
+                    page.mouse.down()
+                    page.wait_for_timeout(410)
+                    self.assertGreaterEqual(len(moves), 4)
+                    page.mouse.up()
+                    page.get_by_text('Camera acknowledged movement and stop.').wait_for()
+                    count = len(moves)
+                    page.wait_for_timeout(300)
+                    self.assertEqual(len(moves), count)
+                    self.assertEqual(set(moves), {'left'})
+
+                    left.hover()
+                    page.mouse.down()
+                    page.wait_for_timeout(250)
+                    page.evaluate("window.dispatchEvent(new Event('blur'))")
+                    page.get_by_text('Camera acknowledged movement and stop.').wait_for()
+                    count = len(moves)
+                    page.wait_for_timeout(300)
+                    self.assertEqual(len(moves), count)
+                    page.mouse.up()
+                    page.wait_for_timeout(200)
+                    self.assertEqual(len(moves), count)
+                    target = left.bounding_box()
+                    page.touchscreen.tap(target['x']+target['width']/2, target['y']+target['height']/2)
+                    page.get_by_text('Camera acknowledged movement and stop.').wait_for()
+                    self.assertEqual(len(moves), count+1)
+            finally:
+                server.shutdown()
+
     def test_webrtc_waits_for_camera_feed_then_recovers(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})

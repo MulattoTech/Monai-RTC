@@ -101,6 +101,7 @@ input:checked:before{transform:translateX(18px);background:#14233e}
 .pad button:nth-child(3){grid-area:3/2}
 .pad button:nth-child(4){grid-area:2/3}
 .pad:after{content:"";grid-area:2/2;align-self:center;justify-self:center;width:14px;height:14px;border:2px solid #8ca7d2;border-radius:100%}
+.pad button{touch-action:none}
 summary{padding-top:17px;cursor:pointer}
 dl{display:grid;grid-template-columns:1fr auto;gap:8px}
 dd{color:var(--accent)}
@@ -200,7 +201,7 @@ body.player-expanded{overflow:hidden}
             <button data-action="down" aria-label="Tilt down">⌄</button>
             <button data-action="right" aria-label="Pan right">›</button>
           </div>
-          <p>Each tap moves the camera one short step.</p>
+          <p>Tap for one short step. Hold for several steps.</p>
           <p id="reported-position" role="status"></p>
           <button class="btn" type="button" id="read-position">Read camera position</button>
           <h3>Camera resolution</h3>
@@ -581,6 +582,9 @@ body.player-expanded{overflow:hidden}
       const requestedQuality = document.querySelector('#requested-quality');
       const position = document.querySelector('#reported-position');
       const positionButton = document.querySelector('#read-position');
+      const pad = controls.querySelector('.pad');
+      let held = null;
+      let controlling = false;
 
       async function readCameraPosition() {
         if (positionButton.disabled) return;
@@ -631,37 +635,67 @@ body.player-expanded{overflow:hidden}
       document.querySelector('[data-panel="camera"]').addEventListener('click', readCameraQuality);
       controls.hidden = false;
       document.querySelector('#local-only').hidden = true;
-      controls.addEventListener('click', async event => {
-        const action = event.target.dataset.action;
-        if (!action || event.target.disabled) return;
-        buttons.forEach(button => button.disabled = true);
+      function release(event) {
+        if (held && (event?.pointerId === undefined || event.pointerId === held.pointerId)) held = null;
+      }
+
+      pad.addEventListener('pointerdown', event => {
+        const button = event.target.closest('button[data-action]');
+        if (!button || !event.isPrimary || event.button !== 0 || button.disabled || controlling) return;
+        button.setPointerCapture(event.pointerId);
+        held = {button, pointerId:event.pointerId, until:performance.now() + 3000};
+        runControl(button.dataset.action, held);
+      });
+      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        pad.addEventListener(name, release);
+      }
+      window.addEventListener('blur', release);
+      window.addEventListener('pagehide', release);
+      document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+      for (const tab of tabs) tab.addEventListener('click', () => release());
+
+      async function runControl(action, hold = null) {
+        if (controlling) return;
+        controlling = true;
+        for (const button of buttons) button.disabled = button !== hold?.button;
         feedback.textContent = 'Waiting for the camera…';
         try {
-          const response = await fetch('/api/control', {
-            method: 'POST', headers: {'Content-Type': 'application/json', 'X-Monai-Control': 'local'},
-            body: JSON.stringify(action)
-          });
-          if (response.status === 503) {
-            feedback.textContent = 'The bridge is waiting for the camera.';
-            return;
-          }
-          if (response.status === 409) {
-            feedback.textContent = 'Another camera command is running. Try again when it finishes.';
-            return;
-          }
-          if (!response.ok) throw new Error();
-          if (response.status === 202) {
-            feedback.textContent = 'Quality requested. Check the resolution after reconnect.';
-            await readCameraQuality();
-          } else {
-            feedback.textContent = 'Camera acknowledged movement and stop.';
-            await readCameraPosition();
-          }
+          do {
+            const response = await fetch('/api/control', {
+              method: 'POST', headers: {'Content-Type': 'application/json', 'X-Monai-Control': 'local'},
+              body: JSON.stringify(action)
+            });
+            if (response.status === 503) {
+              feedback.textContent = 'The bridge is waiting for the camera.';
+              return;
+            }
+            if (response.status === 409) {
+              feedback.textContent = 'Another camera command is running. Try again when it finishes.';
+              return;
+            }
+            if (!response.ok) throw new Error();
+            if (response.status === 202) {
+              feedback.textContent = 'Quality requested. Check the resolution after reconnect.';
+              await readCameraQuality();
+              return;
+            }
+            if (response.status !== 204) throw new Error();
+            if (held === hold && hold) await new Promise(resolve => setTimeout(resolve, 110));
+          } while (held === hold && hold && performance.now() < hold.until);
+          feedback.textContent = 'Camera acknowledged movement and stop.';
+          await readCameraPosition();
         } catch {
           feedback.textContent = 'Camera control unconfirmed. Check the live view.';
         } finally {
-          buttons.forEach(button => button.disabled = false);
+          release();
+          controlling = false;
+          for (const button of buttons) button.disabled = false;
         }
+      }
+      controls.addEventListener('click', event => {
+        const button = event.target.closest('button[data-action]');
+        if (!button || button.disabled || (pad.contains(button) && event.detail > 0)) return;
+        runControl(button.dataset.action);
       });
     }
     let base = sameOrigin ? window.location.origin : `${window.location.protocol}//${host}:9889`;
