@@ -49,6 +49,9 @@ def command(ffmpeg, stream, variant):
         '-vf', filters, '-c:v', 'h264_amf', '-pix_fmt', 'yuv420p',
         '-profile:v', 'constrained_baseline', '-usage', 'lowlatency', '-rc', 'cbr',
         '-forced_idr', '1', '-header_spacing', '1', '-async_depth', '1', '-g', '20',
+        # AMF can ignore the GOP length in low-latency mode. Chromium needs a
+        # subsequent random access point to retain playable frames when pruning.
+        '-force_key_frames', 'expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+1))',
         '-bf', '0', '-fps_mode', 'vfr', '-enc_time_base:v', '1/90000',
         '-b:v', rate, '-maxrate', rate, '-bufsize', '300k' if small else '1M',
         '-c:a', 'aac', '-ac', '1', '-ar', '48000', '-b:a', '96k',
