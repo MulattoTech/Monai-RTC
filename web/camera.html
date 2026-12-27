@@ -233,6 +233,8 @@ body.player-expanded{overflow:hidden}
         </details>
         <details id="recording-calendar" hidden>
           <summary>SD card calendar</summary>
+          <p id="recording-card-status" role="status">Card status unavailable.</p>
+          <button class="btn" id="reload-card-settings" type="button">Read card status</button>
           <form id="recording-month-form" class="setting-form">
             <label class="time-field">Month<input id="recording-month" type="month" required min="0001-01" max="9999-12" pattern="[0-9]{4}-(0[1-9]|1[0-2])"></label>
             <button class="btn" type="submit">Read dates</button>
@@ -571,7 +573,7 @@ body.player-expanded{overflow:hidden}
       const canEdit = document.documentElement.hasAttribute('data-controls');
       const cameraFields = document.querySelector('#reported-values');
       const aiFields = document.querySelector('#ai-reported-values');
-      const readButtons = document.querySelectorAll('#reload-settings, #reload-ai-settings');
+      const readButtons = document.querySelectorAll('#reload-settings, #reload-ai-settings, #reload-card-settings');
       const messages = document.querySelectorAll('#reported-at, #ai-reported-at');
       let haveSettings = false;
       let showFence = false;
@@ -689,6 +691,8 @@ body.player-expanded{overflow:hidden}
           const list = aiNames.has(key) ? aiFields : cameraFields;
           list.append(term, item);
         }
+        const state = values.cardStatus;
+        video.dispatchEvent(new CustomEvent('monai-card-state', {detail:{state, label: fields.cardStatus?.choices?.[state]}}));
       }
 
       async function requestSettings(edit) {
@@ -727,6 +731,7 @@ body.player-expanded{overflow:hidden}
       async function readSettings(edit) {
         if (readButtons[0].disabled) return;
         haveSettings = false;
+        video.dispatchEvent(new CustomEvent('monai-card-state', {detail:{checking:true}}));
         video.dispatchEvent(new CustomEvent('monai-fence', {detail:null}));
         cameraFields.replaceChildren();
         aiFields.replaceChildren();
@@ -757,6 +762,7 @@ body.player-expanded{overflow:hidden}
           if (edit) await recoverSettings(edit);
           else settingsMessage('Camera settings are unavailable. Try again when the bridge is connected.');
         } finally {
+          if (!haveSettings) video.dispatchEvent(new CustomEvent('monai-card-state', {detail:{}}));
           for (const button of readButtons) button.disabled = false;
         }
       }
@@ -766,6 +772,9 @@ body.player-expanded{overflow:hidden}
           if (summary.open && !haveSettings) readSettings();
         });
       }
+      if (canEdit) document.querySelector('#recording-calendar').addEventListener('toggle', event => {
+        if (event.currentTarget.open && !haveSettings) readSettings();
+      });
       for (const button of readButtons) button.addEventListener('click', () => readSettings());
     }
     if (document.documentElement.hasAttribute('data-controls')) {
@@ -833,6 +842,7 @@ body.player-expanded{overflow:hidden}
       const monthForm = document.querySelector('#recording-month-form');
       const monthInput = document.querySelector('#recording-month');
       const dates = document.querySelector('#recording-dates');
+      const cardNote = document.querySelector('#recording-card-status');
       const monthStatus = document.querySelector('#recording-calendar-status');
       const monthButton = monthForm.querySelector('button[type="submit"]');
       const cancelRead = document.querySelector('#recording-cancel');
@@ -844,13 +854,15 @@ body.player-expanded{overflow:hidden}
         month:'short', day:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit'
       });
       let calendarRead = null;
+      let cardChecking = false, cardUnavailable = false;
       function calendarBusy(busy) {
         monthInput.disabled = busy;
         cancelRead.hidden = !busy;
-        monthButton.disabled = busy || !monthInput.checkValidity() || monthInput.value.startsWith('0000');
+        const readsBlocked = busy || cardChecking || cardUnavailable;
+        monthButton.disabled = readsBlocked || !monthInput.checkValidity() || monthInput.value.startsWith('0000');
         previousMonth.disabled = monthButton.disabled || monthInput.value === '0001-01';
         nextMonth.disabled = monthButton.disabled || monthInput.value === '9999-12';
-        dates.querySelectorAll('button').forEach(button => { button.disabled = busy; });
+        dates.querySelectorAll('button').forEach(button => { button.disabled = readsBlocked; });
       }
       function clearCalendar() {
         dates.replaceChildren();
@@ -872,6 +884,22 @@ body.player-expanded{overflow:hidden}
       }
       cancelRead.addEventListener('click', () => stopCalendarRead('Stopped waiting for the camera reply.'));
       window.addEventListener('pagehide', () => stopCalendarRead('Stopped waiting for the camera reply.'));
+      video.addEventListener('monai-card-state', event => {
+        const {checking, state, label} = event.detail;
+        cardChecking = Boolean(checking);
+        if (checking) {
+          cardNote.textContent = 'Reading card status…';
+        } else {
+          cardUnavailable = [2, 4, 5, 7].includes(state);
+          cardNote.textContent = label ? 'Card status · ' + label : 'Card status unavailable.';
+          if (cardUnavailable) {
+            stopCalendarRead('Stopped waiting for the camera reply.');
+            clearCalendar();
+            monthStatus.textContent = '';
+          }
+        }
+        calendarBusy(Boolean(calendarRead));
+      });
       async function readCalendar(query, status, messages, render) {
         const controller = new AbortController();
         const request = {controller, status};
@@ -898,7 +926,7 @@ body.player-expanded{overflow:hidden}
         }
       }
       function readClips(day, label) {
-        if (calendarRead) return;
+        if (calendarRead || cardChecking || cardUnavailable) return;
         clipList.replaceChildren();
         readCalendar('day=' + encodeURIComponent(day), clipStatus, {
           waiting:'Reading clips for ' + label + '…',

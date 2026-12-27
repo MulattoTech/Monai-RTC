@@ -39,6 +39,54 @@ def serve_ready_camera(page):
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_sd_calendar_respects_the_latest_reported_card_state(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.camera_ip = '192.168.1.2'
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome') as browser:
+                    page = browser.new_page(locale='en-US', timezone_id='UTC')
+                    serve_ready_camera(page)
+                    page.route('**/api/quality', lambda route: route.fulfill(json={'requestedClarity':4}))
+                    states = {'1':'Ready', '3':'Low space', '5':'No card'}
+                    status = 1
+
+                    def settings(route):
+                        self.assertEqual(route.request.post_data_json, {})
+                        if status is None:
+                            route.fulfill(status=503)
+                        else:
+                            route.fulfill(json={
+                                'at':'2026-02-02T10:00:00Z', 'values':{'cardStatus':status},
+                                'fields':{'cardStatus':{'label':'SD card status', 'type':'choice', 'choices':states}}
+                            })
+
+                    page.route('**/api/settings', settings)
+                    page.route('**/api/recordings?month=2026-02', lambda route: route.fulfill(json={'month':'2026-02','days':[1]}))
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.locator('[data-panel="camera"]').click()
+                    page.get_by_text('SD card calendar', exact=True).click()
+                    page.get_by_text('Card status · Ready', exact=True).wait_for(timeout=3000)
+                    page.locator('#recording-month').fill('2026-02')
+                    page.get_by_role('button', name='Read dates').click()
+                    page.get_by_role('button', name='Feb 1, 2026').wait_for()
+                    status = 5
+                    page.get_by_role('button', name='Read card status').click()
+                    page.get_by_text('Card status · No card', exact=True).wait_for()
+                    self.assertTrue(page.get_by_role('button', name='Read dates').is_disabled())
+                    self.assertEqual(page.locator('#recording-dates li').count(), 0)
+                    status = 3
+                    page.get_by_role('button', name='Read card status').click()
+                    page.get_by_text('Card status · Low space', exact=True).wait_for()
+                    self.assertTrue(page.get_by_role('button', name='Read dates').is_enabled())
+                    status = None
+                    page.get_by_role('button', name='Read card status').click()
+                    page.get_by_text('Card status unavailable.', exact=True).wait_for()
+                    self.assertTrue(page.get_by_role('button', name='Read dates').is_enabled())
+            finally:
+                server.shutdown()
+
     def test_calendar_cancel_and_timeout_ignore_obsolete_replies(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.camera_ip = '192.168.1.2'
@@ -61,6 +109,7 @@ class WebViews(unittest.TestCase):
                         };
                     })();""")
                     serve_ready_camera(page)
+                    page.route('**/api/settings', lambda route: route.fulfill(status=503))
                     page.route('**/api/recordings?month=2026-02', lambda route: route.fulfill(json={'month':'2026-02', 'days':[1, 2]}))
                     page.route('**/api/recordings?day=2026-02-02', lambda route: route.fulfill(
                         json={'day':'2026-02-02', 'clips':[{'start':1769990400, 'end':1769990460}]}))
@@ -264,6 +313,7 @@ class WebViews(unittest.TestCase):
                     page = browser.new_page(locale='en-US', timezone_id='America/Los_Angeles',
                                             viewport={'width': 390, 'height': 844})
                     serve_ready_camera(page)
+                    page.route('**/api/settings', lambda route: route.fulfill(status=503))
                     page.route('**/api/quality', lambda route: route.fulfill(json={'requestedClarity': 4}))
                     start = int(datetime.fromisoformat('2026-02-02T07:59:00+00:00').timestamp())
 

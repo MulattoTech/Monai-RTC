@@ -184,6 +184,10 @@ results. An empty result and an unavailable camera return different messages.
 Use **Cancel read** to stop waiting in the browser. The camera may still finish
 the read it already received. Replies from canceled or timed-out reads do not
 replace the selected calendar or clip list.
+**Read card status** refreshes what the camera reports. Calendar reads remain
+available when space is low. If the camera reports an error, formatting, a
+missing card, or a card still loading, the viewer clears the previous results
+until the card can be read again.
 
 The Camera settings panel shows SD card status and capacity when the camera
 reports them. Recording and mode can be changed only when the bridge reports
