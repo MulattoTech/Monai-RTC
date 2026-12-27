@@ -33,6 +33,19 @@ accepts direct viewing requests from that subnet and rejects camera commands,
 settings requests and forwarded traffic. Keep port 8767 on the home LAN.
 The sign-in link leads to the separate Cloudflare Access viewer.
 
+On Windows, the sign-in task can select the current address automatically
+within the configured home subnet. It refuses to start if zero or more than
+one address matches. Set lanAutoAddress to true in viewer-startup.json.
+To advertise a name, install the optional zeroconf dependency in the viewer
+environment, then set lanHostname to a single .local hostname and lanAdvertise
+to true. The address and the configured hostname are accepted on the same
+port. Use the numeric LAN URL on clients that cannot resolve .local names.
+
+    %LOCALAPPDATA%\Monai-RTC\viewer-env\Scripts\python.exe -m pip install zeroconf==0.154.1
+
+The scheduled task reselects the address when it starts. Restart the LAN task
+after an address change during an existing Windows session.
+
 ## Windows sign-in startup
 
 Keep the existing bridge and MediaMTX startup entry enabled. The viewer tasks

@@ -50,6 +50,7 @@ class OriginTests(unittest.TestCase):
     def test_lan_view_is_read_only_and_rejects_proxy_and_foreign_origin(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
             server.lan_network = ipaddress.IPv4Network('127.0.0.0/8')
+            server.lan_hostname = 'monai-camera.local'
             threading.Thread(target=server.serve_forever, daemon=True).start()
 
             def request(path='/', method='GET', **headers):
@@ -72,6 +73,9 @@ class OriginTests(unittest.TestCase):
                 self.assertEqual(request('/api/control', 'POST')[0], 403)
                 self.assertEqual(request('/api/settings', 'POST')[0], 403)
                 self.assertEqual(request('/MonaiBabyCameraBrowser/whep', 'OPTIONS')[0], 403)
+                self.assertEqual(request(Host=f'MONAI-CAMERA.local:{server.server_port}')[0], 200)
+                self.assertEqual(request(Host=f'monai-camera.local:{server.server_port}', Forwarded='for=127.0.0.1')[0], 403)
+                self.assertEqual(request(Host=f'other.local:{server.server_port}')[0], 403)
                 self.assertEqual(request(Host=REMOTE_HOST)[0], 403)
                 self.assertEqual(request(Forwarded='for=127.0.0.1')[0], 403)
                 self.assertEqual(request(**{'Sec-Fetch-Site': 'cross-site'})[0], 403)

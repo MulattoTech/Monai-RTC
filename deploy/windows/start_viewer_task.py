@@ -2,8 +2,25 @@
 import argparse
 import ipaddress
 import json
+import socket
 from pathlib import Path
 import sys
+
+
+def select_lan_address(config, network):
+    auto = config.get('lanAutoAddress', False)
+    if type(auto) is not bool:
+        raise ValueError('lanAutoAddress must be a boolean.')
+    if not auto:
+        return ipaddress.IPv4Address(config['lanAddress'])
+    candidates = {
+        ipaddress.IPv4Address(info[4][0])
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+    }
+    candidates = {address for address in candidates if address in network}
+    if len(candidates) != 1:
+        raise ValueError('Automatic LAN binding requires exactly one address on the home subnet.')
+    return candidates.pop()
 
 
 def viewer_args(mode, root):
@@ -11,9 +28,22 @@ def viewer_args(mode, root):
     if mode == 'local':
         return ['--port', '8765', '--camera-ip', str(ipaddress.IPv4Address(config['cameraAddress']))]
     if mode == 'lan':
-        address = str(ipaddress.IPv4Address(config['lanAddress']))
-        network = str(ipaddress.IPv4Network(config['lanNetwork']))
-        return ['--port', '8767', '--lan-address', address, '--lan-network', network]
+        network = ipaddress.IPv4Network(config['lanNetwork'])
+        address = select_lan_address(config, network)
+        args = ['--port', '8767', '--lan-address', str(address), '--lan-network', str(network)]
+        name = config.get('lanHostname')
+        if name is not None:
+            if not isinstance(name, str):
+                raise ValueError('lanHostname must be a string.')
+            args.extend(('--lan-hostname', name.lower()))
+        advertise = config.get('lanAdvertise', False)
+        if type(advertise) is not bool:
+            raise ValueError('lanAdvertise must be a boolean.')
+        if advertise:
+            if not (name and name.lower().endswith('.local')):
+                raise ValueError('LAN advertisement requires a .local hostname.')
+            args.append('--lan-advertise')
+        return args
     access = json.loads((root / 'web-access.json').read_text(encoding='utf-8-sig'))
     if type(config['remoteControls']) is not bool:
         raise ValueError('remoteControls must be a boolean.')
@@ -28,7 +58,7 @@ def main():
     parser.add_argument('--check', action='store_true')
     options = parser.parse_args()
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
-    from web_portal import Access, LAN_RANGES, find_media_tool, main as serve
+    from web_portal import Access, LAN_HOSTNAME, LAN_RANGES, find_media_tool, main as serve
 
     args = viewer_args(options.mode, options.config_root)
     if options.mode == 'local' and not ipaddress.IPv4Address(args[3]).is_private:
@@ -37,6 +67,10 @@ def main():
         network = ipaddress.IPv4Network(args[5])
         if ipaddress.IPv4Address(args[3]) not in network or not any(network.subnet_of(block) for block in LAN_RANGES):
             raise ValueError('The LAN address must belong to the configured private subnet.')
+        if '--lan-hostname' in args and not LAN_HOSTNAME.fullmatch(args[args.index('--lan-hostname')+1]):
+            raise ValueError('The LAN hostname is not a local or .local computer name.')
+        if '--lan-advertise' in args:
+            import zeroconf  # Validate the optional dependency before creating tasks.
     if options.mode == 'remote':
         Access(args[3], args[5])
     find_media_tool('ffmpeg')

@@ -23,6 +23,7 @@ MAX_AGE = 0.45
 WHEP_PATH = re.compile(r'/(MonaiBabyCameraBrowser|MonaiBabyCamera480)/whep(?:/([a-zA-Z0-9_-]{1,128}))?')
 REMOTE_HOST = 'babycam.m-techlabs.com'
 LAN_RANGES = tuple(map(ipaddress.IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
+LAN_HOSTNAME = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.local)?')
 VIEWER_PATHS = frozenset((
     '/camera.html', '/icon-192.png', '/icon-512.png', '/manifest.json',
     '/reader.js', '/detections.js', '/recording.js', '/api/stream-state',
@@ -305,8 +306,12 @@ class Portal(BaseHTTPRequestHandler):
         self.expires = None
         lan = getattr(self.server, 'lan_network', None)
         if lan is not None:
-            expected = f'{self.server.server_address[0]}:{port}'
-            if (self.command == 'GET' and self.headers.get_all('Host') == [expected]
+            accepted_hosts = {f'{self.server.server_address[0]}:{port}'}
+            name = getattr(self.server, 'lan_hostname', None)
+            if name:
+                accepted_hosts.add(f'{name}:{port}')
+            hosts = self.headers.get_all('Host', [])
+            if (self.command == 'GET' and len(hosts) == 1 and hosts[0].lower() in accepted_hosts
                     and ipaddress.IPv4Address(self.client_address[0]) in lan
                     and (self.headers.get('Sec-Fetch-Site') != 'cross-site'
                          or self.headers.get('Sec-Fetch-Mode') == 'navigate')
@@ -637,6 +642,24 @@ class Portal(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+def advertise_lan_view(address, port, hostname):
+    from zeroconf import IPVersion, ServiceInfo, Zeroconf
+
+    service_type = '_http._tcp.local.'
+    descriptor = ServiceInfo(
+        service_type, f'Monai Camera Viewer.{service_type}',
+        parsed_addresses=[address], port=port, server=hostname + '.',
+        properties={'path': '/camera.html'},
+    )
+    publisher = Zeroconf(interfaces=[address], ip_version=IPVersion.V4Only)
+    try:
+        publisher.register_service(descriptor)
+    except Exception:
+        publisher.close()
+        raise
+    return publisher
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8765)
@@ -648,10 +671,16 @@ def main():
     parser.add_argument('--binary', type=Path, default=WEB.parent / 'bridge/tuya-ipc-terminal/tuya-ipc-terminal.exe')
     parser.add_argument('--lan-address', type=ipaddress.IPv4Address)
     parser.add_argument('--lan-network', type=ipaddress.IPv4Network)
+    parser.add_argument('--lan-hostname', type=str.lower)
+    parser.add_argument('--lan-advertise', action='store_true')
     args = parser.parse_args()
     if args.access_controls and not (args.access_team and args.access_audience):
         parser.error('Remote controls require a Cloudflare Access application.')
-    if args.lan_address is not None or args.lan_network is not None:
+    if args.lan_advertise and not (args.lan_hostname and args.lan_hostname.endswith('.local')):
+        parser.error('LAN advertisement requires an explicit .local hostname.')
+    if args.lan_hostname is not None and not LAN_HOSTNAME.fullmatch(args.lan_hostname):
+        parser.error('LAN hostname must be a local computer name or a single .local name.')
+    if args.lan_address is not None or args.lan_network is not None or args.lan_hostname is not None:
         if (args.lan_address is None or args.lan_network is None
                 or not any(args.lan_network.subnet_of(block) for block in LAN_RANGES)
                 or args.lan_address not in args.lan_network
@@ -661,6 +690,7 @@ def main():
     bind = str(args.lan_address) if args.lan_address is not None else '127.0.0.1'
     with ThreadingHTTPServer((bind, args.port), Portal) as server:
         server.lan_network = args.lan_network
+        server.lan_hostname = args.lan_hostname
         if args.access_team is not None or args.access_audience is not None:
             if not args.access_team or not args.access_audience or args.camera_ip:
                 parser.error('Use both Access arguments on a separate viewer without controls.')
@@ -675,11 +705,19 @@ def main():
             server.control_lock = threading.Lock()
         server.metadata = Metadata(find_media_tool('ffmpeg'))
         print(f'http://{bind}:{server.server_port}/camera.html', flush=True)
+        publisher = None
         try:
+            if args.lan_advertise:
+                try:
+                    publisher = advertise_lan_view(bind, server.server_port, args.lan_hostname)
+                except Exception as exc:
+                    print(f'LAN discovery is unavailable ({type(exc).__name__}); the IP address still works.', flush=True)
             server.serve_forever()
         except KeyboardInterrupt:
             pass
         finally:
+            if publisher:
+                publisher.close()
             server.metadata.close()
 
 
