@@ -38,6 +38,58 @@ def serve_ready_camera(page):
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_secure_viewer_offline_launch_and_retry(self):
+        class Viewer(Portal):
+            def do_GET(self):
+                if self.path == '/camera.html':
+                    if self.server.access_status == 403:
+                        self.send_error(403)
+                        return
+                    if self.server.access_status == 302:
+                        self.send_response(302)
+                        self.send_header('Location', '/manifest.json')
+                        self.end_headers()
+                        return
+                super().do_GET()
+
+        with ThreadingHTTPServer(('127.0.0.1', 0), Viewer) as server, sync_playwright() as pw:
+            server.access_status = 200
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    context = browser.new_context()
+                    page = context.new_page()
+                    page.set_default_timeout(6000)
+                    serve_ready_camera(page)
+                    url = f'http://127.0.0.1:{server.server_port}/camera.html'
+                    page.goto(url)
+                    page.wait_for_function('Boolean(navigator.serviceWorker.controller)')
+
+                    context.set_offline(True)
+                    self.assertEqual(page.reload().status, 503)
+                    self.assertTrue(page.get_by_role('heading', name='Can’t reach Monai').is_visible())
+                    self.assertEqual(page.locator('video').count(), 0)
+                    self.assertEqual(page.evaluate('caches.keys()'), [])
+                    self.assertTrue(page.evaluate("fetch('/api/detections').then(() => false, () => true)"))
+
+                    context.set_offline(False)
+                    with page.expect_navigation() as response:
+                        page.get_by_role('link', name='Try again').click()
+                    self.assertEqual(response.value.status, 200)
+                    self.assertEqual(page.locator('#camera-video').count(), 1)
+
+                    server.access_status = 403
+                    self.assertEqual(page.reload().status, 403)
+                    self.assertEqual(page.get_by_role('heading', name='Can’t reach Monai').count(), 0)
+
+                    server.access_status = 302
+                    redirected = page.reload()
+                    self.assertEqual(redirected.status, 200)
+                    self.assertTrue(redirected.url.endswith('/manifest.json'))
+            finally:
+                server.shutdown()
+
     def test_holding_camera_direction_repeats_bounded_steps_and_stops_on_release_or_blur(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})

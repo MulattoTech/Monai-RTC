@@ -33,6 +33,13 @@ accepts direct viewing requests from that subnet and rejects camera commands,
 settings requests and forwarded traffic. Keep port 8767 on the home LAN.
 The sign-in link leads to the separate Cloudflare Access viewer.
 
+An HTTPS viewer can use the browser's install or Home Screen option where available.
+After one successful visit, the installed viewer can show a connection message
+and **Try again** if the portal is unreachable at launch. The camera page,
+authorization responses and media still come from the server. The offline
+screen stores no footage or camera data. The plain HTTP LAN address supports
+regular viewing and browser shortcuts.
+
 For a lower-delay viewing option, enable `lanWebRTC` in `viewer-startup.json`
 and restart the LAN viewer. Choose **Low latency (WebRTC)** under **View →
 Connection**. This requires the browser to reach the media transport on the

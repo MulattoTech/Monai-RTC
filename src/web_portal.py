@@ -33,7 +33,7 @@ LAN_RANGES = tuple(map(ipaddress.IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '1
 LAN_HOSTNAME = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.local)?')
 VIEWER_PATHS = frozenset((
     '/camera.html', '/icon-192.png', '/icon-512.png', '/manifest.json',
-    '/reader.js', '/buffered.js', '/detections.js', '/recording.js', '/api/stream-state',
+    '/reader.js', '/buffered.js', '/detections.js', '/recording.js', '/viewer-sw.js', '/api/stream-state',
     '/live/MonaiBabyCameraBrowser.mp4', '/live/MonaiBabyCamera480.mp4',
 ))
 

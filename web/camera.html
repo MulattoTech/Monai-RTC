@@ -12,6 +12,13 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#090d16">
+  <script>
+    if (window.isSecureContext && 'serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/viewer-sw.js').catch(() => {});
+      });
+    }
+  </script>
   <script src="/reader.js"></script>
   <script src="/buffered.js"></script>
   <script src="/detections.js" defer></script>
