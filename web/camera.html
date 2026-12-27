@@ -427,30 +427,67 @@ body.player-expanded{overflow:hidden}
     if (navigator.wakeLock) {
       awake.hidden = false;
       let screenLock, requested = false;
+      let wakeGeneration = 0, pagePresent = true;
+      function releaseScreenLock() {
+        const lock = screenLock;
+        screenLock = null;
+        awake.setAttribute('aria-pressed', 'false');
+        awake.textContent = 'Keep awake';
+        if (lock && !lock.released) lock.release().catch(() => {});
+      }
       async function keepAwake() {
-        if (document.hidden || !requested || screenLock || awake.disabled) return;
+        if (!pagePresent || document.hidden || !requested || screenLock || awake.disabled) return;
+        const attempt = wakeGeneration;
         awake.disabled = true;
         try {
-          screenLock = await navigator.wakeLock.request('screen');
+          const lock = await navigator.wakeLock.request('screen');
+          if (attempt !== wakeGeneration || document.hidden || !pagePresent) {
+            if (!lock.released) await lock.release();
+            return;
+          }
+          if (lock.released) {
+            requested = false;
+            return;
+          }
+          screenLock = lock;
           awake.setAttribute('aria-pressed', 'true');
           awake.textContent = 'Staying awake';
-          screenLock.addEventListener('release', () => {
-            screenLock = null;
-            awake.setAttribute('aria-pressed', 'false');
-            awake.textContent = 'Keep awake';
+          lock.addEventListener('release', () => {
+            if (screenLock !== lock) return;
+            releaseScreenLock();
             if (!document.hidden) requested = false;
-          });
+          }, {once: true});
         } catch {
-          requested = false;
-          captureMessage.textContent = 'The device declined the screen wake lock.';
-        } finally { awake.disabled = false; }
+          if (attempt === wakeGeneration && !document.hidden && pagePresent) {
+            requested = false;
+            captureMessage.textContent = 'The device declined the screen wake lock.';
+          }
+        } finally {
+          awake.disabled = false;
+          if (attempt !== wakeGeneration) keepAwake();
+        }
       }
       awake.addEventListener('click', () => {
         requested = !screenLock;
-        if (screenLock) screenLock.release();
+        if (screenLock) releaseScreenLock();
         else keepAwake();
       });
-      document.addEventListener('visibilitychange', keepAwake);
+      function suspendWakeLock() {
+        wakeGeneration++;
+        releaseScreenLock();
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) suspendWakeLock();
+        else keepAwake();
+      });
+      window.addEventListener('pagehide', () => {
+        pagePresent = false;
+        suspendWakeLock();
+      });
+      window.addEventListener('pageshow', () => {
+        pagePresent = true;
+        keepAwake();
+      });
     }
     const muteBtn = document.getElementById('mute-btn');
     const captureMessage = document.getElementById('capture-message');

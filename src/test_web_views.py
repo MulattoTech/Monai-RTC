@@ -39,6 +39,63 @@ def serve_ready_camera(page):
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_screen_wake_lock_recovers_after_a_quick_tab_return(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome') as browser:
+                    page = browser.new_page()
+                    page.add_init_script("""(() => {
+                        let hidden = false;
+                        Object.defineProperty(document, 'hidden', {get: () => hidden});
+                        window.setWakeVisibility = value => {
+                            hidden = value;
+                            document.dispatchEvent(new Event('visibilitychange'));
+                        };
+                        window.wakeRequests = [];
+                        Object.defineProperty(navigator, 'wakeLock', {value: {
+                            request() {
+                                const lock = new EventTarget();
+                                lock.released = false;
+                                lock.release = async () => { lock.released = true; };
+                                return new Promise((resolve, reject) => {
+                                    wakeRequests.push({lock, grant: () => resolve(lock), reject});
+                                });
+                            }
+                        }});
+                    })();""")
+                    serve_ready_camera(page)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    button = page.locator('#awake-btn')
+                    button.click()
+                    page.evaluate('wakeRequests[0].grant()')
+                    page.get_by_role('button', name='Staying awake').wait_for()
+                    page.evaluate('setWakeVisibility(true); setWakeVisibility(false)')
+                    page.wait_for_function('wakeRequests[0].lock.released && wakeRequests.length === 2', timeout=3000)
+                    page.evaluate("wakeRequests[1].grant(); wakeRequests[0].lock.dispatchEvent(new Event('release'))")
+                    page.get_by_role('button', name='Staying awake').wait_for()
+                    page.evaluate("wakeRequests[1].lock.released = true; wakeRequests[1].lock.dispatchEvent(new Event('release'))")
+                    self.assertEqual(button.get_attribute('aria-pressed'), 'false')
+                    self.assertEqual(page.evaluate('wakeRequests.length'), 2)
+                    button.click()
+                    page.evaluate('setWakeVisibility(true); setWakeVisibility(false); wakeRequests[2].grant()')
+                    page.wait_for_function('wakeRequests[2].lock.released && wakeRequests.length === 4', timeout=3000)
+                    page.evaluate("wakeRequests[3].reject(new DOMException('Denied','NotAllowedError'))")
+                    page.get_by_text('The device declined the screen wake lock.').wait_for()
+                    self.assertEqual(button.get_attribute('aria-pressed'), 'false')
+                    button.click()
+                    page.evaluate('wakeRequests[4].grant()')
+                    page.get_by_role('button', name='Staying awake').wait_for()
+                    page.evaluate("window.dispatchEvent(new Event('pagehide')); window.dispatchEvent(new Event('pageshow'))")
+                    page.wait_for_function('wakeRequests[4].lock.released && wakeRequests.length === 6', timeout=3000)
+                    page.evaluate('wakeRequests[5].grant()')
+                    page.get_by_role('button', name='Staying awake').click()
+                    self.assertTrue(page.evaluate('wakeRequests[5].lock.released'))
+                    self.assertEqual(button.get_attribute('aria-pressed'), 'false')
+            finally:
+                server.shutdown()
+
     def test_fixed_media_volume_uses_device_volume_and_keeps_mute(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
