@@ -308,7 +308,8 @@ class CameraGuardian:
         self.start_bridge()
 
         last_bytes = 0
-        stalled_cycles = 0
+        stalled_cycles = advancing_cycles = 0
+        restart_after = 6
 
         while self.running:
             try:
@@ -322,20 +323,21 @@ class CameraGuardian:
                         self.stop_bridge()
                         time.sleep(1)
                         self.start_bridge()
-                        last_bytes = stalled_cycles = 0
+                        last_bytes = stalled_cycles = advancing_cycles = 0
+                        restart_after = 6
                         continue
 
                 # 1. MediaMTX Health Check
                 if self.p_mediamtx is None or self.p_mediamtx.poll() is not None:
                     log("MediaMTX process not running! Resurrecting...")
                     self.start_mediamtx()
-                    last_bytes = stalled_cycles = 0
+                    last_bytes = stalled_cycles = advancing_cycles = 0
                 elif not self.is_port_open("127.0.0.1", 8554):
                     log("MediaMTX port 8554 unresponsive. Restarting MediaMTX...")
                     self.stop_mediamtx()
                     time.sleep(1)
                     self.start_mediamtx()
-                    last_bytes = stalled_cycles = 0
+                    last_bytes = stalled_cycles = advancing_cycles = 0
 
                 # 2. Bridge Process Health Check
                 if self.p_bridge is None or self.p_bridge.poll() is not None:
@@ -348,28 +350,36 @@ class CameraGuardian:
                         if new_ip:
                             self.camera_ip = new_ip
                     self.start_bridge()
-                    last_bytes = stalled_cycles = 0
+                    last_bytes = stalled_cycles = advancing_cycles = 0
                     continue
 
                 # 3. Stream Telemetry Check
                 sample = self.check_stream_health()
                 if sample is None:
-                    stalled_cycles = 0
+                    stalled_cycles = advancing_cycles = 0
                     continue
                 ready, current_bytes = sample
                 # MediaMTX resets its byte counter when a path is recreated.
                 # Compare adjacent observations, never a previous session's peak.
                 if ready and current_bytes > 0 and current_bytes != last_bytes:
                     stalled_cycles = 0
+                    if advancing_cycles < 3:
+                        advancing_cycles += 1
+                    if advancing_cycles == 3:
+                        restart_after = 6
                 else:
+                    advancing_cycles = 0
                     stalled_cycles += 1
                 last_bytes = current_bytes if ready else 0
-                if stalled_cycles >= 6:
-                    log("No camera stream progress for 30s. Restarting bridge...")
+                if stalled_cycles >= restart_after:
+                    log(f"No camera stream progress for {restart_after * 5}s. Restarting bridge...")
+                    # Let the native bridge's retry delays survive longer during a sustained outage.
+                    # Three advancing observations restore the usual 30-second watchdog.
+                    restart_after = min(24, restart_after * 2)
                     self.stop_bridge()
                     time.sleep(2)
                     self.start_bridge()
-                    last_bytes = stalled_cycles = 0
+                    last_bytes = stalled_cycles = advancing_cycles = 0
 
             except Exception as e:
                 log(f"Exception in guardian main loop: {e}")

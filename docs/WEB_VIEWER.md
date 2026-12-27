@@ -16,8 +16,7 @@ Use the 127.0.0.1 URL. A direction sends one 150 ms native PTZ nudge. Changing c
 
 When a native session drops, the bridge retries after 250 ms. Repeated failures
 back off to one attempt every eight seconds. Five seconds of advancing video
-resets the next retry to the short delay. The Windows guardian can still
-restart a bridge that has stopped producing media.
+resets the next retry to the short delay. The Windows guardian waits about 30 seconds before restarting a stalled bridge. Further restarts wait about 60 seconds and then two minutes, so they do not keep resetting the native retry loop. Three advancing health samples restore the usual watchdog interval.
 
 ## Home-network viewing
 

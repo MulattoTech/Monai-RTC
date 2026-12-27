@@ -12,6 +12,9 @@ with patch("os.makedirs"):
 
 class GuardianTest(unittest.TestCase):
     def supervise(self, samples):
+        return len(self.supervisor_restart_samples(samples))
+
+    def supervisor_restart_samples(self, samples):
         guard = Guardian()
         guard.start_heartbeat_listener = Mock()
         guard.start_mdns_responder = Mock()
@@ -25,9 +28,14 @@ class GuardianTest(unittest.TestCase):
         guard.p_mediamtx = Mock()
         guard.p_mediamtx.poll.return_value = None
         data = iter(enumerate(samples, 1))
+        observed = 0
+        restarts = []
+        guard.stop_bridge.side_effect = lambda: restarts.append(observed)
 
         def next_sample():
+            nonlocal observed
             i, result = next(data)
+            observed = i
             if i == len(samples):
                 guard.running = False
             return result
@@ -36,7 +44,7 @@ class GuardianTest(unittest.TestCase):
         with patch.dict(guard.run.__globals__, {"log": Mock()}), patch("time.sleep"):
             guard.run()
         guard.stop_mediamtx.assert_not_called()
-        return guard.stop_bridge.call_count
+        return restarts
 
     def test_counter_restarts_at_zero_or_lower_nonzero_after_reconnect(self):
         for reset in ([0], [11], [0, 0, 0, 0, 0]):
@@ -47,6 +55,23 @@ class GuardianTest(unittest.TestCase):
         samples = [(True, 900000000)] * 7 + [(True, n) for n in range(100, 1300, 100)]
         self.assertEqual(self.supervise(samples), 1)
         self.assertEqual(self.supervise([(False, 0)] * 6), 1)
+
+    def test_sustained_outage_leaves_the_native_retry_loop_running_longer(self):
+        self.assertEqual(
+            self.supervisor_restart_samples([(False, 0)] * 66),
+            [6, 18, 42, 66],
+        )
+
+    def test_stable_video_restores_fast_watchdog(self):
+        offline = (False, 0)
+        self.assertEqual(
+            self.supervisor_restart_samples([offline] * 6 + [(True, 10), (True, 20), (True, 30)] + [offline] * 6),
+            [6, 15],
+        )
+        self.assertEqual(
+            self.supervisor_restart_samples([offline] * 6 + [(True, 10)] + [offline] * 12),
+            [6, 19],
+        )
 
     def test_missing_admin_api_is_not_evidence_of_a_stalled_camera(self):
         with patch("urllib.request.urlopen", side_effect=OSError):
