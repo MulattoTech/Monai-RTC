@@ -106,6 +106,13 @@ several related fields together when changing those modes.
 
 ## SD card information
 
+The portal can read card status through the bridge. The official app uses
+Tuya's authenticated P2P camera SDK for the recording calendar, daily clips
+and playback. The native LAN bridge still needs verified date queries and
+replies, timestamp semantics, and a playback stream lifecycle before it can
+offer those workflows. A ready card alone gives no information about dates
+with recordings. [Tuya memory card recording](https://developer.tuya.com/en/docs/app-development/ipc-key-sample-sd-playback?id=Kdmyzlv497uqo)
+
 The Camera settings panel shows SD card status and capacity when the camera
 reports them. Recording and mode can be changed only when the bridge reports
 those fields as editable. Status and capacity are read-only. Clip search and
