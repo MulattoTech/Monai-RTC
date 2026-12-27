@@ -32,9 +32,9 @@ window.MediaMTXWebRTCReader = class {
 };
 """
 
-def serve_ready_camera(page):
+def serve_ready_camera(page, reader=READER):
     page.route('**/api/stream-state', lambda route: route.fulfill(json={'ready': True}))
-    page.route('**/reader.js', lambda route: route.fulfill(body=READER, content_type='text/javascript'))
+    page.route('**/reader.js', lambda route: route.fulfill(body=reader, content_type='text/javascript'))
 
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
@@ -938,13 +938,38 @@ class WebViews(unittest.TestCase):
                         Object.defineProperty(navigator, 'canShare', {value: ({files}) => allowSharing && files.length === 1});
                         Object.defineProperty(navigator, 'share', {value: async ({files}) => {
                             const file = files[0];
+                            window.sharedFile = file;
                             shareCalls.push({name:file.name, type:file.type, size:file.size});
                             if (window.shareError) throw new DOMException('Sharing not completed', window.shareError);
                         }});
+                        window.captureCorners = image => {
+                            const canvas = document.createElement('canvas');
+                            canvas.width = image.videoWidth || image.width;
+                            canvas.height = image.videoHeight || image.height;
+                            const ctx = canvas.getContext('2d');
+                            ctx.drawImage(image, 0, 0);
+                            const isBlue = ([r, g, b]) => b > 180 && r < 60 && g < 60;
+                            const isRed = ([r, g, b]) => r > 180 && b < 60 && g < 60;
+                            return [canvas.width, canvas.height,
+                                isBlue(ctx.getImageData(32, 32, 1, 1).data),
+                                isRed(ctx.getImageData(canvas.width - 32, canvas.height - 32, 1, 1).data)];
+                        };
                     })();""")
-                    serve_ready_camera(page)
+                    # Asymmetric, already-rotated source frames retain their orientation in both exports.
+                    reader = READER.replace('() => ctx.fillRect(0, 0, 640, 360)', """() => {
+                        ctx.fillStyle = 'black';
+                        ctx.fillRect(0, 0, 640, 360);
+                        ctx.fillStyle = 'blue';
+                        ctx.fillRect(0, 0, 160, 90);
+                        ctx.fillStyle = 'red';
+                        ctx.fillRect(480, 270, 160, 90);
+                    }""")
+                    serve_ready_camera(page, reader=reader)
+                    page.set_viewport_size({'width': 390, 'height': 844})
                     page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
                     page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.5")
+                    page.get_by_role('button', name='Close-up', exact=True).click()
+                    self.assertEqual(page.get_by_role('button', name='Close-up', exact=True).get_attribute('aria-pressed'), 'true')
                     with page.expect_download() as still:
                         page.get_by_role('button', name='Snapshot', exact=True).click()
                     self.assertEqual(page.evaluate('shareCalls.length'), 0)
@@ -953,6 +978,9 @@ class WebViews(unittest.TestCase):
                     self.assertEqual(snapshot['name'], still.value.suggested_filename)
                     self.assertEqual(snapshot['type'], 'image/png')
                     self.assertGreater(snapshot['size'], 0)
+                    self.assertEqual(page.evaluate('async () => captureCorners(await createImageBitmap(sharedFile))'),
+                                     [640, 360, True, True])
+                    page.set_viewport_size({'width': 844, 'height': 390})
                     page.get_by_role('button', name='Record', exact=True).click()
                     page.get_by_role('button', name='Stop recording').wait_for()
                     page.wait_for_timeout(1400)
@@ -966,6 +994,8 @@ class WebViews(unittest.TestCase):
                       const clip=document.querySelector('#clip');
                       return !clip.seeking && Math.abs(clip.currentTime - 0.65) < 0.15;
                     }""")
+                    self.assertEqual(page.evaluate("captureCorners(document.querySelector('#clip'))"),
+                                     [640, 360, True, True])
                     save = page.get_by_role('link', name='Save clip')
                     preview_url = save.get_attribute('href')
                     self.assertEqual(page.evaluate('shareCalls.length'), 1)
