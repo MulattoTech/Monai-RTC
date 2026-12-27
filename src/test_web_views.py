@@ -31,9 +31,52 @@ window.MediaMTXWebRTCReader = class {
 };
 """
 
+def serve_ready_camera(page):
+    page.route('**/api/stream-state', lambda route: route.fulfill(json={'ready': True}))
+    page.route('**/reader.js', lambda route: route.fulfill(body=READER, content_type='text/javascript'))
+
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_webrtc_waits_for_camera_feed_then_recovers(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page()
+                    page.set_default_timeout(8000)
+                    ready, checks = False, []
+
+                    def stream_state(route):
+                        checks.append(ready)
+                        route.fulfill(json={'ready': ready})
+
+                    page.route('**/api/stream-state', stream_state)
+                    page.route('**/reader.js', lambda route: route.fulfill(
+                        content_type='text/javascript', body=READER + """
+                        const Reader = window.MediaMTXWebRTCReader;
+                        window.readerAttempts = 0;
+                        window.MediaMTXWebRTCReader = class {
+                          constructor(options) {
+                            ++window.readerAttempts;
+                            this.reader = new Reader(options);
+                          }
+                          close() { this.reader?.close(); }
+                        };
+                        """))
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.get_by_text('The bridge is waiting for the camera.', exact=False).wait_for()
+                    page.wait_for_timeout(1800)
+                    self.assertGreaterEqual(len(checks), 2)
+                    self.assertEqual(page.evaluate('window.readerAttempts'), 0)
+                    ready = True
+                    page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.2")
+                    self.assertEqual(page.locator('#status').text_content(), 'LIVE')
+                    self.assertEqual(page.evaluate('window.readerAttempts'), 1)
+            finally:
+                server.shutdown()
+
     def test_buffered_viewer_preserves_overlays_after_ingest_recovers(self):
         try:
             ffmpeg = find_media_tool('ffmpeg')
@@ -81,7 +124,7 @@ class WebViews(unittest.TestCase):
                 with pw.chromium.launch(channel='chrome', headless=True) as browser:
                     page = browser.new_page(viewport={'width': 390, 'height': 844})
                     page.set_default_timeout(5000)
-                    page.route('**/reader.js', lambda route: route.fulfill(body=READER, content_type='text/javascript'))
+                    serve_ready_camera(page)
                     page.route('**/api/detections', lambda route: route.fulfill(
                         json={'online': False, 'ttl': 0, 'boxes': []}))
                     reported, writes, reject = False, [], False
@@ -143,7 +186,7 @@ class WebViews(unittest.TestCase):
                 with pw.chromium.launch(channel='chrome', headless=True) as browser:
                     page = browser.new_page()
                     page.set_default_timeout(6000)
-                    page.route('**/reader.js', lambda route: route.fulfill(body=READER, content_type='text/javascript'))
+                    serve_ready_camera(page)
                     page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
                     page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.5")
                     page.get_by_role('button', name='Record', exact=True).click()
@@ -173,7 +216,7 @@ class WebViews(unittest.TestCase):
                     page = browser.new_page(viewport={'width': 390, 'height': 840})
                     page.set_default_timeout(5000)
                     page.add_init_script("Object.defineProperty(document, 'fullscreenEnabled', {value:false})")
-                    page.route('**/reader.js', lambda route: route.fulfill(body=READER, content_type='text/javascript'))
+                    serve_ready_camera(page)
                     page.route('**/api/detections', lambda route: route.fulfill(json={
                         'online': True, 'ttl': 400, 'boxes': [[1000, 2000, 3000, 5000]],
                         'people': [[6000, 2000, 8000, 8000, [[6000, 2000], [8000, 6000], [6500, 8000]]]],
@@ -231,7 +274,7 @@ class WebViews(unittest.TestCase):
                   });
                 };
                 """)
-                page.route('**/reader.js', lambda r: r.fulfill(body=READER, content_type='text/javascript'))
+                serve_ready_camera(page)
                 boxes = [[1000, 2000, 3000, 5000]]
                 page.route('**/api/detections', lambda r: r.fulfill(
                     json={'online': True, 'ttl': 450, 'boxes': boxes}))
@@ -276,7 +319,7 @@ class WebViews(unittest.TestCase):
                 page.set_default_timeout(7000)
                 errors = []
                 page.on('pageerror', lambda error: errors.append(error.message))
-                page.route('**/reader.js', lambda route: route.fulfill(body=READER, content_type='text/javascript'))
+                serve_ready_camera(page)
                 boxes = [[1000, 2000, 3000, 5000]]
                 page.route('**/api/detections', lambda route: route.fulfill(
                     json={'online': True, 'ttl': 450, 'boxes': boxes, 'people': [[2000, 2400, 4200, 5800]]}))

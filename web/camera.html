@@ -630,8 +630,9 @@ body.player-expanded{overflow:hidden}
     let plainHttp = false;
     let timedFailures = 0;
     let leaving = false;
-    function retryBuffered(reason) {
-      if (leaving || retryTimer || transport.value !== 'http') return;
+    let waitForCamera = false;
+    function retryStream(reason) {
+      if (leaving || retryTimer) return;
       const attempt = generation;
       video.dispatchEvent(new Event('monai-reset'));
       if (!lastFrameAt && video.dataset.view) timedFailures++;
@@ -753,12 +754,14 @@ body.player-expanded{overflow:hidden}
 
     video.addEventListener('waiting', () => setStatus('BUFFERING', 'Waiting for camera frames…'));
     video.addEventListener('error', () => {
-      if (transport.value === 'http' && video.hasAttribute('src')) retryBuffered();
+      if (transport.value === 'http' && video.hasAttribute('src')) retryStream();
       else setStatus('ERROR', 'Playback failed. Try 480p or reconnect.');
     });
-    video.addEventListener('ended', retryBuffered);
+    video.addEventListener('ended', () => {
+      if (transport.value === 'http') retryStream();
+    });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden || leaving || transport.value !== 'http' || retryTimer) return;
+      if (document.hidden || leaving || retryTimer || (transport.value !== 'http' && !waitForCamera)) return;
       if (video.ended || video.error || (lastFrameAt === 0 && !video.hasAttribute('src'))) {
         reloadStream(true);
       }
@@ -770,6 +773,22 @@ body.player-expanded{overflow:hidden}
       if (gap > 9000) reloadStream(true);
       else if (gap > 2200) setStatus('BUFFERING', 'Waiting for camera frames…');
     }, 1500);
+
+    async function cameraReady() {
+      try {
+        const reply = await fetch('/api/stream-state', {
+          cache: 'no-store', signal: AbortSignal.timeout(2200)
+        });
+        if (reply.ok) return (await reply.json()).ready;
+      } catch {}
+      return null;
+    }
+
+    function waitForCameraFeed() {
+      waitForCamera = true;
+      resolution.textContent = 'No camera feed';
+      retryStream('The bridge is waiting for the camera.');
+    }
 
     async function reloadStream(automatic = false) {
       clearTimeout(retryTimer);
@@ -795,22 +814,16 @@ body.player-expanded{overflow:hidden}
       setStatus('CONNECTING', 'Connecting to camera…');
 
       const buffered = transport.value === 'http';
-      if (buffered && sameOrigin) {
-        let ready = null;
-        try {
-          const reply = await fetch('/api/stream-state', {
-            cache:'no-store', signal:AbortSignal.timeout(2200)
-          });
-          if (reply.ok) ready = (await reply.json()).ready;
-        } catch {}
+      if (sameOrigin) {
+        const ready = await cameraReady();
         if (current !== generation || leaving) return;
         if (ready === false) {
           plainHttp = false;
           timedFailures = 0;
-          resolution.textContent = 'No camera feed';
-          retryBuffered('The bridge is waiting for the camera.');
+          waitForCameraFeed();
           return;
         }
+        waitForCamera = false;
         if (timedFailures >= 2) plainHttp = true;
       }
       const timed = buffered && !plainHttp && document.documentElement.hasAttribute('data-timed');
@@ -831,7 +844,7 @@ body.player-expanded{overflow:hidden}
         video.play().catch(error => {
           if (current !== generation) return;
           if (error.name === 'NotAllowedError') setStatus('PAUSED', 'Tap play to start video.');
-          else if (video.error) retryBuffered();
+          else if (video.error) retryStream();
         });
         return;
       }
@@ -846,10 +859,18 @@ body.player-expanded{overflow:hidden}
 
       reader = new MediaMTXWebRTCReader({
         url: `${base}/${quality.value}/whep`,
-        onError: error => {
+        onError: async error => {
           if (current !== generation) return;
+          const lastFrameBeforeCheck = lastFrameAt;
           video.dispatchEvent(new Event('monai-reset'));
           setStatus('RECONNECTING', error);
+          if (!sameOrigin || (await cameraReady()) !== false || current !== generation ||
+              leaving || !reader || lastFrameAt !== lastFrameBeforeCheck) return;
+          reader.close();
+          reader = null;
+          video.srcObject = null;
+          lastFrameAt = 0;
+          waitForCameraFeed();
         },
         onTrack: event => {
           if (current !== generation) return;
