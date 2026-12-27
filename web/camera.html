@@ -71,6 +71,8 @@ p{font-size:14px;color:var(--muted);line-height:1.5;margin:9px 0 15px}
 .view-choices svg{width:34px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 .line,summary{border-top:1px solid var(--line);min-height:58px;justify-content:space-between;gap:8px;font-size:15px;font-weight:500}
 .line strong{font-weight:500}
+#camera-controls button[aria-pressed="true"]{background:#33517a;border-color:var(--accent)}
+
 .listen-level{display:flex;align-items:center;gap:8px;min-width:0}
 .listen-level input{width:clamp(66px,12vw,112px);accent-color:var(--accent)}
 .listen-level output{min-width:3ch;text-align:right;font-variant-numeric:tabular-nums}
@@ -201,7 +203,8 @@ body.player-expanded{overflow:hidden}
           <p>Each tap moves the camera one short step.</p>
           <h3>Camera resolution</h3>
           <div class="row"><button data-action="2">480p</button><button data-action="4">1080p</button><button data-action="8">4K</button></div>
-          <p>Changing resolution reconnects everyone watching.</p>
+          <p id="requested-quality" role="status">Reading camera resolution…</p>
+          <p>Changing camera resolution reconnects everyone watching. Playback quality affects this screen only.</p>
           <p id="control-result" role="status"></p>
         </div>
         <p id="local-only">Sign in to a viewer with camera controls enabled to pan, tilt or change device settings.</p>
@@ -531,6 +534,29 @@ body.player-expanded{overflow:hidden}
       const controls = document.querySelector('#camera-controls');
       const feedback = document.querySelector('#control-result');
       const buttons = controls.querySelectorAll('[data-action]');
+      const qualityButtons = controls.querySelectorAll('.row [data-action]');
+      const requestedQuality = document.querySelector('#requested-quality');
+      let qualitySequence = 0;
+
+      async function readCameraQuality() {
+        const sequence = ++qualitySequence;
+        for (const button of qualityButtons) button.removeAttribute('aria-pressed');
+        requestedQuality.textContent = 'Reading camera resolution…';
+        try {
+          const reply = await fetch('/api/quality', {cache:'no-store'});
+          if (!reply.ok) throw new Error();
+          const data = await reply.json();
+          if (sequence !== qualitySequence) return;
+          const active = Array.from(qualityButtons).find(button => Number(button.dataset.action) === data.requestedClarity);
+          if (!active) throw new Error();
+          for (const button of qualityButtons) button.setAttribute('aria-pressed', String(button === active));
+          requestedQuality.textContent = 'Camera requested ' + active.textContent.trim() + '. See the player for its decoded resolution.';
+        } catch {
+          if (sequence === qualitySequence) requestedQuality.textContent = 'Camera resolution could not be read.';
+        }
+      }
+
+      document.querySelector('[data-panel="camera"]').addEventListener('click', readCameraQuality);
       controls.hidden = false;
       document.querySelector('#local-only').hidden = true;
       controls.addEventListener('click', async event => {
@@ -552,9 +578,12 @@ body.player-expanded{overflow:hidden}
             return;
           }
           if (!response.ok) throw new Error();
-          feedback.textContent = response.status === 202
-            ? 'Quality requested. Check the resolution after reconnect.'
-            : 'Camera acknowledged movement and stop.';
+          if (response.status === 202) {
+            feedback.textContent = 'Quality requested. Check the resolution after reconnect.';
+            await readCameraQuality();
+          } else {
+            feedback.textContent = 'Camera acknowledged movement and stop.';
+          }
         } catch {
           feedback.textContent = 'Camera control unconfirmed. Check the live view.';
         } finally {

@@ -12,7 +12,7 @@ The viewer uses the existing loopback RTSP server on 8554 and WebRTC server on 9
 The default process rejects forwarded requests. Never publish this port, the raw MediaMTX services, or the desktop control endpoint.
 
 For optional local controls, append `--camera-ip <private-camera-ip>` with an updated native bridge already running.
-Use the 127.0.0.1 URL. A direction sends one 150 ms native PTZ nudge. Changing camera clarity affects all viewers. A successful request only means the bridge accepted it. Check the decoded resolution afterwards. The browser quality selector switches relays without changing camera configuration.
+Use the 127.0.0.1 URL. A direction sends one 150 ms native PTZ nudge. Changing camera clarity affects all viewers. A successful request only means the bridge accepted it. Check the decoded resolution afterwards. The camera panel shows the requested source setting. The player reports the decoded dimensions. The playback quality selector switches relays without changing camera configuration.
 
 When a native session drops, the bridge retries after 250 ms. Repeated failures
 back off to one attempt every eight seconds. Five seconds of advancing video

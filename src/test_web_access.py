@@ -41,7 +41,7 @@ class OriginTests(unittest.TestCase):
                 self.assertEqual(code, 200)
                 self.assertIn(b'data-local-gateway data-buffered-only>', source)
                 self.assertNotIn(b'data-local-gateway data-controls>', source)
-                for path in ('/api/detections', '/api/settings', '/qrcode.png', '/live/other.mp4'):
+                for path in ('/api/detections', '/api/settings', '/api/quality', '/qrcode.png', '/live/other.mp4'):
                     self.assertEqual(request(path, Host=REMOTE_HOST, **{'Cf-Access-Jwt-Assertion': 'fixture'})[0], 404)
                 self.assertEqual(request('/api/control', 'POST', Host=REMOTE_HOST)[0], 403)
             finally:
@@ -67,6 +67,7 @@ class OriginTests(unittest.TestCase):
                 self.assertIn(b'data-lan-view', body)
                 self.assertNotIn(b'data-controls', next(line for line in body.splitlines() if line.startswith(b'<html ')))
                 self.assertEqual(request('/api/settings')[0], 404)
+                self.assertEqual(request('/api/quality')[0], 404)
                 self.assertEqual(request('/api/detections')[0], 404)
                 self.assertEqual(request('/api/control', 'POST')[0], 403)
                 self.assertEqual(request('/api/settings', 'POST')[0], 403)

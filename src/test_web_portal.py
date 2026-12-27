@@ -29,6 +29,38 @@ class PortalTests(unittest.TestCase):
             result.status = 403
             self.assertIsNone(camera_ready())
 
+    def test_quality_readback_requires_controls_and_filters_bridge_reply(self):
+        client_class = http.client.HTTPConnection
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+
+            def read():
+                client = client_class('127.0.0.1', server.server_port, timeout=3)
+                try:
+                    client.request('GET', '/api/quality')
+                    reply = client.getresponse()
+                    return reply.status, reply.read()
+                finally:
+                    client.close()
+
+            try:
+                with patch('web_portal.http.client.HTTPConnection') as connection:
+                    self.assertEqual(read()[0], 403)
+                    connection.assert_not_called()
+                    server.camera_ip = '192.168.1.2'
+                    upstream = connection.return_value.getresponse.return_value
+                    upstream.status = 200
+                    for value in (True, 1, '8', 8.5):
+                        upstream.read.return_value = json.dumps({'requestedClarity': value}).encode()
+                        self.assertEqual(read()[0], 503)
+                    upstream.read.return_value = b'{"requestedClarity":8,"internal":"fixture"}'
+                    status, payload = read()
+                    self.assertEqual(status, 200)
+                    self.assertEqual(json.loads(payload), {'requestedClarity': 8})
+                    connection.return_value.request.assert_called_with('GET', '/quality')
+            finally:
+                server.shutdown()
+
     def test_settings_snapshot(self):
         client_class = http.client.HTTPConnection
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:

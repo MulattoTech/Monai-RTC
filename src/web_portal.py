@@ -545,6 +545,24 @@ class Portal(BaseHTTPRequestHandler):
             if locked:
                 self.server.control_lock.release()
 
+    def read_requested_quality(self):
+        """Return the bridge's requested source quality, independent of display size."""
+        conn = http.client.HTTPConnection('127.0.0.1', 10001, timeout=2)
+        try:
+            conn.request('GET', '/quality')
+            up = conn.getresponse()
+            if up.status == 200:
+                data = up.read(257)
+                report = json.loads(data) if len(data) <= 256 else None
+                value = report.get('requestedClarity') if isinstance(report, dict) else None
+                if type(value) is int and value in (2, 4, 8):
+                    return value
+        except (http.client.HTTPException, OSError, ValueError):
+            pass
+        finally:
+            conn.close()
+        return None
+
     def do_GET(self):
         path, _, query = self.path.partition('?')
         frames = FRAME_ROUTE.fullmatch(self.path)
@@ -552,7 +570,7 @@ class Portal(BaseHTTPRequestHandler):
         if self.expires or lan_view:
             if path in ('/', '/index.html'):
                 path = '/camera.html'
-            if not frames and path not in VIEWER_PATHS and not (path == '/api/settings' and self.control_origin()):
+            if not frames and path not in VIEWER_PATHS and not (path in ('/api/settings', '/api/quality') and self.control_origin()):
                 self.send_error(404)
                 return
         stream = re.fullmatch(r'/live/(MonaiBabyCameraBrowser|MonaiBabyCamera480)\.mp4', path)
@@ -573,6 +591,16 @@ class Portal(BaseHTTPRequestHandler):
             mime = 'application/json'
         elif path == '/api/stream-state':
             body = json.dumps({'ready': camera_ready()}).encode()
+            mime = 'application/json'
+        elif path == '/api/quality':
+            if not self.control_origin():
+                self.send_error(403)
+                return
+            clarity = self.read_requested_quality()
+            if clarity is None:
+                self.send_error(503)
+                return
+            body = json.dumps({'requestedClarity': clarity}).encode()
             mime = 'application/json'
         elif path == '/api/settings':
             return self.forward_settings()

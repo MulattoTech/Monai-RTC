@@ -108,8 +108,12 @@ class WebViews(unittest.TestCase):
                         })
 
                     page.route('**/api/settings', settings)
+                    page.route('**/api/quality', lambda route: route.fulfill(json={'requestedClarity': 8}))
                     page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
                     page.locator('[data-panel="camera"]').click()
+                    page.wait_for_function("document.querySelector('[data-action=\"8\"]').getAttribute('aria-pressed')==='true'")
+                    self.assertEqual(page.locator('[data-action="4"]').get_attribute('aria-pressed'), 'false')
+                    self.assertIn('See the player', page.locator('#requested-quality').inner_text())
                     page.get_by_text('Camera settings', exact=True).click()
                     watermark = page.get_by_role('checkbox', name='Timestamp watermark')
                     watermark.check()
