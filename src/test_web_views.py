@@ -39,6 +39,40 @@ def serve_ready_camera(page):
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_touch_pinch_applies_a_fractional_crop_and_saves_it(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome') as browser:
+                    page = browser.new_page(has_touch=True, is_mobile=True, viewport={'width': 390, 'height': 844})
+                    serve_ready_camera(page)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.2", timeout=5000)
+                    box = page.locator('.video-wrapper').bounding_box()
+                    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+                    cdp = page.context.new_cdp_session(page)
+
+                    def touch(kind, spread=None):
+                        points = [] if spread is None else [
+                            {'x': x + direction * spread, 'y': y, 'id': i}
+                            for i, direction in enumerate((-1, 1))
+                        ]
+                        cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': points})
+
+                    touch('touchStart', 50)
+                    touch('touchMove', 80)
+                    touch('touchEnd')
+                    zoom = page.locator('#zoom-btn')
+                    page.wait_for_function("document.querySelector('#zoom-btn').textContent === 'Zoom 1.6×'", timeout=3000)
+                    page.once('dialog', lambda dialog: dialog.accept('Pinched view'))
+                    page.locator('#save-view').click()
+                    page.reload()
+                    page.get_by_role('button', name='Pinched view · 1.6×').click()
+                    self.assertEqual(zoom.text_content(), 'Zoom 1.6×')
+            finally:
+                server.shutdown()
+
     def test_screen_wake_lock_recovers_after_a_quick_tab_return(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})

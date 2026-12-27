@@ -51,7 +51,8 @@ h1{font:600 clamp(30px,3vw,42px)/1.2 "Segoe UI Variable Display","Segoe UI",sans
 .player-container,aside,section[aria-label]{background:var(--surface);border-radius:23px;overflow:hidden}
 .video-wrapper{position:relative;aspect-ratio:16/9;overflow:hidden;background:#06080d}
 .camera-plane,.camera-plane video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-.camera-plane[data-zoom]{touch-action:none;cursor:grab}
+.camera-plane{touch-action:none}
+.camera-plane[data-zoom]{cursor:grab}
 .camera-plane[data-zoom] video{pointer-events:none}
 .camera-plane[data-zoom]:active{cursor:grabbing}
 .toolbar{padding:13px 15px;justify-content:space-between;gap:4px}
@@ -179,7 +180,7 @@ body.player-expanded{overflow:hidden}
           <button id="wide" aria-pressed="true"><svg viewBox="0 0 32 24"><rect x="2" y="2" width="28" height="20" rx="4"/><path d="M5 9V5h5m12 0h5v4M5 15v4h5m12 0h5v-4"/></svg>Full room</button>
           <button id="closeup" aria-pressed="false"><svg viewBox="0 0 32 24"><circle cx="14" cy="10" r="7"/><path d="M19 15l7 7M10 10h8m-4-4v8"/></svg>Close-up</button>
         </div>
-        <p id="view-tip">Choose a close-up, then drag the picture to frame a view.</p>
+        <p id="view-tip">Pinch the video to zoom, or choose a close-up and drag to frame a view.</p>
         <div class="line"><strong>Saved views</strong><button id="save-view" class="text-action">Save current</button></div>
         <div id="presets"></div><p id="preset-msg" role="status">Saved on this browser only.</p>
         <label class="line switch"><span>Baby box</span><input type="checkbox" id="show-baby" checked></label>
@@ -270,7 +271,8 @@ body.player-expanded{overflow:hidden}
     const quality = document.getElementById('quality');
     const zoomButton = document.getElementById('zoom-btn');
     const plane = video.parentElement;
-    let zoom = 1, offsetX = 0, offsetY = 0, drag;
+    const touches = new Map();
+    let zoom = 1, offsetX = 0, offsetY = 0, drag, pinch;
     function positionVideo() {
       const width = plane.clientWidth, height = plane.clientHeight;
       const scale = Math.min(width / video.videoWidth, height / video.videoHeight);
@@ -280,22 +282,60 @@ body.player-expanded{overflow:hidden}
       offsetY = Math.min(y, Math.max(-y, offsetY));
       plane.style.transform = 'translate(' + offsetX + 'px,' + offsetY + 'px) scale(' + zoom + ')';
     }
+    function touchGeometry() {
+      const [first, second] = touches.values();
+      const viewport = plane.parentElement.getBoundingClientRect();
+      return {
+        x: (first.x + second.x) / 2 - viewport.left - viewport.width / 2,
+        y: (first.y + second.y) / 2 - viewport.top - viewport.height / 2,
+        distance: Math.hypot(first.x - second.x, first.y - second.y)
+      };
+    }
     plane.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'touch' && video.videoWidth) {
+        if (touches.size === 2) return;
+        touches.set(event.pointerId, {x:event.clientX, y:event.clientY});
+        if (touches.size === 2) {
+          manual();
+          drag = null;
+          const {x, y, distance} = touchGeometry();
+          pinch = {distance:Math.max(distance, 1), zoom, x:(x - offsetX) / zoom, y:(y - offsetY) / zoom};
+          for (const id of touches.keys()) plane.setPointerCapture(id);
+          return;
+        }
+      }
       if (zoom === 1 || !event.isPrimary || event.button !== 0) return;
       manual();
       plane.setPointerCapture(event.pointerId);
       drag = {id:event.pointerId, x:event.clientX - offsetX, y:event.clientY - offsetY};
     });
     plane.addEventListener('pointermove', event => {
+      if (touches.has(event.pointerId)) {
+        touches.set(event.pointerId, {x:event.clientX, y:event.clientY});
+        if (pinch) {
+          const {x, y, distance} = touchGeometry();
+          const factor = Math.min(4, Math.max(1, pinch.zoom * distance / pinch.distance));
+          frameView(factor, x - pinch.x * factor, y - pinch.y * factor);
+          return;
+        }
+      }
       if (event.pointerId !== drag?.id) return;
       offsetX = event.clientX - drag.x;
       offsetY = event.clientY - drag.y;
       positionVideo();
     });
-    plane.addEventListener('lostpointercapture', () => { drag = null; });
+    function finishPointer(event) {
+      if (event.type === 'lostpointercapture' && event.target !== plane) return;
+      if (touches.delete(event.pointerId)) pinch = null;
+      if (event.pointerId === drag?.id) drag = null;
+    }
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      plane.addEventListener(event, finishPointer);
+    }
     let previousWidth = 0, previousHeight = 0;
     new ResizeObserver(() => {
       if (!plane.clientWidth || !plane.clientHeight) return;
+      if (plane.clientWidth !== previousWidth || plane.clientHeight !== previousHeight) pinch = null;
       if (previousWidth && previousHeight) {
         offsetX *= plane.clientWidth / previousWidth;
         offsetY *= plane.clientHeight / previousHeight;
@@ -311,12 +351,13 @@ body.player-expanded{overflow:hidden}
     const personToggle = document.querySelector('#show-person');
     const wide = document.querySelector('#wide');
     const closeup = document.querySelector('#closeup');
+    const zoomLabel = factor => Number(factor.toFixed(2)) + '×';
     function frameView(factor, x = 0, y = 0) {
       zoom = factor;
       offsetX = x;
       offsetY = y;
       plane.toggleAttribute('data-zoom', zoom > 1);
-      zoomButton.textContent = 'Zoom ' + zoom + '×';
+      zoomButton.textContent = 'Zoom ' + zoomLabel(zoom);
       wide.setAttribute('aria-pressed', String(zoom === 1));
       closeup.setAttribute('aria-pressed', String(zoom > 1));
       positionVideo();
@@ -329,7 +370,8 @@ body.player-expanded{overflow:hidden}
     closeup.onclick = () => { manual(); frameView(2); };
     zoomButton.addEventListener('click', () => {
       manual();
-      frameView(zoom === 4 ? 1 : zoom * 2, offsetX * 2, offsetY * 2);
+      const next = zoom < 2 ? 2 : zoom < 4 ? 4 : 1;
+      frameView(next, offsetX * next / zoom, offsetY * next / zoom);
     });
     follow.onchange = () => {
       frameView(1);
@@ -362,7 +404,7 @@ body.player-expanded{overflow:hidden}
     let presets = [];
     try {
       const saved = JSON.parse(localStorage.getItem('monai-views'));
-      if (Array.isArray(saved)) presets = saved.filter(item => item && [1,2,4].includes(item.zoom)
+      if (Array.isArray(saved)) presets = saved.filter(item => item && Number.isFinite(item.zoom) && item.zoom >= 1 && item.zoom <= 4
         && [item.x,item.y].every(Number.isFinite) && typeof item.name === 'string').slice(0,6);
     } catch {}
     function showViews() {
@@ -371,7 +413,7 @@ body.player-expanded{overflow:hidden}
         const row = document.createElement('div');
         row.className = 'row';
         const view = document.createElement('button');
-        view.textContent = item.name + ' · ' + item.zoom + '×';
+        view.textContent = item.name + ' · ' + zoomLabel(item.zoom);
         view.onclick = () => {
           manual();
           frameView(item.zoom, item.x * plane.clientWidth, item.y * plane.clientHeight);
