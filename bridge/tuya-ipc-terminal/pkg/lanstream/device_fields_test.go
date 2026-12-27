@@ -1,0 +1,142 @@
+package lanstream
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+type fakeLiveDevice struct {
+	raw           json.RawMessage
+	writes        int
+	fails, ignore bool
+	queryCount    int
+	dir           string
+}
+
+func (d *fakeLiveDevice) Query(context.Context) (json.RawMessage, error) {
+	d.queryCount++
+	if d.fails {
+		return nil, errors.New("offline")
+	}
+	return d.raw, nil
+}
+func (d *fakeLiveDevice) Set(_ context.Context, id string, value any) error {
+	d.writes++
+	if !d.ignore {
+		points := parsePoints(d.raw)
+		points[id], _ = json.Marshal(value)
+		d.raw, _ = json.Marshal(map[string]any{"dps": points})
+	}
+	return nil
+}
+func (d *fakeLiveDevice) Nudge(_ context.Context, dir string) error {
+	d.dir = dir
+	return nil
+}
+func testSettingsCall(s *cameraSettings, path, body, origin string) (int, string) {
+	r := httptest.NewRequest("POST", "http://127.0.0.1:10001"+path, strings.NewReader(body))
+	r.Header.Set("X-Monai-Control", "desktop")
+	r.Header.Set("Content-Type", "application/json")
+	if origin != "" {
+		r.Header.Set("Origin", origin)
+	}
+	w := httptest.NewRecorder()
+	controlHandler(4, make(chan int, 1), s).ServeHTTP(w, r)
+	return w.Code, w.Body.String()
+}
+
+func TestDeviceFieldsExcludeUnknownValuesAndKeepSiblings(t *testing.T) {
+	raw := []byte(`{"dps":{"101":false,"103":true,"104":true,"108":"0","109":"30000000/25000000/5000000","110":1,"160":51,"250":"{\"detectionOpen\":true,\"humOpen\":false,\"startTime\":\"19:00\",\"sen\":1,\"label\":\"private\",\"other\":9007199254740993}","251":"{\"faceCover\":true,\"faceMiss\":false}","252":"private-value"}}`)
+	p := parsePoints(raw)
+	values := p.values()
+	if values["indicator"] != false || values["watermark"] != true || values["rotate"] != true || values["night"] != "0" || values["volume"] != float64(51) || values["totalKB"] != int64(30000000) || values["sootheStart"] != "19:00" {
+		t.Fatal("mismatched standard camera fields")
+	}
+	id, next, err := p.mutation("coo", false, true)
+	if err != nil || id != "250" || !strings.Contains(next.(string), `"humOpen":true`) || !strings.Contains(next.(string), `"other":9007199254740993`) || !strings.Contains(next.(string), `"label":"private"`) {
+		t.Fatal("changed unrelated fields")
+	}
+	for _, input := range []any{nil, 0, 0.5, "25:00", "8:1", "00:60"} {
+		if _, _, err := p.mutation("sootheStart", "19:00", input); err == nil {
+			t.Fatal("invalid schedule accepted")
+		}
+	}
+	for _, bad := range []string{"0/0/0", "999/1200/200", "1234/private/1", "999/120/1200"} {
+		dp := devicePoints{}
+		dp["109"], _ = json.Marshal(bad)
+		if len(dp.values()) != 0 {
+			t.Fatal("invalid capacity")
+		}
+	}
+	for _, obj := range []any{p.shape(), values} {
+		encoded, _ := json.Marshal(obj)
+		if strings.Contains(string(encoded), "private") {
+			t.Fatal("a private value escaped")
+		}
+	}
+}
+
+func TestLiveSettingsReadCompareAndVerify(t *testing.T) {
+	s := &cameraSettings{}
+	const body = `{"field":"watermark","expected":true,"value":false}`
+	if status, _ := testSettingsCall(s, "/settings", body, ""); status != 503 {
+		t.Fatal("disconnected control accepted")
+	}
+	device := &fakeLiveDevice{raw: []byte(`{"dps":{"104":true,"160":50,"101":false,"105":false}}`)}
+	s.bind(device)
+	for _, bad := range []string{
+		`{"field":"privacy","expected":false,"value":true}`,
+		`{"field":"volume","expected":50,"value":101}`,
+		`{"field":"volume","expected":50,"value":2.2}`,
+		`{"field":"104","expected":false,"value":true}`,
+		`{"field":"watermark","expected":true,"value":0}`,
+		`{"field":"watermark","expected":true,"value":false,"dps":{}}`,
+		body + body,
+	} {
+		if status, _ := testSettingsCall(s, "/settings", bad, ""); status != 400 {
+			t.Fatal("invalid edit accepted")
+		}
+	}
+	if status, _ := testSettingsCall(s, "/settings", body, "https://foreign.invalid"); status != 403 {
+		t.Fatal("origin accepted")
+	}
+	if device.queryCount != 0 || device.writes != 0 {
+		t.Fatal("invalid call reached the camera")
+	}
+	status, result := testSettingsCall(s, "/settings", body, "")
+	if status != 200 || device.writes != 1 || device.queryCount != 2 || !strings.Contains(result, "\"watermark\":false") {
+		t.Fatal("missing readback")
+	}
+	if status, _ := testSettingsCall(s, "/settings", body, ""); status != 409 || device.writes != 1 {
+		t.Fatal("outdated write accepted")
+	}
+	device.fails = true
+	if status, _ := testSettingsCall(s, "/settings", "{}", ""); status != 502 {
+		t.Fatal("query failed open")
+	}
+	s.bind(nil)
+	w := httptest.NewRecorder()
+	s.serve(w)
+	if w.Code != 204 {
+		t.Fatal("old settings after disconnect")
+	}
+}
+
+func TestLiveSettingsAckIsNotReadback(t *testing.T) {
+	d := &fakeLiveDevice{raw: []byte(`{"dps":{"160":31}}`), ignore: true}
+	s := &cameraSettings{}
+	s.bind(d)
+	if status, _ := testSettingsCall(s, "/settings", `{"field":"volume","expected":31,"value":32}`, ""); status != 502 || d.writes != 1 || d.queryCount != 4 {
+		t.Fatal("unverified change reported as successful")
+	}
+	if status, _ := testSettingsCall(s, "/nudge", `{"direction":"up"}`, ""); status != 204 || d.dir != "0" {
+		t.Fatal("missing nudge")
+	}
+	if status, _ := testSettingsCall(s, "/nudge", `{"direction":"5"}`, ""); status != 400 || d.dir != "0" {
+		t.Fatal("arbitrary control allowed")
+	}
+}

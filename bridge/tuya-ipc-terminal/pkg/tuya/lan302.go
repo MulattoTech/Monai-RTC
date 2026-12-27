@@ -63,6 +63,7 @@ type lanFrame struct {
 type Lan302Session struct {
 	// OnInitialStatus consumes the existing DP_QUERY reply during setup only.
 	OnInitialStatus   func(json.RawMessage)
+	live              *LiveDeviceControls
 	offerSessionID    string
 	conn              net.Conn
 	sessionKey        []byte
@@ -623,6 +624,9 @@ func (s *Lan302Session) ReadIPC302(ctx context.Context) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		if s.live != nil && s.live.accept(frame) {
+			continue
+		}
 		if frame.Command == lanCmdStatus || frame.Command == lanCmdHeartbeat {
 			// Tuya cameras may push status or heartbeat replies while IPC_LAN_302 is active.
 			continue
@@ -821,14 +825,17 @@ func (s *Lan302Session) writeCommand(ctx context.Context, command uint32, payloa
 	if s.conn == nil || len(s.sessionKey) != 16 {
 		return errors.New("LAN signaling session is closed")
 	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if deadline, ok := ctx.Deadline(); ok {
 		if err := s.conn.SetWriteDeadline(deadline); err != nil {
 			return err
 		}
 		defer s.conn.SetWriteDeadline(time.Time{})
 	}
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
 	request := lanFrame{Sequence: s.sequence, Command: command, Payload: v35CommandPayload(command, payload)}
 	if err := writeV35Frame(s.conn, request, s.sessionKey); err != nil {
 		return err

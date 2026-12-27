@@ -1,0 +1,196 @@
+package lanstream
+
+import (
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Map only typed, understood device fields. The browser never supplies a DP
+// number, a JSON path, a protocol command, or a complete settings object.
+type settingSpec struct {
+	id, member, kind string
+	writable         bool
+}
+
+var deviceFields = map[string]settingSpec{
+	"indicator":      {"101", "", "bool", true},
+	"rotate":         {"103", "", "bool", true},
+	"watermark":      {"104", "", "bool", true},
+	"privacy":        {"105", "", "bool", false},
+	"night":          {"108", "", "night", true},
+	"volume":         {"160", "", "volume", true},
+	"motionTracking": {"161", "", "bool", true},
+	"cardStatus":     {"110", "", "card", false},
+	"cardRecording":  {"150", "", "bool", true},
+	"cardMode":       {"151", "", "recording", true},
+	"sleepSchedule":  {"249", "open", "bool", true},
+	"sleepStart":     {"249", "startTime", "clock", true},
+	"sleepEnd":       {"249", "endTime", "clock", true},
+	"cry":            {"250", "detectionOpen", "bool", true},
+	"coo":            {"250", "humOpen", "bool", true},
+	"soothing":       {"250", "comfortOpen", "bool", true},
+	"sootheStart":    {"250", "startTime", "clock", true},
+	"sootheEnd":      {"250", "endTime", "clock", true},
+	"covered":        {"251", "faceCover", "bool", true},
+	"missing":        {"251", "faceMiss", "bool", true},
+}
+
+var clockValue = regexp.MustCompile("^([01][0-9]|2[0-3]):[0-5][0-9]$")
+var storageSize = regexp.MustCompile("^[0-9]{1,11}/[0-9]{1,11}/[0-9]{1,11}$")
+var pointNumber = regexp.MustCompile("^[0-9]{1,3}$")
+var propertyName = regexp.MustCompile("^[a-zA-Z][a-zA-Z_]{0,27}$")
+
+type devicePoints map[string]json.RawMessage
+
+func parsePoints(raw json.RawMessage) devicePoints {
+	var reply struct {
+		DPS  devicePoints
+		Data struct{ DPS devicePoints }
+	}
+	if len(raw) > 65536 || json.Unmarshal(raw, &reply) != nil {
+		return nil
+	}
+	if reply.DPS != nil {
+		return reply.DPS
+	}
+	return reply.Data.DPS
+}
+
+func (p devicePoints) nested(id string) devicePoints {
+	var text string
+	var data devicePoints
+	if json.Unmarshal(p[id], &text) != nil || len(text) > 8192 || json.Unmarshal([]byte(text), &data) != nil {
+		return nil
+	}
+	return data
+}
+
+func (spec settingSpec) valid(value any) bool {
+	switch spec.kind {
+	case "bool":
+		_, ok := value.(bool)
+		return ok
+	case "volume", "card":
+		n, ok := value.(float64)
+		if !ok || n != float64(int(n)) {
+			return false
+		}
+		if spec.kind == "card" {
+			return n >= 1 && n <= 5
+		}
+		return n >= 0 && n <= 100
+	case "clock":
+		text, ok := value.(string)
+		return ok && clockValue.MatchString(text)
+	case "night":
+		return value == "0" || value == "1" || value == "2"
+	case "recording":
+		return value == "1" || value == "2"
+	}
+	return false
+}
+
+func (p devicePoints) values() map[string]any {
+	values := map[string]any{}
+	for name, spec := range deviceFields {
+		data := p[spec.id]
+		if spec.member != "" {
+			data = p.nested(spec.id)[spec.member]
+		}
+		var value any
+		if json.Unmarshal(data, &value) == nil && spec.valid(value) {
+			values[name] = value
+		}
+	}
+	var size string
+	if json.Unmarshal(p["109"], &size) == nil && storageSize.MatchString(size) {
+		parts := strings.Split(size, "/")
+		total, _ := strconv.ParseInt(parts[0], 10, 64)
+		used, _ := strconv.ParseInt(parts[1], 10, 64)
+		free, _ := strconv.ParseInt(parts[2], 10, 64)
+		if total > 0 && used <= total && free <= total && used+free <= total+1024 {
+			values["totalKB"] = total
+			values["usedKB"] = used
+			values["freeKB"] = free
+		}
+	}
+	return values
+}
+
+func (p devicePoints) mutation(field string, expected, next any) (string, any, error) {
+	spec, ok := deviceFields[field]
+	if !ok || !spec.writable || !spec.valid(expected) || !spec.valid(next) || next == expected || (field == "volume" && next == float64(0)) {
+		return "", nil, errors.New("unsupported change")
+	}
+	current, exists := p.values()[field]
+	if !exists || current != expected {
+		return "", nil, errors.New("setting changed or unavailable")
+	}
+	if spec.member == "" {
+		return spec.id, next, nil
+	}
+	object := p.nested(spec.id)
+	if object == nil {
+		return "", nil, errors.New("missing settings object")
+	}
+	encoded, err := json.Marshal(next)
+	if err != nil {
+		return "", nil, err
+	}
+	object[spec.member] = encoded
+	body, err := json.Marshal(object)
+	if err != nil {
+		return "", nil, err
+	}
+	return spec.id, string(body), nil
+}
+
+// Capability diagnostics stay on the bridge. Return structure, not raw
+// messages, identifiers, free text, locations, filenames or media.
+func (p devicePoints) shape() map[string]any {
+	fields := map[string]any{}
+	for id, v := range p {
+		if !pointNumber.MatchString(id) {
+			continue
+		}
+		shape := func(value json.RawMessage) string {
+			if len(value) == 0 {
+				return "absent"
+			}
+			switch value[0] {
+			case '"':
+				var code string
+				if json.Unmarshal(value, &code) == nil && len(code) == 1 && code[0] >= '0' && code[0] <= '9' {
+					return "enum " + code
+				}
+				return "text"
+			case 't', 'f':
+				return "boolean"
+			case '{':
+				return "object"
+			case '[':
+				return "array"
+			default:
+				if len(value) == 1 && value[0] >= '0' && value[0] <= '9' {
+					return "integer " + string(value)
+				}
+				return "other"
+			}
+		}
+		if properties := p.nested(id); len(properties) > 0 {
+			public := map[string]string{}
+			for k, property := range properties {
+				if propertyName.MatchString(k) && len(public) < 24 {
+					public[k] = shape(property)
+				}
+			}
+			fields[id] = public
+		} else {
+			fields[id] = shape(v)
+		}
+	}
+	return fields
+}

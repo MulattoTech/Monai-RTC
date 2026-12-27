@@ -1,0 +1,127 @@
+package tuya
+
+import (
+	"context"
+	"net"
+	"testing"
+	"time"
+)
+
+func TestLiveControlsUseSignalingReader(t *testing.T) {
+	client, camera := net.Pipe()
+	defer client.Close()
+	defer camera.Close()
+	key := []byte("0123456789abcdef")
+	s := &Lan302Session{conn: client, sessionKey: key}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	controls := s.LiveControls(ctx)
+	reads := make(chan error, 1)
+	go func() { _, err := s.ReadIPC302(ctx); reads <- err }()
+	done := make(chan error, 1)
+	go func() {
+		for i, cmd := range []uint32{lanCmdDPQuery, lanCmdControlNew, lanCmdDPQuery} {
+			frame, err := readV35Frame(camera, key)
+			if err != nil {
+				done <- err
+				return
+			}
+			if frame.Command != cmd {
+				t.Errorf("command %d did not match", i)
+			}
+			for _, kind := range []uint32{lanCmdStatus, lanCmdHeartbeat, cmd} {
+				payload := []byte{0, 0, 0, 0}
+				if kind == lanCmdDPQuery {
+					payload = append(payload, []byte(`{"dps":{"104":true}}`)...)
+				}
+				if err := writeV35Frame(camera, lanFrame{Command: kind, Payload: payload}, key); err != nil {
+					done <- err
+					return
+				}
+			}
+		}
+		done <- writeV35Frame(camera, lanFrame{Command: lanCmdIPC302, Payload: []byte{0, 0, 0, 0, '{', '}'}}, key)
+	}()
+	for i := 0; i < 2; i++ {
+		raw, err := controls.Query(ctx)
+		if err != nil || string(raw) != `{"dps":{"104":true}}` {
+			t.Fatal("query failed", err)
+		}
+		if i == 0 {
+			if err := controls.Set(ctx, "104", true); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reads; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLiveControlLateReplyCannotCompleteNextRequest(t *testing.T) {
+	client, camera := net.Pipe()
+	defer client.Close()
+	defer camera.Close()
+	key := []byte("0123456789abcdef")
+	s := &Lan302Session{conn: client, sessionKey: key}
+	lifetime, stop := context.WithCancel(context.Background())
+	defer stop()
+	controls := s.LiveControls(lifetime)
+	ctx, cancel := context.WithCancel(lifetime)
+	go func() { _, _ = readV35Frame(camera, key); cancel() }()
+	if _, err := controls.Query(ctx); err == nil {
+		t.Fatal("cancellation ignored")
+	}
+	timeout, end := context.WithTimeout(context.Background(), time.Second)
+	defer end()
+	if _, err := controls.Query(timeout); err == nil || timeout.Err() != nil {
+		t.Fatal("operation allowed before old reply drained")
+	}
+	if !controls.accept(lanFrame{Command: lanCmdDPQuery, Payload: []byte{0, 0, 0, 0, '{', '}'}}) {
+		t.Fatal("late response not consumed")
+	}
+	stop()
+	if _, err := controls.Query(timeout); err == nil || timeout.Err() != nil {
+		t.Fatal("closed session accepted a command")
+	}
+}
+
+func TestLiveNudgeStopsEvenBeforeFirstAcknowledgement(t *testing.T) {
+	client, camera := net.Pipe()
+	defer client.Close()
+	defer camera.Close()
+	key := []byte("0123456789abcdef")
+	s := &Lan302Session{conn: client, sessionKey: key}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	controls := s.LiveControls(ctx)
+	go s.ReadIPC302(ctx)
+	go func() {
+		for i, id := range []string{"119", "116"} {
+			v, err := readV35Frame(camera, key)
+			if err != nil {
+				return
+			}
+			var value any = "0"
+			if i == 1 {
+				value = true
+			}
+			req, _ := BuildLanDPControl(id, value)
+			if v.Command != lanCmdControlNew || string(v.Payload) != string(req) {
+				t.Errorf("invalid movement step %d", i)
+			}
+		}
+		for i := 0; i < 2; i++ {
+			_ = writeV35Frame(camera, lanFrame{Command: lanCmdControlNew, Payload: []byte{0, 0, 0, 0}}, key)
+		}
+	}()
+	if err := controls.Nudge(ctx, "0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := controls.Nudge(ctx, "5"); err == nil {
+		t.Fatal("unexpected direction accepted")
+	}
+}

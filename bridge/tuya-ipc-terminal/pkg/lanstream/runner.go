@@ -108,7 +108,7 @@ func Run(ctx context.Context, config Config) error {
 	defer session.Close()
 	if config.settings != nil {
 		session.OnInitialStatus = config.settings.update
-		defer config.settings.update(nil)
+		defer config.settings.bind(nil)
 	}
 	// Close the signaling socket on cancellation to release a blocked answer/candidate read.
 	stopClose := make(chan struct{})
@@ -148,6 +148,13 @@ func Run(ctx context.Context, config Config) error {
 		return errors.New("generated LAN media key is not AES-128")
 	}
 
+	// Keep the IPC reader as the only reader of the paired LAN connection.
+	var controls *tuya.LiveDeviceControls
+	if config.settings != nil {
+		lifetime, cancel := context.WithCancel(ctx)
+		defer cancel()
+		controls = session.LiveControls(lifetime)
+	}
 	readErr := make(chan error, 1)
 	go func() {
 		for {
@@ -183,6 +190,9 @@ func Run(ctx context.Context, config Config) error {
 	// This defer runs before clear(mediaKey), closing and joining every media
 	// reader/sender before its session key or publisher can be released.
 	defer stopMedia()
+	if controls != nil {
+		config.settings.bind(controls)
+	}
 	mediaStarted := time.Now()
 	heartbeatTicker := time.NewTicker(5 * time.Second)
 	defer heartbeatTicker.Stop()

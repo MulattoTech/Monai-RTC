@@ -40,13 +40,20 @@ func controlHandler(initial int, updates chan int, settings *cameraSettings) htt
 			settings.serve(w)
 			return
 		}
-		if r.URL.Path != "/quality" {
+		if r.URL.Path == "/capabilities" && r.Method == http.MethodGet && r.Header.Get("X-Monai-Control") == "desktop" {
+			settings.inspect(w)
+			return
+		}
+		if r.URL.Path != "/quality" && r.URL.Path != "/settings" && r.URL.Path != "/nudge" {
 			http.NotFound(w, r)
 			return
 		}
-		mu.Lock()
+		if !mu.TryLock() {
+			http.Error(w, "another camera command is active", http.StatusConflict)
+			return
+		}
 		defer mu.Unlock()
-		if r.Method == "GET" {
+		if r.Method == "GET" && r.URL.Path == "/quality" {
 			json.NewEncoder(w).Encode(map[string]any{"requestedClarity": requested})
 			return
 		}
@@ -57,6 +64,10 @@ func controlHandler(initial int, updates chan int, settings *cameraSettings) htt
 		contentType, _, typeErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if typeErr != nil || contentType != "application/json" || r.Header.Get("X-Monai-Control") != "desktop" {
 			http.Error(w, "JSON required", 415)
+			return
+		}
+		if r.URL.Path != "/quality" {
+			settings.handle(w, r)
 			return
 		}
 		var body struct {
@@ -91,7 +102,7 @@ func RunControlled(ctx context.Context, config Config, address string) error {
 	}
 	updates := make(chan int, 1)
 	config.settings = &cameraSettings{}
-	server := &http.Server{Handler: controlHandler(config.Clarity, updates, config.settings), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second, IdleTimeout: 10 * time.Second}
+	server := &http.Server{Handler: controlHandler(config.Clarity, updates, config.settings), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second, WriteTimeout: 9 * time.Second, IdleTimeout: 10 * time.Second}
 	serverErr := make(chan error, 1)
 	go func() { serverErr <- server.Serve(listener) }()
 	defer server.Close()

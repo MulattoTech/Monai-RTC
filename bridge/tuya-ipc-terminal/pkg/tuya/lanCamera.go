@@ -81,7 +81,7 @@ func (c *LanCameraClient) Connect(timeout time.Duration) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	target := fmt.Sprintf("%s:%d", c.cameraIP, c.port)
+	target := net.JoinHostPort(c.cameraIP, fmt.Sprint(c.port))
 	core.Logger.Info().Msgf("[LAN 302] Connecting to camera TCP %s...", target)
 
 	conn, err := net.DialTimeout("tcp", target, timeout)

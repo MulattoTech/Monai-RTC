@@ -1,59 +1,53 @@
 package lanstream
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"sync"
 	"time"
 )
 
-// Keep only known typed fields. Never retain the raw device response.
+// Only the current signaling session may supply controls. During a reconnect
+// discard its snapshot and reject pending replies from the previous session.
+type liveDevice interface {
+	Query(context.Context) (json.RawMessage, error)
+	Set(context.Context, string, any) error
+	Nudge(context.Context, string) error
+}
+
 type cameraSettings struct {
 	mu     sync.RWMutex
 	seen   time.Time
 	values map[string]any
+	fields map[string]any
+	client liveDevice
+}
+
+func (s *cameraSettings) bind(device liveDevice) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.client = device
+	if device == nil {
+		s.values = nil
+		s.fields = nil
+		s.seen = time.Time{}
+	}
 }
 
 func (s *cameraSettings) update(raw json.RawMessage) {
+	points := parsePoints(raw)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.values = nil
-	var reply struct {
-		DPS  map[string]any
-		Data struct{ DPS map[string]any }
-	}
-	if json.Unmarshal(raw, &reply) != nil {
-		return
-	}
-	dp := reply.DPS
-	if dp == nil {
-		dp = reply.Data.DPS
-	}
-	fields := map[string]any{}
-	if n, ok := dp["160"].(float64); ok && n >= 0 && n <= 100 && n == float64(int(n)) {
-		fields["volume"] = int(n)
-	}
-	if b, ok := dp["104"].(bool); ok {
-		fields["indicator"] = b
-	}
-	for id, names := range map[string]map[string]string{
-		"249": {"open": "sleepSchedule"},
-		"250": {"detectionOpen": "cry", "comfortOpen": "soothing"},
-		"251": {"faceCover": "covered", "faceMiss": "missing"},
-	} {
-		text, ok := dp[id].(string)
-		var data map[string]any
-		if !ok || json.Unmarshal([]byte(text), &data) != nil {
-			continue
-		}
-		for field, label := range names {
-			if b, ok := data[field].(bool); ok {
-				fields[label] = b
-			}
-		}
-	}
+	s.store(points)
+}
+
+func (s *cameraSettings) store(p devicePoints) {
+	s.values = p.values()
+	s.fields = p.shape()
 	s.seen = time.Now().UTC()
-	s.values = fields
 }
 
 func (s *cameraSettings) serve(w http.ResponseWriter) {
@@ -63,5 +57,130 @@ func (s *cameraSettings) serve(w http.ResponseWriter) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	json.NewEncoder(w).Encode(map[string]any{"at": s.seen, "values": s.values})
+	var editable []string
+	if s.client != nil {
+		for name := range s.values {
+			if deviceFields[name].writable {
+				editable = append(editable, name)
+			}
+		}
+	}
+	json.NewEncoder(w).Encode(map[string]any{"at": s.seen, "values": s.values, "editable": editable, "connected": s.client != nil})
+}
+
+func (s *cameraSettings) inspect(w http.ResponseWriter) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.client == nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	json.NewEncoder(w).Encode(s.fields)
+}
+
+func (s *cameraSettings) refresh(ctx context.Context, client liveDevice) (devicePoints, error) {
+	raw, err := client.Query(ctx)
+	p := parsePoints(raw)
+	if err != nil || len(p) == 0 {
+		return nil, errors.New("camera status unavailable")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client != client {
+		return nil, errors.New("camera reconnected")
+	}
+	s.store(p)
+	return p, nil
+}
+
+func decodeRequest(w http.ResponseWriter, r *http.Request, into any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 384))
+	dec.DisallowUnknownFields()
+	return dec.Decode(into) == nil && dec.Decode(new(any)) == io.EOF
+}
+
+func (s *cameraSettings) handle(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	client := s.client
+	s.mu.RUnlock()
+	if client == nil {
+		http.Error(w, "waiting for camera", 503)
+		return
+	}
+	if r.URL.Path == "/nudge" {
+		var move struct{ Direction string }
+		if !decodeRequest(w, r, &move) {
+			http.Error(w, "invalid direction", 400)
+			return
+		}
+		dir, ok := map[string]string{"up": "0", "right": "2", "down": "4", "left": "6"}[move.Direction]
+		if !ok {
+			http.Error(w, "invalid direction", 400)
+			return
+		}
+		if client.Nudge(r.Context(), dir) != nil {
+			http.Error(w, "movement or stop unconfirmed", 502)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	var edit struct {
+		Field    string `json:"field"`
+		Expected any    `json:"expected"`
+		Value    any    `json:"value"`
+	}
+	if !decodeRequest(w, r, &edit) {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+	if edit.Field == "" && (edit.Expected != nil || edit.Value != nil) {
+		http.Error(w, "setting required", 400)
+		return
+	}
+	if edit.Field != "" {
+		spec, ok := deviceFields[edit.Field]
+		if !ok || !spec.writable || !spec.valid(edit.Expected) || !spec.valid(edit.Value) || edit.Expected == edit.Value || (edit.Field == "volume" && edit.Value == float64(0)) {
+			http.Error(w, "unsupported setting", 400)
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 7*time.Second)
+	defer cancel()
+	before, err := s.refresh(ctx, client)
+	if err != nil {
+		http.Error(w, "camera did not report settings", 502)
+		return
+	}
+	if edit.Field == "" {
+		s.serve(w)
+		return
+	}
+	id, payload, err := before.mutation(edit.Field, edit.Expected, edit.Value)
+	if err != nil {
+		http.Error(w, "state changed; read the camera again", 409)
+		return
+	}
+	if err = client.Set(ctx, id, payload); err != nil {
+		http.Error(w, "change not acknowledged; check the camera", 502)
+		return
+	}
+	// Only read after the write. A transport ACK is never a verified setting.
+	for _, delay := range []time.Duration{180 * time.Millisecond, 500 * time.Millisecond, 950 * time.Millisecond} {
+		select {
+		case <-ctx.Done():
+			http.Error(w, "readback interrupted", 504)
+			return
+		case <-time.After(delay):
+		}
+		after, err := s.refresh(ctx, client)
+		if err != nil {
+			break
+		}
+		if value, ok := after.values()[edit.Field]; ok && value == edit.Value {
+			s.serve(w)
+			return
+		}
+	}
+	http.Error(w, "camera did not confirm this setting", 502)
 }
