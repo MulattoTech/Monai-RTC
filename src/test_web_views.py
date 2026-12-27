@@ -1,9 +1,11 @@
 """Browser regression using only a generated canvas stream and synthetic rectangles."""
+import ipaddress
 import os
+import subprocess
 from pathlib import Path
 import threading
 import unittest
-from web_portal import Portal, ThreadingHTTPServer
+from web_portal import Portal, ThreadingHTTPServer, find_media_tool
 
 try:
     from playwright.sync_api import sync_playwright
@@ -31,6 +33,43 @@ window.MediaMTXWebRTCReader = class {
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_buffered_viewer_preserves_overlays_after_ingest_recovers(self):
+        try:
+            ffmpeg = find_media_tool('ffmpeg')
+        except FileNotFoundError:
+            self.skipTest('Requires FFmpeg')
+        video = subprocess.check_output([
+            ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=15',
+            '-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+            '-movflags', 'empty_moov+frag_keyframe', '-f', 'mp4', 'pipe:1',
+        ], timeout=10)
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.lan_network = ipaddress.IPv4Network('127.0.0.0/8')
+            server.metadata = object()  # Playback and metadata responses are intercepted below.
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page()
+                    page.set_default_timeout(6000)
+                    ready, requests = False, []
+                    page.route('**/api/stream-state', lambda route: route.fulfill(json={'ready': ready}))
+                    page.route('**/api/frames/**', lambda route: route.fulfill(json={'frames': []}))
+
+                    def stream(route):
+                        requests.append(route.request.url)
+                        route.fulfill(body=video, content_type='video/mp4')
+
+                    page.route('**/live/**', stream)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/')
+                    page.get_by_text('The bridge is waiting for the camera.', exact=False).wait_for()
+                    self.assertEqual(requests, [])
+                    ready = True
+                    page.wait_for_function("document.querySelector('video').currentTime > 0.2")
+                    self.assertIn('?view=', requests[0])
+                    self.assertTrue(page.locator('#show-person').is_enabled())
+            finally:
+                server.shutdown()
+
     def test_camera_settings_edit_and_conflict(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.camera_ip = '192.168.1.2'

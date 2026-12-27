@@ -543,13 +543,15 @@ section[aria-label]{padding:12px}
     let reader, lastFrameAt = 0, generation = 0;
     let retryTimer, retryDelay = 1500;
     let plainHttp = false;
+    let timedFailures = 0;
     let leaving = false;
-    function retryBuffered() {
+    function retryBuffered(reason) {
       if (leaving || retryTimer || transport.value !== 'http') return;
       const attempt = generation;
       video.dispatchEvent(new Event('monai-reset'));
-      if (!lastFrameAt && video.dataset.view) plainHttp = true;
-      setStatus('RECONNECTING', 'Video stopped. Retrying in ' + Math.ceil(retryDelay / 1000) + ' s…');
+      if (!lastFrameAt && video.dataset.view) timedFailures++;
+      const detail = typeof reason === 'string' ? reason : 'Video stopped.';
+      setStatus('RECONNECTING', detail + ' Retrying in ' + Math.ceil(retryDelay / 1000) + ' s…');
       retryTimer = setTimeout(() => {
         retryTimer = null;
         if (attempt === generation && !leaving && !document.hidden) reloadStream(true);
@@ -586,6 +588,7 @@ section[aria-label]{padding:12px}
       if (video.paused || (!video.srcObject && !video.src) || video.readyState < 2) return;
       lastFrameAt = Date.now();
       retryDelay = 1500;
+      if (video.dataset.view) timedFailures = 0;
       if (video.videoWidth) {
         const dimensions = `${video.videoWidth} × ${video.videoHeight}`;
         if (resolution.textContent !== dimensions) resolution.textContent = dimensions;
@@ -646,7 +649,10 @@ section[aria-label]{padding:12px}
     });
     video.addEventListener('ended', retryBuffered);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && (video.ended || video.error)) retryBuffered();
+      if (document.hidden || leaving || transport.value !== 'http' || retryTimer) return;
+      if (video.ended || video.error || (lastFrameAt === 0 && !video.hasAttribute('src'))) {
+        reloadStream(true);
+      }
     });
 
     setInterval(() => {
@@ -656,11 +662,12 @@ section[aria-label]{padding:12px}
       else if (gap > 2200) setStatus('BUFFERING', 'Waiting for camera frames…');
     }, 1500);
 
-    function reloadStream(automatic = false) {
+    async function reloadStream(automatic = false) {
       clearTimeout(retryTimer);
       retryTimer = null;
       if (!automatic) {
         plainHttp = false;
+        timedFailures = 0;
         retryDelay = 1500;
       }
       const current = ++generation;
@@ -679,6 +686,24 @@ section[aria-label]{padding:12px}
       setStatus('CONNECTING', 'Connecting to camera…');
 
       const buffered = transport.value === 'http';
+      if (buffered && sameOrigin) {
+        let ready = null;
+        try {
+          const reply = await fetch('/api/stream-state', {
+            cache:'no-store', signal:AbortSignal.timeout(2200)
+          });
+          if (reply.ok) ready = (await reply.json()).ready;
+        } catch {}
+        if (current !== generation || leaving) return;
+        if (ready === false) {
+          plainHttp = false;
+          timedFailures = 0;
+          resolution.textContent = 'No camera feed';
+          retryBuffered('The bridge is waiting for the camera.');
+          return;
+        }
+        if (timedFailures >= 2) plainHttp = true;
+      }
       const timed = buffered && !plainHttp && document.documentElement.hasAttribute('data-timed');
       const withoutBoxes = buffered && !timed;
       boxToggle.disabled = personToggle.disabled = withoutBoxes;

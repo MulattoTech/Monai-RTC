@@ -74,6 +74,8 @@ The player, detections and camera controls run without ADB or an open Monai app.
 
 ## Media behavior
 
+Buffered viewers check the ingest before opening video. If the bridge is waiting for the camera, the player shows that state and retries with increasing delays. A known outage preserves the synchronized overlay path when the feed returns. After repeated playback failures with an available or unknown ingest state, the player can fall back to video without overlays. Select Reconnect to retry synchronized playback.
+
 - WebRTC supports mute, digital zoom, fullscreen, local snapshots and recording with a five-minute limit. Clips include the camera audio track when available even if listening is muted. Save before leaving or making a new recording. Browser capture uses source frames without display decorations.
 - A read-only FFmpeg process extracts HEVC prefix SEI type 39, payload type 5. After the 16-byte identifier, the observed null-terminated ASCII record is `0,3:x1,y1;x2,y2` in ten-thousandths of the picture. The observed green outline matches the paired Android app. The meaning of the individual prefix fields is unknown. Other formats are ignored. No local inference runs.
 - WebRTC uses the latest observation, with a 450 ms expiry and resets during stream changes. This is approximate alignment across separate streams. A canceled poll is rescheduled when frames resume.

@@ -5,7 +5,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from web_portal import Metadata, Portal, ThreadingHTTPServer, parse_boxes, prefix_units
+from web_portal import Metadata, Portal, ThreadingHTTPServer, camera_ready, parse_boxes, prefix_units
 
 
 def user_data(text):
@@ -14,6 +14,21 @@ def user_data(text):
 
 
 class PortalTests(unittest.TestCase):
+    def test_camera_readiness_never_forwards_management_data(self):
+        with patch('web_portal.http.client.HTTPConnection') as connection:
+            result = connection.return_value.getresponse.return_value
+            result.status = 200
+            for ready in (True, False):
+                result.read.return_value = json.dumps({
+                    'name': 'MonaiBabyCamera', 'ready': ready, 'internal': 'omitted'
+                }).encode()
+                self.assertIs(camera_ready(), ready)
+            for unexpected in (b'{}', b'[]', b'garbage', b' ' * 4097):
+                result.read.return_value = unexpected
+                self.assertIsNone(camera_ready())
+            result.status = 403
+            self.assertIsNone(camera_ready())
+
     def test_settings_snapshot(self):
         client_class = http.client.HTTPConnection
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:

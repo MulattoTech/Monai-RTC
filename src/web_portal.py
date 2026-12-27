@@ -25,7 +25,7 @@ REMOTE_HOST = 'babycam.m-techlabs.com'
 LAN_RANGES = tuple(map(ipaddress.IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
 VIEWER_PATHS = frozenset((
     '/camera.html', '/icon-192.png', '/icon-512.png', '/manifest.json',
-    '/reader.js', '/detections.js', '/recording.js',
+    '/reader.js', '/detections.js', '/recording.js', '/api/stream-state',
     '/live/MonaiBabyCameraBrowser.mp4', '/live/MonaiBabyCamera480.mp4',
 ))
 
@@ -44,6 +44,27 @@ CHOICE_SETTINGS = {
     'night': ('Infrared night vision', {'0': 'Automatic', '1': 'Off', '2': 'On'}),
     'cardMode': ('SD recording mode', {'1': 'Events', '2': 'Continuous'}),
 }
+
+
+def camera_ready():
+    """Return the configured ingest's readiness, or None if the API is unavailable."""
+    conn = http.client.HTTPConnection('127.0.0.1', 9997, timeout=1)
+    try:
+        conn.request('GET', '/v3/paths/get/MonaiBabyCamera')
+        response = conn.getresponse()
+        if response.status != 200:
+            return None
+        raw = response.read(4097)
+        if len(raw) > 4096:
+            return None
+        path = json.loads(raw)
+        if isinstance(path, dict) and path.get('name') == 'MonaiBabyCamera' and type(path.get('ready')) is bool:
+            return path['ready']
+    except (OSError, http.client.HTTPException, ValueError):
+        pass
+    finally:
+        conn.close()
+    return None
 
 
 def setting_field(name, value):
@@ -530,6 +551,9 @@ class Portal(BaseHTTPRequestHandler):
                 self.send_error(404)
                 return
             body = json.dumps({'frames': timeline.at(int(frames[2]))}, separators=(',', ':')).encode()
+            mime = 'application/json'
+        elif path == '/api/stream-state':
+            body = json.dumps({'ready': camera_ready()}).encode()
             mime = 'application/json'
         elif path == '/api/settings':
             return self.forward_settings()
