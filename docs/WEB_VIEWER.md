@@ -38,9 +38,11 @@ and restart the LAN viewer. Choose **Low latency (WebRTC)** under **View →
 Connection**. This requires the browser to reach the media transport on the
 LAN. **Buffered HTTP** remains the initial selection and matches boxes to
 the displayed frame. WebRTC boxes use a separate metadata reader.
-If buffered playback falls well behind the available frames, the viewer
-reopens the live stream. It also checks for an old buffer when a playing
-tab returns from the background.
+On browsers with compatible Media Source support, the buffered player can
+skip ahead within its existing video buffer while keeping frame timestamps.
+The viewer falls back to direct MP4 playback if the browser cannot use that
+buffer. It can still reopen a stale stream on either playback path, including
+when a playing tab returns after a long time in the background.
 
 On Windows, the sign-in task can select the current address automatically
 within the configured home subnet. It refuses to start if zero or more than

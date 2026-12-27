@@ -144,7 +144,8 @@ class WebViews(unittest.TestCase):
         video = subprocess.check_output([
             ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=15',
             '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
-            '-movflags', 'empty_moov+frag_keyframe', '-f', 'mp4', 'pipe:1',
+            '-movflags', 'empty_moov+default_base_moof+frag_keyframe',
+            '-frag_duration', '250000', '-f', 'mp4', 'pipe:1',
         ], timeout=10)
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
@@ -156,6 +157,7 @@ class WebViews(unittest.TestCase):
                     page = browser.new_page()
                     page.set_default_timeout(6000)
                     ready, drift, requests = False, False, []
+                    fail_mse = False
                     page.route('**/api/stream-state', lambda route: route.fulfill(json={'ready': ready}))
 
                     def detections(route):
@@ -167,7 +169,10 @@ class WebViews(unittest.TestCase):
 
                     def stream(route):
                         requests.append(route.request.url)
-                        route.fulfill(body=video, content_type='video/mp4')
+                        if fail_mse and route.request.resource_type == 'fetch':
+                            route.fulfill(body=b'invalid init', content_type='video/mp4')
+                        else:
+                            route.fulfill(body=video, content_type='video/mp4')
 
                     page.route('**/live/**', stream)
                     page.goto(f'http://127.0.0.1:{server.server_port}/')
@@ -175,6 +180,7 @@ class WebViews(unittest.TestCase):
                     self.assertEqual(requests, [])
                     ready = True
                     page.wait_for_function("document.querySelector('video').currentTime > 0.2")
+                    self.assertTrue(page.locator('#camera-video').evaluate("video => video.src.startsWith('blob:')"))
                     self.assertIn('?view=', requests[0])
                     self.assertTrue(page.locator('#show-person').is_enabled())
                     baseline = page.locator('#listen-level-row').bounding_box()['y']
@@ -194,6 +200,17 @@ class WebViews(unittest.TestCase):
                     }""", arg=view, timeout=8000)
                     self.assertEqual(len(requests), 2)
                     self.assertFalse(page.locator('#show-person').is_checked())
+
+                    drift = False
+                    fail_mse = True
+                    requests.clear()
+                    page.reload(wait_until='domcontentloaded')
+                    page.wait_for_function("""() => {
+                      const video = document.querySelector('video');
+                      return video.currentTime > 0.2 && video.src.includes('/live/') && !!video.dataset.view;
+                    }""", timeout=8000)
+                    self.assertEqual(len(requests), 2)
+                    self.assertNotEqual(requests[0], requests[1])
             finally:
                 server.shutdown()
 

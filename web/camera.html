@@ -13,6 +13,7 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#090d16">
   <script src="/reader.js"></script>
+  <script src="/buffered.js"></script>
   <script src="/detections.js" defer></script>
   <script src="/recording.js" defer></script>
   <style>
@@ -835,6 +836,7 @@ body.player-expanded{overflow:hidden}
     }
     let base = sameOrigin ? window.location.origin : `${window.location.protocol}//${host}:9889`;
     let reader, lastFrameAt = 0, generation = 0;
+    let stopBuffered, bufferedFallback = false;
     let retryTimer, retryDelay = 1500;
     let plainHttp = false;
     let timedFailures = 0;
@@ -980,6 +982,11 @@ body.player-expanded{overflow:hidden}
 
     video.addEventListener('waiting', () => setStatus('BUFFERING', 'Waiting for camera frames…'));
     video.addEventListener('error', () => {
+      if (stopBuffered) {
+        bufferedFallback = true;
+        reloadStream(true, 'Reconnecting with compatible playback…');
+        return;
+      }
       if (transport.value === 'http' && video.hasAttribute('src')) retryStream();
       else setStatus('ERROR', 'Playback failed. Try 480p or reconnect.');
     });
@@ -1036,11 +1043,14 @@ body.player-expanded{overflow:hidden}
       retryTimer = null;
       if (!automatic) {
         plainHttp = false;
+        bufferedFallback = false;
         timedFailures = 0;
         retryDelay = 1500;
       }
       const current = ++generation;
       playClock = pausedAt = null;
+      stopBuffered?.();
+      stopBuffered = null;
       if (reader) reader.close();
       reader = null;
       video.dispatchEvent(new Event('monai-reset'));
@@ -1082,7 +1092,16 @@ body.player-expanded{overflow:hidden}
           const bytes = crypto.getRandomValues(new Uint8Array(16));
           video.dataset.view = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
         }
-        video.src = '/live/' + quality.value + '.mp4' + (timed ? '?view=' + video.dataset.view : '');
+        const url = '/live/' + quality.value + '.mp4' + (timed ? '?view=' + video.dataset.view : '');
+        if (timed && !bufferedFallback && window.MediaSource && window.MonaiBufferedPlayback) {
+          stopBuffered = window.MonaiBufferedPlayback(video, url, () => {
+            if (current !== generation || leaving) return;
+            bufferedFallback = true;
+            reloadStream(true, 'Reconnecting with compatible playback…');
+          });
+          return;
+        }
+        video.src = url;
         video.play().catch(error => {
           if (current !== generation) return;
           if (error.name === 'NotAllowedError') setStatus('PAUSED', 'Tap play to start video.');
@@ -1204,6 +1223,8 @@ body.player-expanded{overflow:hidden}
     reloadStream();
     window.addEventListener('pagehide', () => {
       leaving = true;
+      stopBuffered?.();
+      stopBuffered = null;
       clearTimeout(retryTimer);
       reader?.close();
       if (video.hasAttribute('src')) {
