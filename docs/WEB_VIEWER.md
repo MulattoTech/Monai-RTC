@@ -18,8 +18,25 @@ Use the 127.0.0.1 URL. A direction sends one 150 ms native PTZ nudge. Changing c
 
 - **View** switches between the whole room and a digital close-up. Drag while zoomed and use Save current for up to six named crops held in local browser storage. These positions do not move the camera.
 - **Camera** exposes bounded nudges and camera resolution on a local control-enabled process. The updated native bridge also filters a small snapshot of known speaker, indicator, sleep schedule, face, cry and soothing values from its normal connection reply. Unknown types and absent fields stay unavailable. Restarting the viewer alone cannot upgrade an older bridge. These values describe connection time and are cleared on bridge session exit.
-- **AI & tracking** can center the browser crop on a single baby detection. Losing the box or seeing multiple targets restores the full view. Outline visibility is independent. Manual framing ends automatic centering. Hardware target selection is still unavailable.
+- **AI & tracking** can center the browser crop on a single baby detection. Losing the box or seeing multiple targets restores the full view. Outline visibility is independent. Manual framing ends automatic centering. The optional Android controls below address the separate physical tracking setting.
 - Floating video and screen wake controls are conditional on the browser. A floating video window does not include web overlays.
+
+## Optional local Android controls
+
+These controls depend on the installed Android app, its authenticated account and a single attached phone. Use the verified English Monai Baby 1.0.5 build 1033, 1080 × 2424 portrait layout and dark theme on the paired device. The adapter uses ADB, the visible Android view hierarchy and Windows OCR. It does not ask for an app password or send screen captures to the browser. The local web process must be able to run ADB. Leave the app unlocked on Live or More with one paired camera listed. Keep the phone still during a request.
+
+Install in a dedicated environment, using a PowerShell window at the project root.
+
+```powershell
+$envDir = Join-Path $env:LOCALAPPDATA 'Monai-RTC/companion-env'
+python -m venv $envDir
+& (Join-Path $envDir 'Scripts/python.exe') -m pip install -r src/requirements-phone.txt
+./start_viewer.ps1 -Phone -CameraIP <private-camera-ip> -Binary <native-bridge-path>
+```
+
+On **AI & tracking** or **Camera**, expand a group and select **Read from phone**. Changing a setting requires confirmation. The companion checks the current group against the last reading, applies one choice through the app and opens the group again. Re-read after five minutes or if the connection changes. A phone UI readback confirms the displayed value only. Check hardware behavior separately. If the phone locks, focus changes or verification fails, check the phone before retrying. The phone may remain on the settings page on an error.
+
+The Android adapter is optional. Use the normal launcher to disable it. Cloudflare requests cannot invoke it. These features have household impact, especially movement, notifications, the camera speaker and night vision. The browser view switch and digital crop are independent of app controls.
 
 ## Media behavior
 

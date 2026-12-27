@@ -171,8 +171,8 @@ class Portal(BaseHTTPRequestHandler):
     def deny(self):
         # Closing a socket with unread control bytes can reset the response on Windows.
         size = self.headers.get('Content-Length', '')
-        if (self.command == 'POST' and self.path == '/api/control'
-                and re.fullmatch('[1-9][0-9]?', size) and 'Transfer-Encoding' not in self.headers):
+        if (self.command == 'POST' and self.path in ('/api/control', '/api/phone')
+                and re.fullmatch('[1-9][0-9]{0,2}', size) and 'Transfer-Encoding' not in self.headers):
             self.rfile.read(int(size))
         self.send_error(403)
         return False
@@ -288,7 +288,42 @@ class Portal(BaseHTTPRequestHandler):
                 not any(key.lower().startswith(('cf-', 'x-forwarded-', 'forwarded'))
                         for key in self.headers))
 
+    def phone_request(self):
+        from phone_console import PhoneError
+        if (not self.local_controls() or not getattr(self.server, 'phone', None)
+                or self.headers.get_all('Origin') != [f'http://127.0.0.1:{self.server.server_port}']
+                or self.headers.get('Sec-Fetch-Site') != 'same-origin'
+                or self.headers.get('Content-Type') != 'application/json'
+                or self.headers.get('X-Monai-Control') != 'phone'):
+            return self.deny()
+        length = self.headers.get('Content-Length', '')
+        if (not re.fullmatch('[1-9][0-9]{0,2}', length) or int(length) > 384
+                or len(self.headers.get_all('Content-Length')) != 1 or 'Transfer-Encoding' in self.headers):
+            self.send_error(400)
+            return
+        try:
+            request = json.loads(self.rfile.read(int(length)))
+        except (ValueError, UnicodeError):
+            self.send_error(400)
+            return
+        try:
+            body = json.dumps(self.server.phone.handle(request)).encode()
+            status = 200
+        except PhoneError as error:
+            body, status = json.dumps({'error': str(error)}).encode(), 409
+        except Exception:
+            # Never expose Android UI text, local paths or ADB exceptions.
+            body, status = b'{"error":"Phone check failed. Check the phone before trying again."}', 502
+        self.send_response(status)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
+        if self.path == '/api/phone':
+            return self.phone_request()
         if self.path != '/api/control':
             return self.forward_whep()
         if (not self.local_controls() or
@@ -390,6 +425,8 @@ class Portal(BaseHTTPRequestHandler):
                 body = body.replace(b'<html lang="en">', b'<html lang="en" data-local-gateway>')
                 if self.local_controls():
                     body = body.replace(b'data-local-gateway>', b'data-local-gateway data-controls>')
+                    if getattr(self.server, 'phone', None) and name == 'camera.html':
+                        body = body.replace(b'</head>', b'<script defer src="/phone.js"></script></head>')
                 if self.expires:
                     body = body.replace(b'data-local-gateway>', b'data-local-gateway data-buffered-only>')
         self.send_response(200)
@@ -406,10 +443,13 @@ def main():
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--access-team')
     parser.add_argument('--access-audience')
+    parser.add_argument('--phone', action='store_true', help='Enable the local Monai Android companion')
     parser.add_argument('--camera-ip', type=ipaddress.IPv4Address,
                         help='Enable direct loopback-only camera controls for this LAN address')
     parser.add_argument('--binary', type=Path, default=WEB.parent / 'bridge/tuya-ipc-terminal/tuya-ipc-terminal.exe')
     args = parser.parse_args()
+    if args.phone and (not args.camera_ip or args.access_team or args.access_audience):
+        parser.error('The phone companion requires local controls and is unavailable remotely.')
     with ThreadingHTTPServer(('127.0.0.1', args.port), Portal) as server:
         if args.access_team is not None or args.access_audience is not None:
             if not args.access_team or not args.access_audience or args.camera_ip:
@@ -421,6 +461,9 @@ def main():
             server.camera_ip = args.camera_ip
             server.binary = str(args.binary.resolve())
             server.control_lock = threading.Lock()
+            if args.phone:
+                from phone_console import Companion
+                server.phone = Companion()
         server.metadata = Metadata(find_media_tool('ffmpeg'))
         print(f'http://127.0.0.1:{server.server_port}/camera.html', flush=True)
         try:
