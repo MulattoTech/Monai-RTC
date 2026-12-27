@@ -46,6 +46,11 @@ CHOICE_SETTINGS = {
 }
 
 
+CARD_STATES = {'1': 'Ready', '2': 'Card error', '3': 'Low space', '4': 'Formatting', '5': 'No card'}
+CARD_CAPACITY = {'totalKB': 'SD card capacity', 'usedKB': 'SD card used', 'freeKB': 'SD card free'}
+READ_ONLY_SETTINGS = frozenset(('privacy', 'cardStatus', *CARD_CAPACITY))
+
+
 def camera_ready():
     """Return the configured ingest's readiness, or None if the API is unavailable."""
     conn = http.client.HTTPConnection('127.0.0.1', 9997, timeout=1)
@@ -76,6 +81,10 @@ def setting_field(name, value):
         label, choices = CHOICE_SETTINGS[name]
         if value in choices:
             return {'label': label, 'type': 'choice', 'choices': choices}
+    if name == 'cardStatus' and type(value) is int and str(value) in CARD_STATES:
+        return {'label': 'SD card status', 'type': 'choice', 'choices': CARD_STATES}
+    if name in CARD_CAPACITY and type(value) is int and 0 <= value <= 99_999_999_999:
+        return {'label': CARD_CAPACITY[name], 'type': 'capacity'}
     if name == 'volume' and type(value) is int and 0 <= value <= 100:
         return {'label': 'Camera speaker volume', 'type': 'number', 'min': 1, 'max': 100}
     return None
@@ -94,7 +103,7 @@ def filter_snapshot(payload):
         field = setting_field(name, value)
         if field is not None:
             values[name] = value
-            field['editable'] = (name != 'privacy' and data.get('connected') is True
+            field['editable'] = (name not in READ_ONLY_SETTINGS and data.get('connected') is True
                                  and isinstance(editable, list) and name in editable)
             fields[name] = field
     if not values:
@@ -108,7 +117,7 @@ def valid_setting_request(data):
     if not isinstance(data, dict) or data.keys() != {'field', 'expected', 'value'}:
         return False
     name = data['field']
-    if not isinstance(name, str) or name == 'privacy' or (name == 'volume' and data['value'] == 0):
+    if not isinstance(name, str) or name in READ_ONLY_SETTINGS or (name == 'volume' and data['value'] == 0):
         return False
     return (setting_field(name, data['expected']) is not None
             and setting_field(name, data['value']) is not None and data['expected'] != data['value'])

@@ -94,10 +94,13 @@ class WebViews(unittest.TestCase):
                             reported = change['value']
                         route.fulfill(json={
                             'at': '2026-12-27T00:00:00Z',
-                            'values': {'watermark': reported, 'privacy': False},
+                            'values': {'watermark': reported, 'privacy': False, 'cardStatus': 1, 'freeKB': 2000000},
                             'fields': {
                                 'watermark': {'label': 'Timestamp watermark', 'type': 'boolean', 'editable': True},
                                 'privacy': {'label': 'Privacy mode', 'type': 'boolean', 'editable': False},
+                                'cardStatus': {'label': 'SD card status', 'type': 'choice',
+                                               'choices': {'1': 'Ready'}, 'editable': False},
+                                'freeKB': {'label': 'SD card free', 'type': 'capacity', 'editable': False},
                             },
                         })
 
@@ -108,6 +111,9 @@ class WebViews(unittest.TestCase):
                     watermark = page.get_by_role('checkbox', name='Timestamp watermark')
                     watermark.check()
                     self.assertEqual(page.get_by_role('checkbox', name='Privacy mode').count(), 0)
+                    self.assertEqual(page.locator('#setting-cardStatus + dd').inner_text(), 'Ready')
+                    self.assertRegex(page.locator('#setting-freeKB + dd').inner_text(), r'^2\s*GB$')
+                    self.assertEqual(page.get_by_role('combobox', name='SD card status').count(), 0)
                     page.get_by_role('button', name='Save', exact=True).click()
                     page.get_by_text('Saved and confirmed by the camera.').wait_for()
                     self.assertTrue(watermark.is_checked())

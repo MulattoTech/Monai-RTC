@@ -434,8 +434,16 @@ section[aria-label]{padding:12px}
           const item = document.createElement('dd');
           term.id = 'setting-' + key;
           if (!canEdit || !spec.editable) {
-            item.textContent = spec.type === 'boolean' ? (original ? 'On' : 'Off')
-              : (spec.choices?.[original] ?? String(original));
+            if (spec.type === 'capacity') {
+              const scale = original >= 1000000 ? 1000000 : original >= 1000 ? 1000 : 1;
+              const unit = scale === 1000000 ? 'gigabyte' : scale === 1000 ? 'megabyte' : 'kilobyte';
+              item.textContent = new Intl.NumberFormat(undefined, {
+                style:'unit', unit, maximumFractionDigits:2
+              }).format(original / scale);
+            } else {
+              item.textContent = spec.type === 'boolean' ? (original ? 'On' : 'Off')
+                : (spec.choices?.[original] ?? String(original));
+            }
           } else {
             const form = document.createElement('form');
             form.className = 'setting-form';

@@ -5,7 +5,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from web_portal import Metadata, Portal, ThreadingHTTPServer, camera_ready, parse_boxes, prefix_units
+from web_portal import Metadata, Portal, ThreadingHTTPServer, camera_ready, filter_snapshot, valid_setting_request, parse_boxes, prefix_units
 
 
 def user_data(text):
@@ -102,6 +102,20 @@ class PortalTests(unittest.TestCase):
                     self.assertEqual(bridge.request.call_args.args[1:3], ('/quality', b'{"clarity": 8}'))
             finally:
                 server.shutdown()
+
+    def test_storage_fields_are_read_only_even_when_bridge_lists_them_as_editable(self):
+        fields = {'cardStatus': 1, 'totalKB': 32000000, 'usedKB': 12000000, 'freeKB': 20000000}
+        result = filter_snapshot(json.dumps({
+            'at': '2026-12-27T00:00:00Z', 'connected': True,
+            'editable': [*fields, 'cardRecording'],
+            'values': fields | {'cardRecording': True, 'cardMode': 2},
+        }))
+        self.assertEqual(result['fields']['cardStatus']['choices']['1'], 'Ready')
+        self.assertEqual(result['values'], fields | {'cardRecording': True})
+        self.assertTrue(result['fields']['cardRecording']['editable'])
+        for name, value in fields.items():
+            self.assertFalse(result['fields'][name]['editable'])
+            self.assertFalse(valid_setting_request({'field': name, 'expected': value, 'value': value+1}))
 
     def test_writes_settings_only_after_camera_readback(self):
         client_class = http.client.HTTPConnection

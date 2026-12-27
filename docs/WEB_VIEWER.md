@@ -68,6 +68,14 @@ Python's windowless executable. The installer does not edit firewall rules.
 - **AI & tracking** can center the browser crop on a single baby detection. Losing the box or seeing multiple targets restores the full view. Outline visibility is independent. Manual framing ends automatic centering. Physical tracking settings require a verified camera interface.
 - Floating video and screen wake controls are conditional on the browser. A floating video window does not include web overlays.
 
+## SD card information
+
+The Camera settings panel shows SD card status and capacity when the camera
+reports them. Recording and mode can be changed only when the bridge reports
+those fields as editable. Status and capacity are read-only. Clip search and
+playback require a separate camera playback session with a calendar and
+time-slice query. See [Tuya Memory Card Recording](https://developer.tuya.com/en/docs/app-development/ipc-key-sample-sd-playback?id=Kdmyzlv497uqo).
+
 ## Phone independence
 
 The player, detections and camera controls run without ADB or an open Monai app. Android is only a reference for comparing behavior during development. The monitor has no endpoint for reading or controlling a phone. A setting that has no verified camera or account interface remains unavailable.
