@@ -62,7 +62,9 @@ type lanFrame struct {
 // Objective: Own the authenticated TCP session used for IPC_LAN_302 signaling.
 type Lan302Session struct {
 	// OnInitialStatus consumes the existing DP_QUERY reply during setup only.
-	OnInitialStatus   func(json.RawMessage)
+	OnInitialStatus func(json.RawMessage)
+	// OnStatus receives status reports while the single IPC reader is running.
+	OnStatus          func(json.RawMessage)
 	live              *LiveDeviceControls
 	offerSessionID    string
 	conn              net.Conn
@@ -627,8 +629,15 @@ func (s *Lan302Session) ReadIPC302(ctx context.Context) ([]byte, error) {
 		if s.live != nil && s.live.accept(frame) {
 			continue
 		}
-		if frame.Command == lanCmdStatus || frame.Command == lanCmdHeartbeat {
-			// Tuya cameras may push status or heartbeat replies while IPC_LAN_302 is active.
+		if frame.Command == lanCmdStatus {
+			if s.OnStatus != nil {
+				if data, err := stripLanReturnCode(frame.Payload); err == nil && len(data) > 0 {
+					s.OnStatus(data)
+				}
+			}
+			continue
+		}
+		if frame.Command == lanCmdHeartbeat {
 			continue
 		}
 		if frame.Command != lanCmdIPC302 {

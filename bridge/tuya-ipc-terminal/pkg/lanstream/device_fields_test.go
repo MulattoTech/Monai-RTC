@@ -143,6 +143,33 @@ func TestReportedPTZPositionIsAtomicAndReadOnly(t *testing.T) {
 	}
 }
 
+func TestPartialSettingsStatusOnlyUpdatesCurrentSession(t *testing.T) {
+	s := &cameraSettings{}
+	first := &fakeLiveDevice{}
+	second := &fakeLiveDevice{}
+	s.bind(first)
+	s.update(json.RawMessage(`{"dps":{"101":false,"104":true,"250":"{\"sen\":1,\"humOpen\":true}"}}`))
+	s.mergeStatus(first, json.RawMessage(`{"dps":{"101":true,"250":"{\"sen\":2}"}}`))
+	w := httptest.NewRecorder()
+	s.serve(w)
+	var snapshot struct{ Values map[string]any }
+	if err := json.Unmarshal(w.Body.Bytes(), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Values["indicator"] != true || snapshot.Values["watermark"] != true ||
+		snapshot.Values["crySensitivity"] != float64(2) || snapshot.Values["coo"] != true {
+		t.Fatalf("status discarded or overwrote sibling values: %v", snapshot.Values)
+	}
+	s.bind(nil)
+	s.bind(second)
+	s.mergeStatus(first, json.RawMessage(`{"dps":{"101":true}}`))
+	w = httptest.NewRecorder()
+	s.serve(w)
+	if w.Code != 204 {
+		t.Fatal("previous connection repopulated settings after reconnect")
+	}
+}
+
 func TestLiveSettingsReadCompareAndVerify(t *testing.T) {
 	s := &cameraSettings{}
 	const body = `{"field":"watermark","expected":true,"value":false}`

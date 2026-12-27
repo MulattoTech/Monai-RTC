@@ -158,6 +158,9 @@ func run(ctx context.Context, config Config, markStable func()) error {
 		lifetime, cancel := context.WithCancel(ctx)
 		defer cancel()
 		controls = session.LiveControls(lifetime)
+		session.OnStatus = func(raw json.RawMessage) {
+			config.settings.mergeStatus(controls, raw)
+		}
 	}
 	readErr := make(chan error, 1)
 	go func() {

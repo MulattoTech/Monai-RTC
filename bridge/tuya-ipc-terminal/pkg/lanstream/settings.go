@@ -50,6 +50,25 @@ func (s *cameraSettings) store(p devicePoints) {
 	s.seen = time.Now().UTC()
 }
 
+func (s *cameraSettings) mergeStatus(client liveDevice, raw json.RawMessage) {
+	values := parsePoints(raw).values()
+	if len(values) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client != client {
+		return
+	}
+	if s.values == nil {
+		s.values = make(map[string]any)
+	}
+	for name, value := range values {
+		s.values[name] = value
+	}
+	s.seen = time.Now().UTC()
+}
+
 func (s *cameraSettings) serve(w http.ResponseWriter) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

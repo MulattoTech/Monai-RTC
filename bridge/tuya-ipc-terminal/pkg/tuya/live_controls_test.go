@@ -2,6 +2,7 @@ package tuya
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"testing"
 	"time"
@@ -16,6 +17,8 @@ func TestLiveControlsUseSignalingReader(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	controls := s.LiveControls(ctx)
+	statuses := make(chan string, 3)
+	s.OnStatus = func(raw json.RawMessage) { statuses <- string(raw) }
 	reads := make(chan error, 1)
 	go func() { _, err := s.ReadIPC302(ctx); reads <- err }()
 	done := make(chan error, 1)
@@ -31,7 +34,9 @@ func TestLiveControlsUseSignalingReader(t *testing.T) {
 			}
 			for _, kind := range []uint32{lanCmdStatus, lanCmdHeartbeat, cmd} {
 				payload := []byte{0, 0, 0, 0}
-				if kind == lanCmdDPQuery {
+				if kind == lanCmdStatus {
+					payload = append(payload, []byte(`{"dps":{"101":false}}`)...)
+				} else if kind == lanCmdDPQuery {
 					payload = append(payload, []byte(`{"dps":{"104":true}}`)...)
 				}
 				if err := writeV35Frame(camera, lanFrame{Command: kind, Payload: payload}, key); err != nil {
@@ -58,6 +63,14 @@ func TestLiveControlsUseSignalingReader(t *testing.T) {
 	}
 	if err := <-reads; err != nil {
 		t.Fatal(err)
+	}
+	if len(statuses) != 3 {
+		t.Fatalf("delivered %d status reports, want 3", len(statuses))
+	}
+	for len(statuses) > 0 {
+		if got := <-statuses; got != `{"dps":{"101":false}}` {
+			t.Fatalf("unexpected status report %s", got)
+		}
 	}
 }
 

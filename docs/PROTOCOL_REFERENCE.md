@@ -174,6 +174,13 @@ some changes it also sends DP239 for sleep detection or disables human follow
 through DP241 or the `hfOpen` member of DP250. A single-field face edit can
 miss those dependencies. The portal currently displays these camera values.
 
+The bridge accepts typed settings from unsolicited status reports on the
+active LAN session. Partial reports update the reported fields in the read
+cache. Settings edits still require a fresh query and a camera readback.
+Tuya documents alert history through the IPC Message Center. The target's
+Monai alert records and related media have no verified LAN response format.
+[Tuya IPC message center](https://developer.tuya.com/en/docs/app-development/ipccamera?id=Ka8qhzhuq9anj)
+
 ### Music catalog and app provenance
 
 `HDSootheDpHelper.sendListenMusicDp` wraps non-null action/type/albumId/audioId/
