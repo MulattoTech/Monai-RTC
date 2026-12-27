@@ -11,6 +11,14 @@ Open [the player](http://127.0.0.1:8765/camera.html). Ctrl+C stops this viewer.
 The viewer uses the existing loopback RTSP server on 8554 and WebRTC server on 9889.
 The default process rejects forwarded requests. Never publish this port, the raw MediaMTX services, or the desktop control endpoint.
 
+For a Windows bridge running under your own Windows account, use the bridge binary to save the LAN key you obtained for the paired camera. The command prompts with input hidden.
+
+```powershell
+.\bridge\tuya-ipc-terminal\tuya-ipc-terminal.exe rtsp save-camera-local-key --device-id 'camera-device-id'
+```
+
+Start the bridge using that same device ID and Windows account. An existing `MONAI_CAMERA_LOCAL_KEY` environment variable still takes precedence. The LAN key and the camera media password occupy separate entries in Windows Credential Manager. Camera discovery and provisioning through vendor sign-in require separate setup.
+
 For optional local controls, append `--camera-ip <private-camera-ip>` with an updated native bridge already running.
 Use the 127.0.0.1 URL. A direction sends one 150 ms native PTZ nudge. Changing camera clarity affects all viewers. A successful request only means the bridge accepted it. Check the decoded resolution afterwards. The camera panel shows the requested source setting. The player reports the decoded dimensions. The playback quality selector switches relays without changing camera configuration.
 

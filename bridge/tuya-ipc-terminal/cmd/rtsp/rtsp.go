@@ -32,6 +32,7 @@ func NewRTSPCmd() *cobra.Command {
 	cmd.AddCommand(newStartCmd())
 	cmd.AddCommand(newLANStartCmd())
 	cmd.AddCommand(newSaveCameraPasswordCmd())
+	cmd.AddCommand(newSaveCameraLocalKeyCmd())
 	cmd.AddCommand(newPTZCmd())
 	cmd.AddCommand(newStopCmd())
 	cmd.AddCommand(newStatusCmd())

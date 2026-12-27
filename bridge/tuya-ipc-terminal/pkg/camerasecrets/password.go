@@ -11,13 +11,23 @@ import (
 	"strings"
 )
 
-var ErrNotFound = errors.New("camera password is not provisioned in this Windows user's credential store")
+var ErrNotFound = errors.New("camera credential is not provisioned in this Windows user's credential store")
 
-func targetName(deviceID string) (string, error) {
+func targetName(prefix, deviceID string) (string, error) {
 	if len(deviceID) == 0 || len(deviceID) > 128 || strings.ContainsAny(deviceID, "\x00/\\*?") {
 		return "", errors.New("invalid camera identifier for credential storage")
 	}
-	return "Monai-RTC/Camera/" + deviceID, nil
+	return prefix + deviceID, nil
+}
+
+const passwordPrefix = "Monai-RTC/Camera/"
+const localKeyPrefix = "Monai-RTC/LocalKey/"
+
+func ValidateLocalKey(key string) error {
+	if len(key) != 16 {
+		return errors.New("camera local key must contain exactly 16 bytes")
+	}
+	return nil
 }
 
 func validatePassword(password string) error {

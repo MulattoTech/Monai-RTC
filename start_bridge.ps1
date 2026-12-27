@@ -20,11 +20,6 @@ foreach ($name in @('MONAI_CAMERA_LOCAL_KEY', 'MONAI_ACCOUNT_UID',
         [Environment]::SetEnvironmentVariable($name, [Environment]::GetEnvironmentVariable($name, 'User'), 'Process')
     }
 }
-foreach ($name in @('MONAI_CAMERA_LOCAL_KEY')) {
-    if (-not [Environment]::GetEnvironmentVariable($name, 'Process')) {
-        throw "Missing $name. Provision this camera's paired Monai session locally; do not paste secrets in chat or command arguments."
-    }
-}
 
 Push-Location $PSScriptRoot
 try {

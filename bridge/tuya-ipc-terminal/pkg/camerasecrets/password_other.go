@@ -11,6 +11,11 @@ package camerasecrets
 import "errors"
 
 func ReadPassword(deviceID string) (string, error) { return "", ErrNotFound }
+func ReadLocalKey(deviceID string) (string, error) { return "", ErrNotFound }
 func SavePassword(deviceID, password string) error {
+	return errors.New("camera credential storage requires Windows")
+}
+
+func SaveLocalKey(deviceID, key string) error {
 	return errors.New("camera credential storage requires Windows")
 }

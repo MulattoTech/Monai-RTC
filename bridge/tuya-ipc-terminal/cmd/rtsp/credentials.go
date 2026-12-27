@@ -12,8 +12,57 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 	"tuya-ipc-terminal/pkg/camerasecrets"
 )
+
+func newSaveCameraLocalKeyCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "save-camera-local-key", Short: "Save a camera local key to this Windows user's credential store"}
+	cmd.Flags().String("device-id", "", "camera identifier")
+	cmd.Flags().String("local-key-env", "", "read the key from this environment variable instead of prompting")
+	_ = cmd.MarkFlagRequired("device-id")
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		deviceID, _ := cmd.Flags().GetString("device-id")
+		name, _ := cmd.Flags().GetString("local-key-env")
+		key := os.Getenv(name)
+		if name == "" {
+			in, ok := cmd.InOrStdin().(*os.File)
+			if !ok || !term.IsTerminal(int(in.Fd())) {
+				return errors.New("interactive local key entry needs a terminal; for automated provisioning, use --local-key-env")
+			}
+			cmd.Print("Camera local key (input hidden): ")
+			input, err := term.ReadPassword(int(in.Fd()))
+			cmd.Println()
+			defer clear(input)
+			if err != nil {
+				return fmt.Errorf("read camera local key: %w", err)
+			}
+			key = string(input)
+		}
+		if err := camerasecrets.SaveLocalKey(deviceID, key); err != nil {
+			return err
+		}
+		cmd.Println("Camera local key saved in the current Windows user's credential store.")
+		return nil
+	}
+	return cmd
+}
+
+func resolveCameraLocalKey(deviceID, envName string, lookup func(string) (string, error)) (string, error) {
+	if key := os.Getenv(envName); key != "" {
+		return key, camerasecrets.ValidateLocalKey(key)
+	}
+	if deviceID != "" {
+		key, err := lookup(deviceID)
+		if err == nil {
+			return key, camerasecrets.ValidateLocalKey(key)
+		}
+		if !errors.Is(err, camerasecrets.ErrNotFound) {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("local key environment variable %q is not set; pass the device ID and provision its Windows credential with rtsp save-camera-local-key", envName)
+}
 
 func newSaveCameraPasswordCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "save-camera-password", Short: "Save a camera password from the environment to this Windows user's credential store"}

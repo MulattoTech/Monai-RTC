@@ -77,6 +77,7 @@ func newPTZCmd() *cobra.Command {
 	cmd.Flags().String("value", "", "data point value")
 	cmd.Flags().Duration("duration", 250*time.Millisecond, "maximum PTZ movement, 100ms to 2s")
 	cmd.Flags().Bool("stop-on-stdin", false, "stop movement when stdin receives data or closes")
+	cmd.Flags().String("device-id", "", "Tuya device identifier for Windows credential lookup")
 	cmd.Flags().String("local-key-env", "MONAI_CAMERA_LOCAL_KEY", "environment variable containing the 16-byte local key")
 	_ = cmd.MarkFlagRequired("camera-ip")
 	_ = cmd.MarkFlagRequired("value")
@@ -106,9 +107,10 @@ func runPTZ(cmd *cobra.Command, _ []string) error {
 		go func() { var b [1]byte; _, _ = cmd.InOrStdin().Read(b[:]); close(stop) }()
 	}
 	localKeyEnv, _ := cmd.Flags().GetString("local-key-env")
-	localKey := os.Getenv(localKeyEnv)
-	if localKey == "" {
-		return fmt.Errorf("local key environment variable %q is not set", localKeyEnv)
+	deviceID, _ := cmd.Flags().GetString("device-id")
+	localKey, err := resolveCameraLocalKey(deviceID, localKeyEnv, camerasecrets.ReadLocalKey)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
@@ -166,9 +168,9 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	if accountUID == "" && signaling == "lan" {
 		return errors.New("set --account-uid or MONAI_ACCOUNT_UID")
 	}
-	localKey := os.Getenv(localKeyEnv)
-	if localKey == "" {
-		return fmt.Errorf("local key environment variable %q is not set", localKeyEnv)
+	localKey, err := resolveCameraLocalKey(deviceID, localKeyEnv, camerasecrets.ReadLocalKey)
+	if err != nil {
+		return err
 	}
 	cameraPassword, err := resolveCameraPassword(deviceID, cameraPasswordEnv, camerasecrets.ReadPassword)
 	if err != nil {
