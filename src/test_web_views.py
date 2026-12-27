@@ -413,16 +413,28 @@ class WebViews(unittest.TestCase):
                         json={'online': False, 'ttl': 0, 'boxes': []}))
                     reported = {'watermark': False, 'fenceSensitivity': 2,
                                 'sootheWindow': {'start': '19:00', 'end': '07:00'}}
-                    writes, reject = [], False
+                    writes, reject, lost_reply, reads = [], False, None, 0
 
                     def settings(route):
+                        nonlocal reads
                         change = route.request.post_data_json
                         if change:
                             writes.append(change)
                             if reject:
                                 route.fulfill(status=409)
                                 return
+                            if lost_reply == 'timeout':
+                                route.fulfill(status=504)
+                                return
                             reported[change['field']] = change['value']
+                            if lost_reply == 'disconnect':
+                                route.abort('connectionreset')
+                                return
+                        else:
+                            reads += 1
+                            if lost_reply == 'timeout':
+                                route.fulfill(status=503)
+                                return
                         route.fulfill(json={
                             'at': '2026-12-27T00:00:00Z',
                             'values': {**reported, 'privacy': False, 'cardStatus': 1, 'freeKB': 2000000,
@@ -469,6 +481,27 @@ class WebViews(unittest.TestCase):
                     watermark.wait_for()
                     self.assertTrue(watermark.is_checked())
                     reject = False
+
+                    lost_reply = 'disconnect'
+                    before = (len(writes), reads)
+                    watermark.uncheck()
+                    page.get_by_role('button', name='Save', exact=True).click()
+                    page.locator('#reported-at').get_by_text('Current camera settings are shown.', exact=False).wait_for()
+                    self.assertFalse(watermark.is_checked())
+                    self.assertEqual((len(writes), reads), (before[0] + 1, before[1] + 1))
+
+                    lost_reply = 'timeout'
+                    before = (len(writes), reads)
+                    watermark.check()
+                    page.get_by_role('button', name='Save', exact=True).click()
+                    page.locator('#reported-at').get_by_text('Read again to check its current value.', exact=False).wait_for()
+                    self.assertEqual((len(writes), reads), (before[0] + 1, before[1] + 1))
+                    self.assertEqual(watermark.count(), 0)
+                    lost_reply = None
+                    page.get_by_role('button', name='Read camera', exact=True).click()
+                    watermark.wait_for()
+                    self.assertFalse(watermark.is_checked())
+
                     page.locator('[data-panel="ai"]').click()
                     page.get_by_text('Camera AI settings', exact=True).click()
                     sensitivity = page.get_by_role('combobox', name='Virtual fence sensitivity')

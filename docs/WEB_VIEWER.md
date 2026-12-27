@@ -145,9 +145,10 @@ contains soothing hours when the camera reports both times. Save each range
 in one action. The bridge verifies both times in its readback and preserves
 the schedule's current on/off setting.
 
-If a camera command fails to return a reply, the bridge briefly waits for it
-before reconnecting. It does not repeat the command. Use **Read camera**
-after reconnecting to check the current value before trying another change.
+If a camera setting save loses its reply, the viewer requests a fresh settings
+read and labels the save unconfirmed. It does not send the edit again. If the
+bridge is still recovering, use **Read camera** when it reconnects to check
+the current value before trying another change.
 
 ## SD card information
 

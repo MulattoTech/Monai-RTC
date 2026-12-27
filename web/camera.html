@@ -601,6 +601,39 @@ body.player-expanded{overflow:hidden}
         }
       }
 
+      async function requestSettings(edit) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 12000);
+        const request = {cache:'no-store', signal:controller.signal};
+        if (canEdit) {
+          Object.assign(request, {
+            method:'POST', headers:{'Content-Type':'application/json', 'X-Monai-Control':'local'},
+            body:JSON.stringify(edit ?? {})
+          });
+        }
+        try {
+          const reply = await fetch('/api/settings', request);
+          return {status:reply.status, snapshot:reply.status === 200 ? await reply.json() : null};
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+
+      async function recoverSettings(edit) {
+        settingsMessage('Save unconfirmed. Reading the camera again…');
+        try {
+          // An empty request queries the active camera without issuing another write.
+          const {snapshot} = await requestSettings();
+          if (snapshot?.values?.[edit.field] !== undefined) {
+            renderSettings(snapshot);
+            haveSettings = true;
+            settingsMessage('Save unconfirmed. Current camera settings are shown.');
+            return;
+          }
+        } catch {}
+        settingsMessage('The camera did not confirm the change. Read again to check its current value.');
+      }
+
       async function readSettings(edit) {
         if (readButtons[0].disabled) return;
         haveSettings = false;
@@ -610,21 +643,20 @@ body.player-expanded{overflow:hidden}
         for (const button of readButtons) button.disabled = true;
         settingsMessage(edit ? 'Saving and checking the camera…' : 'Reading camera settings…');
         try {
-          const request = canEdit ? {
-            method:'POST', headers:{'Content-Type':'application/json', 'X-Monai-Control':'local'},
-            body:JSON.stringify(edit ?? {}), cache:'no-store'
-          } : {cache:'no-store'};
-          const reply = await fetch('/api/settings', request);
-          if (reply.status === 409) {
+          const {status, snapshot} = await requestSettings(edit);
+          if (status === 409) {
             settingsMessage('The camera setting changed or another command is running. Read the camera again.');
             return;
           }
-          if (reply.status === 503 || reply.status === 204) {
+          if (status === 503 || status === 204) {
             settingsMessage('The bridge is waiting for camera settings.');
             return;
           }
-          if (!reply.ok) throw new Error();
-          const snapshot = await reply.json();
+          if (status === 401 || status === 403) {
+            settingsMessage('Camera settings require authorization. Sign in again to continue.');
+            return;
+          }
+          if (!snapshot) throw new Error();
           renderSettings(snapshot);
           haveSettings = true;
           if (edit) settingsMessage('Saved and confirmed by the camera.');
@@ -632,8 +664,8 @@ body.player-expanded{overflow:hidden}
             document.querySelector('#ai-reported-at').textContent = 'The camera reported no AI settings.';
           }
         } catch {
-          settingsMessage(edit ? 'The camera did not confirm the change. Read again to check its current value.'
-            : 'Camera settings are unavailable. Try again when the bridge is connected.');
+          if (edit) await recoverSettings(edit);
+          else settingsMessage('Camera settings are unavailable. Try again when the bridge is connected.');
         } finally {
           for (const button of readButtons) button.disabled = false;
         }
