@@ -9,11 +9,11 @@ delivery_status: not-requested
 owner: codex-monai-web
 branch: codex/mobile-camera-portal
 base_sha: ff87ed3945308e6bdafd8b7bb053c4ad2216e199
-revision: 2
+revision: 3
 verification_head: none
 verification_source_hash: none
 verified_at: none
-updated_at: 2026-12-27T06:44:04Z
+updated_at: 2026-12-27T07:03:09Z
 ---
 
 # Work Item
@@ -66,7 +66,7 @@ Skip when: The task is unrelated to the current execution context.
 - Last Failure: none
 - Failure Class: none
 - Attempted Fix: none
-- Next Concrete Action: Partial. Green SEI matched Android. WebRTC and HTTP video tested locally. Need positive blue class and off test, Access configuration and device feature readbacks.
+- Next Concrete Action: PARTIAL 4c4b020. Local green box owner confirmed. Android and Chrome live playback, saved crops, follow and buffered playback tested. 23 Python tests and offline Go tests passed. Access redirects anonymous requests. Verify authenticated external playback, caregiver event and settings on next approved native bridge rollout.
 
 ## Record
 
