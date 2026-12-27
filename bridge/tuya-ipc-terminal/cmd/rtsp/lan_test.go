@@ -104,6 +104,16 @@ func TestCameraPasswordCanBeSavedWithoutASecretArgument(t *testing.T) {
 	}
 }
 
+func TestCameraPasswordPromptRequiresTerminal(t *testing.T) {
+	t.Setenv("MONAI_CAMERA_PASSWORD", "synthetic-value")
+	root := NewRTSPCmd()
+	root.SetIn(strings.NewReader("synthetic-piped-value\n"))
+	root.SetArgs([]string{"save-camera-password", "--device-id", "camera", "--prompt"})
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "requires a terminal") {
+		t.Fatal("prompt must reject redirected input even with a configured environment password")
+	}
+}
+
 func TestCameraPasswordLoadsOnlyRequestedCameraFromVault(t *testing.T) {
 	t.Setenv("MONAI_TEST_MEDIA_PASSWORD", "")
 	got, err := resolveCameraPassword("target-camera", "MONAI_TEST_MEDIA_PASSWORD", func(deviceID string) (string, error) {

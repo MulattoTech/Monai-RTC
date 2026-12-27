@@ -20,7 +20,7 @@ FILES = (
 )
 PREVIEW_FILES = (
     'README.md', 'start_camera.ps1', 'mediamtx.yml', 'web/index.html',
-    'runtime-dependencies.json', 'runtime_paths.ps1', 'setup_runtime.ps1', 'start_runtime.ps1',
+    'runtime-dependencies.json', 'runtime_paths.ps1', 'setup_runtime.ps1', 'start_runtime.ps1', 'setup_camera.ps1',
 )
 
 

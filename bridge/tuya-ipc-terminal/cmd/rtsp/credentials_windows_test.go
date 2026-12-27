@@ -20,13 +20,20 @@ func TestLocalKeyProvisioningAndLANStartUseWindowsVault(t *testing.T) {
 	}
 	id := "monai-test-" + hex.EncodeToString(nonce[:])
 	key := "0123456789abcdef"
+	password := "monai-test-password"
 	t.Setenv("MONAI_TEST_LOCAL_KEY", key)
+	t.Setenv("MONAI_TEST_MEDIA_PASSWORD", password)
 	t.Setenv("MONAI_CAMERA_LOCAL_KEY", "")
 	t.Setenv("MONAI_CAMERA_PASSWORD", "")
 	t.Cleanup(func() {
 		if err := exec.Command("cmdkey.exe", "/delete:Monai-RTC/LocalKey/"+id).Run(); err != nil {
 			if _, lookupErr := camerasecrets.ReadLocalKey(id); lookupErr == nil {
 				t.Error("could not remove isolated Windows test credential")
+			}
+		}
+		if err := exec.Command("cmdkey.exe", "/delete:Monai-RTC/Camera/"+id).Run(); err != nil {
+			if _, lookupErr := camerasecrets.ReadPassword(id); lookupErr == nil {
+				t.Error("could not remove isolated Windows test password")
 			}
 		}
 	})
@@ -55,5 +62,30 @@ func TestLocalKeyProvisioningAndLANStartUseWindowsVault(t *testing.T) {
 	cli.SetOut(&output)
 	if err := cli.Execute(); err == nil || !strings.Contains(err.Error(), "MONAI_CAMERA_PASSWORD") {
 		t.Fatal("LAN startup did not pass key lookup and stop at the missing media password")
+	}
+	check := func(deviceID string) error {
+		root := NewRTSPCmd()
+		root.SetOut(&output)
+		root.SetErr(&output)
+		root.SetArgs([]string{"check-camera-credentials", "--device-id", deviceID})
+		return root.Execute()
+	}
+	if err := check(id); err == nil || !strings.Contains(err.Error(), "saved camera media password") {
+		t.Fatal("credential check accepted a camera with only a local key")
+	}
+	save := NewRTSPCmd()
+	save.SetOut(&output)
+	save.SetArgs([]string{"save-camera-password", "--device-id", id, "--camera-password-env", "MONAI_TEST_MEDIA_PASSWORD"})
+	if err := save.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(id); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(id + "-other"); err == nil || !strings.Contains(err.Error(), "saved camera local key") {
+		t.Fatal("credential check accepted a different camera")
+	}
+	if strings.Contains(output.String(), key) || strings.Contains(output.String(), password) {
+		t.Fatal("credential check or provisioning exposed a secret")
 	}
 }

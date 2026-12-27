@@ -8,13 +8,13 @@ This preview includes a prebuilt Windows x64 bridge and the web viewer. Start ea
 
 Setup downloads pinned Windows builds of Python, MediaMTX and FFmpeg, verifies the ZIP checksums, and places the tools in this preview's `runtime` folder. It runs under your Windows account. The upstream builds and checksums come from [Python](https://www.python.org/downloads/release/python-31411/), [MediaMTX](https://github.com/bluenviron/mediamtx/releases/tag/v1.23.0), and [the FFmpeg publisher](https://github.com/GyanD/codexffmpeg/releases/tag/8.1.1).
 
-Obtain your paired camera's device ID, P2P skill, account UID, LAN key, and media password through the authorized provisioning method available to you. Save the LAN key with hidden terminal input.
+Obtain your paired camera's device ID, P2P skill, account UID, LAN key, and media password through the authorized provisioning method available to you. Enter the LAN key and media password at the hidden prompts. Replace the example device ID with your camera's ID.
 
 ```powershell
-.\bridge\tuya-ipc-terminal\tuya-ipc-terminal.exe rtsp save-camera-local-key --device-id 'camera-device-id'
+.\setup_camera.ps1 -DeviceID 'camera-device-id'
 ```
 
-For the media password, set `MONAI_CAMERA_PASSWORD` in the current process from your local secret source and run `rtsp save-camera-password --device-id 'camera-device-id'` using the same executable. Remove the process variable after provisioning. The two credentials stay in Windows Credential Manager for this Windows user. Do not paste either value into a command argument or store it in a setup script.
+Both credentials go to Windows Credential Manager for the current Windows user. If setup stops after saving the key, resume with `rtsp save-camera-password --prompt --device-id 'camera-device-id'` using `tuya-ipc-terminal.exe` in `bridge/tuya-ipc-terminal`.
 
 In the first PowerShell session, start the media server.
 
