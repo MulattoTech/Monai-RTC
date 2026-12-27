@@ -144,14 +144,14 @@ after reconnecting to check the current value before trying another change.
 
 Open **Camera → SD card calendar**, select a month, and choose **Read dates**
 in a viewer with camera controls enabled. It queries the active bridge without
-starting recorded playback. An empty month and an unavailable camera return
-different messages.
+starting recorded playback. Select a returned date to see the clip time ranges
+reported by the camera, displayed in the browser's time zone. An empty result
+and an unavailable camera return different messages.
 
 The Camera settings panel shows SD card status and capacity when the camera
 reports them. Recording and mode can be changed only when the bridge reports
-those fields as editable. Status and capacity are read-only. Listing individual
-clips and playing them still require verified time-slice queries and a camera
-playback session. See [Tuya memory card recording](https://developer.tuya.com/en/docs/app-development/ipc-key-sample-sd-playback?id=Kdmyzlv497uqo).
+those fields as editable. Status and capacity are read-only. Playing and seeking
+within recorded clips require a camera playback session. See [Tuya memory card recording](https://developer.tuya.com/en/docs/app-development/ipc-key-sample-sd-playback?id=Kdmyzlv497uqo).
 
 The detection layer draws two-point records as rectangles. It preserves the
 closed outline when a recognized green or blue record has three or more

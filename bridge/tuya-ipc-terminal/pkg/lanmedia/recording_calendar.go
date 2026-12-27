@@ -7,8 +7,11 @@ import (
 	"time"
 )
 
-// RecordingCalendar queries dates on the already-running media session.
-type RecordingCalendar func(context.Context, time.Time) ([]int, error)
+// RecordingCalendar queries recordings on the already-running media session.
+type RecordingCalendar interface {
+	Days(context.Context, time.Time) ([]int, error)
+	Clips(context.Context, time.Time) ([]RecordingClip, error)
+}
 
 type recordingCalendar struct {
 	ctx         context.Context
@@ -51,7 +54,23 @@ func (c *recordingCalendar) close() {
 	c.key = nil
 }
 
-func (c *recordingCalendar) query(ctx context.Context, month time.Time) ([]int, error) {
+func (c *recordingCalendar) Days(ctx context.Context, month time.Time) ([]int, error) {
+	reply, err := c.query(ctx, month, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	return recordingDays(month, reply.payload)
+}
+
+func (c *recordingCalendar) Clips(ctx context.Context, day time.Time) ([]RecordingClip, error) {
+	reply, err := c.query(ctx, day, recordingClipVariant, uint32(day.Day()))
+	if err != nil {
+		return nil, err
+	}
+	return recordingClips(day, reply.payload)
+}
+
+func (c *recordingCalendar) query(ctx context.Context, date time.Time, variant uint16, day uint32) (nativeReply, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	stop := context.AfterFunc(c.ctx, cancel)
@@ -59,29 +78,29 @@ func (c *recordingCalendar) query(ctx context.Context, month time.Time) ([]int, 
 	select {
 	case <-c.startupDone:
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nativeReply{}, ctx.Err()
 	}
 	select {
 	case <-c.ready:
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nativeReply{}, ctx.Err()
 	}
 
 	c.mu.Lock()
 	if c.reply != nil || c.blocked || c.key == nil || ctx.Err() != nil {
 		c.mu.Unlock()
-		return nil, errors.New("camera calendar control is unavailable")
+		return nativeReply{}, errors.New("camera calendar control is unavailable")
 	}
-	packet, err := buildRecordingMonth(c.sequence, c.request, month, c.key)
+	packet, err := buildRecordingQuery(c.sequence, c.request, date, variant, day, c.key)
 	if err != nil {
 		c.mu.Unlock()
-		return nil, err
+		return nativeReply{}, err
 	}
 	results := make(chan nativeReply, 1)
 	c.reply = results
 	c.mu.Unlock()
 
-	reply, err := waitNativeReply(ctx, c.write, packet, results, 8*time.Second)
+	reply, err := waitNativeReply(ctx, c.write, packet, results, 8*time.Second, variant)
 	c.mu.Lock()
 	c.reply = nil
 	if reply.requestID == c.request {
@@ -93,8 +112,5 @@ func (c *recordingCalendar) query(ctx context.Context, month time.Time) ([]int, 
 		c.blocked = true
 	}
 	c.mu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	return recordingDays(month, reply.payload)
+	return reply, err
 }

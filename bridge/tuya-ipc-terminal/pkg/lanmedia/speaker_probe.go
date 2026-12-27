@@ -75,10 +75,10 @@ func (p *speakerProbe) run(ctx context.Context, startupDone <-chan struct{}, wri
 		return err
 	}
 
-	_, startErr := waitNativeReply(ctx, write, start, p.start, speakerReplyTimeout)
+	_, startErr := waitNativeReply(ctx, write, start, p.start, speakerReplyTimeout, 0)
 	// Even a missing start reply may leave the speaker open. Attempt STOP
 	// using the next sequence without sending any audio data.
-	_, stopErr := waitNativeReply(context.WithoutCancel(ctx), write, stop, p.stop, speakerReplyTimeout)
+	_, stopErr := waitNativeReply(context.WithoutCancel(ctx), write, stop, p.stop, speakerReplyTimeout, 0)
 	if startErr != nil {
 		startErr = fmt.Errorf("speaker start unconfirmed: %w", startErr)
 	}
@@ -88,7 +88,7 @@ func (p *speakerProbe) run(ctx context.Context, startupDone <-chan struct{}, wri
 	return errors.Join(startErr, stopErr)
 }
 
-func waitNativeReply(ctx context.Context, write func([]byte) (int, error), packet []byte, result <-chan nativeReply, timeout time.Duration) (nativeReply, error) {
+func waitNativeReply(ctx context.Context, write func([]byte) (int, error), packet []byte, result <-chan nativeReply, timeout time.Duration, expectedReplyCode uint16) (nativeReply, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	ticker := time.NewTicker(250 * time.Millisecond)
@@ -106,7 +106,7 @@ func waitNativeReply(ctx context.Context, write func([]byte) (int, error), packe
 		}
 		select {
 		case reply := <-result:
-			if reply.status != 0 {
+			if reply.status != expectedReplyCode {
 				return reply, fmt.Errorf("camera reported status %d", reply.status)
 			}
 			return reply, nil

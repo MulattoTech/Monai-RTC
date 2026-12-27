@@ -51,7 +51,7 @@ func (p *recordingMonthProbe) run(ctx context.Context, startupDone <-chan struct
 	if err != nil {
 		return err
 	}
-	reply, err := waitNativeReply(ctx, write, packet, p.reply, 8*time.Second)
+	reply, err := waitNativeReply(ctx, write, packet, p.reply, 8*time.Second, 0)
 	if err != nil {
 		return err
 	}
@@ -64,8 +64,13 @@ func (p *recordingMonthProbe) run(ctx context.Context, startupDone <-chan struct
 }
 
 func buildRecordingMonth(sequence, request uint32, month time.Time, key []byte) ([]byte, error) {
-	body := []uint32{0, uint32(month.Year()), uint32(month.Month()), 0}
-	return buildNativeControl(sequence, request, uint32(recordingMonthCommand), body, key)
+	return buildRecordingQuery(sequence, request, month, 0, 0, key)
+}
+
+func buildRecordingQuery(sequence, request uint32, date time.Time, variant uint16, day uint32, key []byte) ([]byte, error) {
+	body := []uint32{0, uint32(date.Year()), uint32(date.Month()), day}
+	command := uint32(recordingMonthCommand) | uint32(variant)<<16
+	return buildNativeControl(sequence, request, command, body, key)
 }
 
 func recordingDays(month time.Time, payload []byte) ([]int, error) {

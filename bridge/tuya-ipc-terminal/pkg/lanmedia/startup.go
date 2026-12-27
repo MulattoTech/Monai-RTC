@@ -212,7 +212,7 @@ func (r *UDPReceiver) ServeMediaConnWithStartup(ctx context.Context, conn net.Co
 			key: append([]byte(nil), mediaKey...), sequence: uint32(len(packets)), request: recordingMonthRequest,
 		}
 		r.controlProbe = calendar
-		config.BindCalendar(calendar.query)
+		config.BindCalendar(calendar)
 		defer func() {
 			config.BindCalendar(nil)
 			calendar.close()

@@ -89,7 +89,7 @@ func TestRecordingCalendarRejectsMalformedResponse(t *testing.T) {
 	}
 }
 
-func TestLiveCalendarCorrelatesSuccessiveMonthsWithoutClosingSession(t *testing.T) {
+func TestLiveCalendarCorrelatesMonthsAndClipsWithoutClosingSession(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	started := make(chan struct{})
@@ -100,6 +100,7 @@ func TestLiveCalendarCorrelatesSuccessiveMonthsWithoutClosingSession(t *testing.
 	calendar := &recordingCalendar{ctx: ctx, startupDone: started, ready: ready, key: key,
 		sequence: 6, request: recordingMonthRequest}
 	count := 0
+	clipDay := time.Date(2026, time.April, 9, 0, 0, 0, 0, time.UTC)
 	calendar.write = func(packet []byte) (int, error) {
 		kcp, err := verifyAndStripDatagramHMAC(packet, key)
 		if err != nil {
@@ -115,20 +116,65 @@ func TestLiveCalendarCorrelatesSuccessiveMonthsWithoutClosingSession(t *testing.
 			binary.LittleEndian.Uint32(kcp[12:]) != 6+uint32(count) || month != 2+uint32(count) {
 			t.Fatalf("invalid request sequence/id/month: %d/%d/%d", binary.LittleEndian.Uint32(kcp[12:]), request, month)
 		}
+		command := binary.LittleEndian.Uint32(body[12:])
+		day := binary.LittleEndian.Uint32(body[32:])
 		result := make([]byte, 20)
 		binary.LittleEndian.PutUint32(result[12:], 1<<month)
+		variant := uint16(0)
+		if count == 2 {
+			variant = recordingClipVariant
+			if day != 9 {
+				t.Fatalf("clip request used day %d", day)
+			}
+			result = recordingClipFixture(clipDay)
+		}
+		if command != uint32(recordingMonthCommand)|uint32(variant)<<16 {
+			t.Fatalf("unexpected recording command %#x", command)
+		}
 		calendar.observe(nativeTestReply(request-1, recordingMonthCommand, make([]byte, 20)))
-		calendar.observe(nativeTestReply(request, recordingMonthCommand, result))
+		reply := nativeTestReply(request, recordingMonthCommand, result)
+		binary.LittleEndian.PutUint16(reply[14:], variant)
+		calendar.observe(reply)
 		count++
 		return len(packet), nil
 	}
 	for _, month := range []time.Month{time.February, time.March} {
-		days, err := calendar.query(ctx, time.Date(2026, month, 1, 0, 0, 0, 0, time.UTC))
+		days, err := calendar.Days(ctx, time.Date(2026, month, 1, 0, 0, 0, 0, time.UTC))
 		if err != nil || !slices.Equal(days, []int{int(month)}) {
 			t.Fatalf("calendar month %s returned %v: %v", month, days, err)
 		}
 	}
-	if count != 2 || ctx.Err() != nil {
-		t.Fatal("month requests did not share the active session")
+	clips, err := calendar.Clips(ctx, clipDay)
+	if err != nil || len(clips) != 1 || clips[0].Start != clipDay.Unix() || clips[0].End != clipDay.Unix()+30 {
+		t.Fatalf("unexpected clip result %v: %v", clips, err)
+	}
+	if count != 3 || ctx.Err() != nil {
+		t.Fatal("recording requests did not share the active session")
+	}
+}
+
+func recordingClipFixture(day time.Time) []byte {
+	payload := make([]byte, 40)
+	fields := []uint32{0, uint32(day.Year()), uint32(day.Month()), uint32(day.Day()), 1, 7, uint32(day.Unix()), uint32(day.Unix()) + 30}
+	for i, value := range fields {
+		binary.LittleEndian.PutUint32(payload[i*4:], value)
+	}
+	return payload
+}
+
+func TestRecordingClipsRejectInvalidDateCountAndTime(t *testing.T) {
+	day := time.Date(2026, time.April, 9, 0, 0, 0, 0, time.UTC)
+	empty := recordingClipFixture(day)[:28]
+	clear(empty[16:])
+	clips, err := recordingClips(day, empty)
+	if err != nil || clips == nil || len(clips) != 0 {
+		t.Fatalf("empty day returned %v: %v", clips, err)
+	}
+	for offset, value := range map[int]uint32{12: 10, 16: 0xffffffff, 28: uint32(day.Unix()) - 1} {
+		payload := recordingClipFixture(day)
+		binary.LittleEndian.PutUint32(payload[offset:], value)
+		if _, err := recordingClips(day, payload); err == nil {
+			t.Fatalf("accepted malformed reply at offset %d", offset)
+		}
 	}
 }

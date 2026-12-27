@@ -227,6 +227,15 @@ class OriginTests(unittest.TestCase):
                         'GET', '/recordings?month=2026-02', headers={'X-Monai-Control': 'desktop'})
                     backend.read.return_value = b'{"month":"2026-02","days":[1,29]}'
                     self.assertEqual(fetch(path)[0], 502)
+                    day_path = '/api/recordings?day=2026-02-01'
+                    self.assertEqual(fetch(day_path, authorized=False)[0], 403)
+                    self.assertEqual(fetch('/api/recordings?day=2026-02-29')[0], 400)
+                    backend.read.return_value = (
+                        b'{"day":"2026-02-01","clips":[{"start":1769904000,"end":1769904030,"private":"omit"}]}'
+                    )
+                    self.assertEqual(fetch(day_path), (200, b'{"day": "2026-02-01", "clips": [{"start": 1769904000, "end": 1769904030}]}'))
+                    backend.read.return_value = b'{"day":"2026-02-01","clips":[{"start":1769904030,"end":1769904000}]}'
+                    self.assertEqual(fetch(day_path)[0], 502)
             finally:
                 server.shutdown()
 

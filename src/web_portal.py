@@ -1,6 +1,7 @@
 """Local Monai web player with a read-only view of camera HEVC metadata."""
 import argparse
 import calendar
+import datetime as dt
 import http.client
 import ipaddress
 import json
@@ -21,6 +22,8 @@ STREAM = 'rtsp://127.0.0.1:8554/MonaiBabyCamera'
 START_CODE = re.compile(rb'\x00\x00\x00?\x01')
 FRAME_ROUTE = re.compile(r'/api/frames/([a-f0-9]{32})\?at=(\d{1,11})')
 RECORDING_MONTH = re.compile(r'month=([0-9]{4})-(0[1-9]|1[0-2])')
+RECORDING_DAY = re.compile(r'day=([0-9]{4}-[0-9]{2}-[0-9]{2})')
+MAX_RECORDING_CLIPS = 83
 MAX_AGE = 0.45
 WHEP_PATH = re.compile(r'/(MonaiBabyCameraBrowser|MonaiBabyCamera480)/whep(?:/([a-zA-Z0-9_-]{1,128}))?')
 REMOTE_HOST = 'babycam.m-techlabs.com'
@@ -590,7 +593,12 @@ class Portal(BaseHTTPRequestHandler):
 
     def read_recording_calendar(self, query):
         month = RECORDING_MONTH.fullmatch(query)
-        if not month or int(month[1]) == 0:
+        day = RECORDING_DAY.fullmatch(query)
+        try:
+            date = dt.date.fromisoformat(day[1]) if day else None
+        except ValueError:
+            return self.send_error(400)
+        if not date and (not month or int(month[1]) == 0):
             return self.send_error(400)
         conn = http.client.HTTPConnection('127.0.0.1', 10001, timeout=9)
         try:
@@ -600,16 +608,34 @@ class Portal(BaseHTTPRequestHandler):
                 return self.deny()
             if reply.status != 200:
                 return self.send_error(reply.status if reply.status in (409, 503) else 502)
-            data = json.loads(reply.read(513))
+            limit = 8192 if date else 512
+            payload = reply.read(limit + 1)
             if self.expires and self.expires <= time.time():
                 return self.deny()
-            days = data.get('days') if isinstance(data, dict) else None
-            end = calendar.monthrange(int(month[1]), int(month[2]))[1]
-            if (not isinstance(days, list) or len(days) > end
-                    or any(type(day) is not int or day < 1 or day > end for day in days)
-                    or days != sorted(set(days)) or data.get('month') != query[6:]):
+            if len(payload) > limit:
                 return self.send_error(502)
-            body = json.dumps({'month': data['month'], 'days': days}).encode()
+            data = json.loads(payload)
+            if not isinstance(data, dict):
+                return self.send_error(502)
+            if date:
+                clips = data.get('clips')
+                midnight = (date - dt.date(1970, 1, 1)).days * 86400
+                if (data.get('day') != day[1] or not isinstance(clips, list) or len(clips) > MAX_RECORDING_CLIPS
+                        or any(not isinstance(clip, dict) or type(clip.get('start')) is not int
+                               or type(clip.get('end')) is not int
+                               or not midnight - 86400 <= clip['start'] <= clip['end'] < midnight + 172800
+                               for clip in clips)):
+                    return self.send_error(502)
+                result = {'day': day[1], 'clips': [{'start': clip['start'], 'end': clip['end']} for clip in clips]}
+            else:
+                days = data.get('days')
+                end = calendar.monthrange(int(month[1]), int(month[2]))[1]
+                if (not isinstance(days, list) or len(days) > end
+                        or any(type(day) is not int or day < 1 or day > end for day in days)
+                        or days != sorted(set(days)) or data.get('month') != query[6:]):
+                    return self.send_error(502)
+                result = {'month': data['month'], 'days': days}
+            body = json.dumps(result).encode()
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Cache-Control', 'no-store')

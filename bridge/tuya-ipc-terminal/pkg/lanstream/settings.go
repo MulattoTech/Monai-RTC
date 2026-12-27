@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,10 +38,14 @@ func (s *cameraSettings) bindCalendar(calendar lanmedia.RecordingCalendar) {
 }
 
 func (s *cameraSettings) serveCalendar(w http.ResponseWriter, r *http.Request) {
-	date := r.URL.Query().Get("month")
-	month, err := time.Parse("2006-01", date)
-	if err != nil || month.IsZero() || month.Format("2006-01") != date || r.URL.RawQuery != "month="+date {
-		http.Error(w, "valid calendar month required", http.StatusBadRequest)
+	field, date, _ := strings.Cut(r.URL.RawQuery, "=")
+	layout := "2006-01"
+	if field == "day" {
+		layout = "2006-01-02"
+	}
+	requested, err := time.Parse(layout, date)
+	if (field != "day" && field != "month") || err != nil || requested.Year() < 1 || requested.Format(layout) != date {
+		http.Error(w, "valid recording month or day required", http.StatusBadRequest)
 		return
 	}
 	s.mu.RLock()
@@ -50,7 +55,16 @@ func (s *cameraSettings) serveCalendar(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "waiting for camera calendar", http.StatusServiceUnavailable)
 		return
 	}
-	days, err := query(r.Context(), month)
+	if field == "day" {
+		clips, err := query.Clips(r.Context(), requested)
+		if err != nil {
+			http.Error(w, "camera did not return clips for this day", http.StatusBadGateway)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"day": date, "clips": clips})
+		return
+	}
+	days, err := query.Days(r.Context(), requested)
 	if err != nil {
 		http.Error(w, "camera did not return a recording calendar", http.StatusBadGateway)
 		return
