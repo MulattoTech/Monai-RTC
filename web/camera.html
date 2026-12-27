@@ -230,9 +230,13 @@ body.player-expanded{overflow:hidden}
         <details id="recording-calendar" hidden>
           <summary>SD card calendar</summary>
           <form id="recording-month-form" class="setting-form">
-            <label class="time-field">Month<input id="recording-month" type="month" required pattern="[0-9]{4}-(0[1-9]|1[0-2])"></label>
+            <label class="time-field">Month<input id="recording-month" type="month" required min="0001-01" max="9999-12" pattern="[0-9]{4}-(0[1-9]|1[0-2])"></label>
             <button class="btn" type="submit">Read dates</button>
           </form>
+          <div class="row">
+            <button class="btn" type="button" id="recording-previous">Previous month</button>
+            <button class="btn" type="button" id="recording-next">Next month</button>
+          </div>
           <p id="recording-calendar-status" role="status"></p>
           <ul id="recording-dates" aria-label="Dates with camera recordings"></ul>
           <p id="recording-clips-status" role="status"></p>
@@ -708,15 +712,25 @@ body.player-expanded{overflow:hidden}
       const monthInput = document.querySelector('#recording-month');
       const dates = document.querySelector('#recording-dates');
       const monthStatus = document.querySelector('#recording-calendar-status');
-      const monthButton = monthForm.querySelector('button');
+      const monthButton = monthForm.querySelector('button[type="submit"]');
+      const previousMonth = document.querySelector('#recording-previous');
+      const nextMonth = document.querySelector('#recording-next');
       const clipStatus = document.querySelector('#recording-clips-status');
       const clipList = document.querySelector('#recording-clips');
       const clipFormat = new Intl.DateTimeFormat(undefined, {
         month:'short', day:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit'
       });
       function calendarBusy(busy) {
-        monthButton.disabled = monthInput.disabled = busy;
+        monthInput.disabled = busy;
+        monthButton.disabled = busy || !monthInput.checkValidity() || monthInput.value.startsWith('0000');
+        previousMonth.disabled = monthButton.disabled || monthInput.value === '0001-01';
+        nextMonth.disabled = monthButton.disabled || monthInput.value === '9999-12';
         dates.querySelectorAll('button').forEach(button => { button.disabled = busy; });
+      }
+      function clearCalendar() {
+        dates.replaceChildren();
+        clipList.replaceChildren();
+        clipStatus.textContent = '';
       }
       async function readClips(day, label) {
         if (monthButton.disabled) return;
@@ -734,7 +748,10 @@ body.player-expanded{overflow:hidden}
           if (result.day !== day || !Array.isArray(result.clips)) throw new Error();
           for (const clip of result.clips) {
             const item = document.createElement('li');
-            item.textContent = clipFormat.formatRange(new Date(clip.start * 1000), new Date(clip.end * 1000));
+            const start = new Date(clip.start * 1000), end = new Date(clip.end * 1000);
+            item.textContent = clipFormat.formatRange
+              ? clipFormat.formatRange(start, end)
+              : clipFormat.format(start) + ' – ' + clipFormat.format(end);
             clipList.append(item);
           }
           const count = result.clips.length;
@@ -751,13 +768,16 @@ body.player-expanded{overflow:hidden}
       const today = new Date();
       monthInput.value = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0');
       records.hidden = false;
-      monthForm.addEventListener('submit', async event => {
-        event.preventDefault();
-        if (monthButton.disabled || !monthForm.checkValidity()) return;
+      monthInput.addEventListener('input', () => {
+        if (monthInput.disabled) return;
+        clearCalendar();
+        monthStatus.textContent = '';
+        calendarBusy(false);
+      });
+      async function readMonth() {
+        if (monthButton.disabled) return;
         const month = monthInput.value;
-        dates.replaceChildren();
-        clipList.replaceChildren();
-        clipStatus.textContent = '';
+        clearCalendar();
         calendarBusy(true);
         monthStatus.textContent = 'Reading recording dates…';
         try {
@@ -788,7 +808,21 @@ body.player-expanded{overflow:hidden}
         } finally {
           calendarBusy(false);
         }
+      }
+      monthForm.addEventListener('submit', event => {
+        event.preventDefault();
+        readMonth();
       });
+      for (const [button, step] of [[previousMonth, -1], [nextMonth, 1]]) {
+        button.addEventListener('click', () => {
+          const [year, month] = monthInput.value.split('-').map(Number);
+          const offset = year * 12 + month - 1 + step;
+          monthInput.value = String(Math.floor(offset / 12)).padStart(4, '0') + '-' +
+            String(offset % 12 + 1).padStart(2, '0');
+          readMonth();
+        });
+      }
+      calendarBusy(false);
       function release(event) {
         if (held && (event?.pointerId === undefined || event.pointerId === held.pointerId)) held = null;
       }

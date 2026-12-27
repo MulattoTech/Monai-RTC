@@ -1,4 +1,5 @@
 """Browser regression using only a generated canvas stream and synthetic rectangles."""
+from datetime import datetime
 import ipaddress
 import os
 import subprocess
@@ -38,6 +39,64 @@ def serve_ready_camera(page):
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_recording_calendar_switches_months_and_clears_stale_clips(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.camera_ip = '192.168.1.2'
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page(locale='en-US', timezone_id='America/Los_Angeles',
+                                            viewport={'width': 390, 'height': 844})
+                    serve_ready_camera(page)
+                    page.route('**/api/quality', lambda route: route.fulfill(json={'requestedClarity': 4}))
+                    start = int(datetime.fromisoformat('2026-02-02T07:59:00+00:00').timestamp())
+
+                    def calendar(route):
+                        query = route.request.url.split('?', 1)[1]
+                        if query == 'day=2026-02-01':
+                            route.fulfill(json={'day': '2026-02-01', 'clips': [{'start': start, 'end': start + 120}]})
+                        elif query == 'month=2026-02':
+                            route.fulfill(json={'month': '2026-02', 'days': [1]})
+                        elif query == 'month=2025-12':
+                            route.fulfill(status=502)
+                        else:
+                            self.assertEqual(query, 'month=2026-01')
+                            route.fulfill(json={'month': '2026-01', 'days': []})
+
+                    page.route('**/api/recordings?*', calendar)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.locator('[data-panel="camera"]').click()
+                    page.get_by_text('SD card calendar', exact=True).click()
+                    month = page.locator('#recording-month')
+                    month.fill('2026-02')
+                    page.get_by_role('button', name='Read dates').click()
+                    date = page.get_by_role('button', name='Feb 1, 2026')
+                    date.click()
+                    clip = page.locator('#recording-clips li')
+                    clip.wait_for()
+                    self.assertIn('Feb 1', clip.text_content())
+                    self.assertIn('Feb 2', clip.text_content())
+                    self.assertIn('America/Los_Angeles', page.locator('#recording-clips-status').text_content())
+
+                    month.fill('2026-01')
+                    self.assertEqual(clip.count(), 0)
+                    self.assertEqual(date.count(), 0)
+                    page.get_by_role('button', name='Previous month').click()
+                    page.get_by_text('The camera calendar is unavailable.', exact=False).wait_for()
+                    self.assertEqual(month.input_value(), '2025-12')
+                    self.assertEqual(page.locator('#recording-dates li, #recording-clips li').count(), 0)
+
+                    page.get_by_role('button', name='Next month').click()
+                    page.get_by_text('No recordings this month.').wait_for()
+                    self.assertEqual(month.input_value(), '2026-01')
+                    page.get_by_role('button', name='Next month').click()
+                    date.wait_for()
+                    self.assertEqual(month.input_value(), '2026-02')
+                    self.assertEqual(clip.count(), 0)
+            finally:
+                server.shutdown()
+
     def test_secure_viewer_offline_launch_and_retry(self):
         class Viewer(Portal):
             def do_GET(self):
