@@ -59,7 +59,7 @@ class TimedFrames(unittest.TestCase):
             def read(suffix):
                 c = HTTPConnection('127.0.0.1', server.server_port, timeout=3)
                 try:
-                    c.request('GET', '/api/frames/' + suffix, headers={'Host': REMOTE_HOST})
+                    c.request('GET', '/api/frames/' + suffix, headers={'Host': REMOTE_HOST, 'Cf-Access-Jwt-Assertion': 'fixture'})
                     r = c.getresponse()
                     return r.status, r.getheader('Cache-Control'), r.read()
                 finally:

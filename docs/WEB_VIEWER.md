@@ -11,7 +11,7 @@ Open [the player](http://127.0.0.1:8765/camera.html). Ctrl+C stops this viewer.
 The viewer uses the existing loopback RTSP server on 8554 and WebRTC server on 9889.
 The default process rejects forwarded requests. Never publish this port, the raw MediaMTX services, or the desktop control endpoint.
 
-For optional local controls, append `--camera-ip <private-camera-ip> --binary <path-to-tuya-ipc-terminal.exe>`.
+For optional local controls, append `--camera-ip <private-camera-ip>` with an updated native bridge already running.
 Use the 127.0.0.1 URL. A direction sends one 150 ms native PTZ nudge. Changing camera clarity affects all viewers. A successful request only means the bridge accepted it. Check the decoded resolution afterwards. The browser quality selector switches relays without changing camera configuration.
 
 ## Home-network viewing
@@ -27,14 +27,13 @@ The player is available at `http://<lan-ipv4>:8767/` without sign-in.
 Use a DHCP reservation or static address to keep the URL stable. The listener
 accepts direct viewing requests from that subnet and rejects camera commands,
 settings requests and forwarded traffic. Keep port 8767 on the home LAN.
-The sign-in link leads to the separate Cloudflare Access viewer. Remote camera
-controls are pending.
+The sign-in link leads to the separate Cloudflare Access viewer.
 
 ## Viewer controls
 
 - **View** switches between the whole room and a digital close-up. Drag while zoomed and use Save current for up to six named crops held in local browser storage. These positions do not move the camera.
 - **Camera** exposes bounded nudges and camera resolution on a local control-enabled process. The updated native bridge also filters a small snapshot of known speaker, indicator, sleep schedule, face, cry and soothing values from its normal connection reply. Unknown types and absent fields stay unavailable. Restarting the viewer alone cannot upgrade an older bridge. These values describe connection time and are cleared on bridge session exit.
-- **AI & tracking** can center the browser crop on a single baby detection. Losing the box or seeing multiple targets restores the full view. Outline visibility is independent. Manual framing ends automatic centering. The optional Android controls below address the separate physical tracking setting.
+- **AI & tracking** can center the browser crop on a single baby detection. Losing the box or seeing multiple targets restores the full view. Outline visibility is independent. Manual framing ends automatic centering. Physical tracking settings require a verified camera interface.
 - Floating video and screen wake controls are conditional on the browser. A floating video window does not include web overlays.
 
 ## Phone independence
@@ -51,7 +50,7 @@ The player, detections and camera controls run without ADB or an open Monai app.
 
 ## Optional private remote viewer
 
-This is a separate, read-only process. It requires a Cloudflare Access self-hosted application covering the entire hostname `babycam.m-techlabs.com`, a default-deny policy allowing only approved household identities and no bypass rules. Use an isolated Python environment.
+This is a separate process with read-only viewing by default. It requires a Cloudflare Access self-hosted application covering the entire hostname `babycam.m-techlabs.com`, a default-deny policy allowing only approved household identities and no bypass rules. Use an isolated Python environment.
 
 ```powershell
 python -m pip install "PyJWT[crypto]==2.15.1"
@@ -60,7 +59,18 @@ python src/web_portal.py --port 8766 --access-team <team-slug> --access-audience
 
 Only after establishing the Access application, route the hostname through Cloudflare Tunnel to `http://127.0.0.1:8766`. Preserve the public Host header, bypass caching on the entire hostname and enable [Protect with Access](https://developers.cloudflare.com/tunnel/reference/origin-parameters/) with the same team and audience. The viewer independently checks the signed assertion and expiry. Never put tokens in URLs. Remote playback sends media through Cloudflare to the authorized viewer. Leave this disabled for strictly local viewing.
 
-Test anonymous and unauthorized denial on the page and both MP4 paths, then authorized playback from a non-LAN phone. Verify expiry stops video and that controls, WHEP and the unsynchronized local detection endpoint are unreachable. Only the active viewer’s frame timeline should be available with authentication. Remove the tunnel route and stop the separate process to withdraw access. Signed-in external playback needs separate verification.
+Run `./start_viewer.ps1 -Remote -RemoteControls` to enable pan, tilt and native
+camera resolution after confirming that the Access application allows only
+approved identities. Each command requires a fresh Access assertion at the
+origin and the exact HTTPS origin. The portal forwards only explicit commands
+to the existing loopback bridge. Restart without `-RemoteControls` to return
+to viewing only.
+
+Test anonymous and unauthorized denial on the page, both MP4 paths and the
+control route. From outside the LAN, verify signed-in playback and a bounded
+control followed by device readback. Check stale sessions, rejection of
+cross-origin commands and that the raw bridge endpoint remains loopback-only.
+Remove the tunnel route and stop the separate process to withdraw remote access.
 
 On Windows, `./start_viewer.ps1` starts the local viewer in the foreground. Pass `-CameraIP` and `-Binary` for camera controls. For the separate Access process, `./start_viewer.ps1 -Remote` uses the virtual environment in `%LOCALAPPDATA%/Monai-RTC/viewer-env` and reads the team slug and application audience from the local `web-access.json` fields `team` and `audience` in the same Monai-RTC directory. Keep the configuration outside source control. Neither launcher installs a service.
 

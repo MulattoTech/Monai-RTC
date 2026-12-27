@@ -48,6 +48,7 @@ class PortalTests(unittest.TestCase):
                 server.shutdown()
 
     def test_local_controls(self):
+        client_class = http.client.HTTPConnection
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             server.binary = 'bridge.exe'
@@ -56,7 +57,7 @@ class PortalTests(unittest.TestCase):
                        'Origin': f'http://127.0.0.1:{server.server_port}'}
 
             def post(body, **extra):
-                client = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=3)
+                client = client_class('127.0.0.1', server.server_port, timeout=3)
                 try:
                     client.request('POST', '/api/control', body, headers | extra)
                     return client.getresponse().status
@@ -64,7 +65,7 @@ class PortalTests(unittest.TestCase):
                     client.close()
 
             try:
-                with patch('web_portal.subprocess.run') as invoke, patch('web_portal.camera_environment', return_value={}):
+                with patch('web_portal.http.client.HTTPConnection') as connection:
                     self.assertEqual(post('"left"'), 403)
                     server.camera_ip = '192.168.1.2'
                     self.assertEqual(post('"left"', Origin='https://example.org'), 403)
@@ -72,16 +73,18 @@ class PortalTests(unittest.TestCase):
                     self.assertEqual(post('"invalid"'), 400)
                     with server.control_lock:
                         self.assertEqual(post('"up"'), 409)
-                    invoke.assert_not_called()
-                    invoke.return_value.returncode = 0
+                    connection.assert_not_called()
+                    bridge = connection.return_value
+                    bridge.getresponse.return_value.status = 204
                     self.assertEqual(post('"left"'), 204)
-                    self.assertEqual(invoke.call_args.args[0][-4:], ['--value', '6', '--duration', '150ms'])
-                    invoke.return_value.returncode = 1
-                    self.assertEqual(post('"up"'), 502)
-                with patch('web_portal.urllib.request.urlopen') as send:
-                    send.return_value.__enter__.return_value.status = 202
+                    method, path, body, forwarded_headers = bridge.request.call_args.args
+                    self.assertEqual((method, path, json.loads(body)), ('POST', '/nudge', {'direction': 'left'}))
+                    self.assertNotIn('Origin', forwarded_headers)
+                    bridge.getresponse.return_value.status = 503
+                    self.assertEqual(post('"up"'), 503)
+                    bridge.getresponse.return_value.status = 202
                     self.assertEqual(post('"8"'), 202)
-                    self.assertEqual(send.call_args.args[0].data, b'{"clarity": 8}')
+                    self.assertEqual(bridge.request.call_args.args[1:3], ('/quality', b'{"clarity": 8}'))
             finally:
                 server.shutdown()
 

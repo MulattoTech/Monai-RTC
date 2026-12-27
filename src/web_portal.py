@@ -7,12 +7,10 @@ import re
 import subprocess
 import threading
 import time
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from camera_environment import camera_environment
 from media_tools import find_media_tool
 import timed_frames
 
@@ -212,10 +210,13 @@ class Portal(BaseHTTPRequestHandler):
             return self.deny()
         access = getattr(self.server, 'access', None)
         if access:
-            if (self.headers.get_all('Host') == [REMOTE_HOST] and self.command == 'GET'
+            can_post = (getattr(self.server, 'access_controls', False)
+                        and self.command == 'POST' and self.path == '/api/control')
+            if (self.headers.get_all('Host') == [REMOTE_HOST] and (self.command == 'GET' or can_post)
                     and (self.headers.get('Sec-Fetch-Site') != 'cross-site'
                          or self.headers.get('Sec-Fetch-Mode') == 'navigate')):
-                self.expires = access.expiry(self.headers.get('Cf-Access-Jwt-Assertion'))
+                assertions = self.headers.get_all('Cf-Access-Jwt-Assertion', [])
+                self.expires = access.expiry(assertions[0]) if len(assertions) == 1 else 0
                 if self.expires > time.time():
                     return True
             return self.deny()
@@ -335,18 +336,27 @@ class Portal(BaseHTTPRequestHandler):
                 not any(key.lower().startswith(('cf-', 'x-forwarded-', 'forwarded'))
                         for key in self.headers))
 
+    def control_origin(self):
+        if self.expires and getattr(self.server, 'access_controls', False):
+            return 'https://' + REMOTE_HOST
+        if self.local_controls():
+            return f'http://127.0.0.1:{self.server.server_port}'
+        return None
+
     def do_POST(self):
         if self.path == '/api/phone':
             return self.deny()
         if self.path != '/api/control':
             return self.forward_whep()
-        if (not self.local_controls() or
-                self.headers.get('Origin') != f'http://127.0.0.1:{self.server.server_port}' or
-                self.headers.get('Content-Type') != 'application/json' or
-                self.headers.get('X-Monai-Control') != 'local'):
+        origin = self.control_origin()
+        if (not origin or self.headers.get_all('Origin') != [origin] or
+                self.headers.get_all('Content-Type') != ['application/json'] or
+                self.headers.get_all('X-Monai-Control') != ['local']):
             return self.deny()
         length = self.headers.get('Content-Length', '')
-        if not re.fullmatch('[1-9][0-9]?', length) or 'Transfer-Encoding' in self.headers:
+        if (not re.fullmatch('[1-9][0-9]?', length)
+                or len(self.headers.get_all('Content-Length', [])) != 1
+                or 'Transfer-Encoding' in self.headers):
             self.send_error(400)
             return
         try:
@@ -354,7 +364,7 @@ class Portal(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError):
             self.send_error(400)
             return
-        directions = {'up': '0', 'right': '2', 'down': '4', 'left': '6'}
+        directions = ('up', 'right', 'down', 'left')
         if not isinstance(action, str) or action not in (*directions, '2', '4', '8'):
             self.send_error(400)
             return
@@ -362,22 +372,25 @@ class Portal(BaseHTTPRequestHandler):
             self.send_error(409)
             return
         try:
+            if self.expires and self.expires <= time.time():
+                return self.send_error(403)
             if action in directions:
-                # A single bounded nudge always ends with the native STOP handshake.
-                result = subprocess.run(
-                    [self.server.binary, 'rtsp', 'ptz', '--camera-ip', str(self.server.camera_ip),
-                     '--value', directions[action], '--duration', '150ms'],
-                    env=camera_environment(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-                self.send_response(502 if result.returncode else 204)
+                path, payload, accepted = '/nudge', {'direction': action}, 204
             else:
-                request = urllib.request.Request(
-                    'http://127.0.0.1:10001/quality', json.dumps({'clarity': int(action)}).encode(),
-                    {'Content-Type': 'application/json', 'X-Monai-Control': 'desktop'})
-                with urllib.request.urlopen(request, timeout=4) as reply:
-                    self.send_response(202 if reply.status == 202 else 502)
+                path, payload, accepted = '/quality', {'clarity': int(action)}, 202
+            conn = http.client.HTTPConnection('127.0.0.1', 10001, timeout=8)
+            try:
+                conn.request('POST', path, json.dumps(payload).encode(), {
+                    'Content-Type': 'application/json', 'X-Monai-Control': 'desktop',
+                })
+                upstream = conn.getresponse().status
+            finally:
+                conn.close()
+            status = upstream if upstream in (accepted, 409, 503) else 502
+            self.send_response(status)
+            self.send_header('Cache-Control', 'no-store')
             self.end_headers()
-        except OSError:
+        except (OSError, http.client.HTTPException):
             self.send_error(502)
         finally:
             self.server.control_lock.release()
@@ -389,7 +402,7 @@ class Portal(BaseHTTPRequestHandler):
         if self.expires or lan_view:
             if path in ('/', '/index.html'):
                 path = '/camera.html'
-            if not frames and path not in VIEWER_PATHS:
+            if not frames and path not in VIEWER_PATHS and not (path == '/api/settings' and self.control_origin()):
                 self.send_error(404)
                 return
         stream = re.fullmatch(r'/live/(MonaiBabyCameraBrowser|MonaiBabyCamera480)\.mp4', path)
@@ -452,10 +465,10 @@ class Portal(BaseHTTPRequestHandler):
                 body = body.replace(b'<html lang="en">', b'<html lang="en" data-local-gateway>')
                 if name == 'camera.html' and getattr(self.server, 'metadata', None):
                     body = body.replace(b'<html lang="en" ', b'<html lang="en" data-timed ')
-                if self.local_controls():
+                if self.control_origin():
                     body = body.replace(b'data-local-gateway>', b'data-local-gateway data-controls>')
                 if self.expires or lan_view:
-                    body = body.replace(b'data-local-gateway>', b'data-local-gateway data-buffered-only>')
+                    body = body.replace(b'data-local-gateway', b'data-local-gateway data-buffered-only', 1)
                 if lan_view:
                     body = body.replace(b'data-buffered-only>', b'data-buffered-only data-lan-view>')
         self.send_response(200)
@@ -472,12 +485,15 @@ def main():
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--access-team')
     parser.add_argument('--access-audience')
+    parser.add_argument('--access-controls', action='store_true')
     parser.add_argument('--camera-ip', type=ipaddress.IPv4Address,
                         help='Enable direct loopback-only camera controls for this LAN address')
     parser.add_argument('--binary', type=Path, default=WEB.parent / 'bridge/tuya-ipc-terminal/tuya-ipc-terminal.exe')
     parser.add_argument('--lan-address', type=ipaddress.IPv4Address)
     parser.add_argument('--lan-network', type=ipaddress.IPv4Network)
     args = parser.parse_args()
+    if args.access_controls and not (args.access_team and args.access_audience):
+        parser.error('Remote controls require a Cloudflare Access application.')
     if args.lan_address is not None or args.lan_network is not None:
         if (args.lan_address is None or args.lan_network is None
                 or not any(args.lan_network.subnet_of(block) for block in LAN_RANGES)
@@ -492,11 +508,13 @@ def main():
             if not args.access_team or not args.access_audience or args.camera_ip:
                 parser.error('Use both Access arguments on a separate viewer without controls.')
             server.access = Access(args.access_team, args.access_audience)
+            server.access_controls = args.access_controls
+            if args.access_controls:
+                server.control_lock = threading.Lock()
         if args.camera_ip:
-            if not args.camera_ip.is_private or not args.binary.is_file():
-                parser.error('Controls require a private camera address and the built native bridge.')
+            if not args.camera_ip.is_private:
+                parser.error('Controls require a private camera address.')
             server.camera_ip = args.camera_ip
-            server.binary = str(args.binary.resolve())
             server.control_lock = threading.Lock()
         server.metadata = Metadata(find_media_tool('ffmpeg'))
         print(f'http://{bind}:{server.server_port}/camera.html', flush=True)

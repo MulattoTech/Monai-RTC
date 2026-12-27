@@ -410,7 +410,8 @@ section[aria-label]{padding:12px}
       });
     }
     if (sameOrigin) document.querySelector('.network-bar').hidden = true;
-    if (sameOrigin && !document.documentElement.hasAttribute('data-buffered-only')) {
+    if (sameOrigin && (!document.documentElement.hasAttribute('data-buffered-only') ||
+        document.documentElement.hasAttribute('data-controls'))) {
       const summary = document.querySelector('#device-summary');
       const label = document.querySelector('#reported-at');
       const list = document.querySelector('#reported-values');
@@ -460,6 +461,14 @@ section[aria-label]{padding:12px}
             method: 'POST', headers: {'Content-Type': 'application/json', 'X-Monai-Control': 'local'},
             body: JSON.stringify(action)
           });
+          if (response.status === 503) {
+            feedback.textContent = 'The bridge is waiting for the camera.';
+            return;
+          }
+          if (response.status === 409) {
+            feedback.textContent = 'Another camera command is running. Try again when it finishes.';
+            return;
+          }
           if (!response.ok) throw new Error();
           feedback.textContent = response.status === 202
             ? 'Quality requested. Check the resolution after reconnect.'

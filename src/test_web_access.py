@@ -3,7 +3,7 @@ import ipaddress
 import threading
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from web_portal import Access, Portal, REMOTE_HOST, ThreadingHTTPServer
 
@@ -37,12 +37,12 @@ class OriginTests(unittest.TestCase):
                 self.assertEqual(request('/', Host=REMOTE_HOST)[0], 403)
                 server.access.expiry.return_value = time.time() + 30
                 self.assertEqual(request('/')[0], 403)
-                code, source = request('/', Host=REMOTE_HOST)
+                code, source = request('/', Host=REMOTE_HOST, **{'Cf-Access-Jwt-Assertion': 'fixture'})
                 self.assertEqual(code, 200)
                 self.assertIn(b'data-local-gateway data-buffered-only>', source)
                 self.assertNotIn(b'data-local-gateway data-controls>', source)
                 for path in ('/api/detections', '/api/settings', '/qrcode.png', '/live/other.mp4'):
-                    self.assertEqual(request(path, Host=REMOTE_HOST)[0], 404)
+                    self.assertEqual(request(path, Host=REMOTE_HOST, **{'Cf-Access-Jwt-Assertion': 'fixture'})[0], 404)
                 self.assertEqual(request('/api/control', 'POST', Host=REMOTE_HOST)[0], 403)
             finally:
                 server.shutdown()
@@ -75,6 +75,41 @@ class OriginTests(unittest.TestCase):
                 self.assertEqual(request(**{'Sec-Fetch-Site': 'cross-site'})[0], 403)
                 server.lan_network = ipaddress.IPv4Network('192.168.1.0/24')
                 self.assertEqual(request()[0], 403)
+            finally:
+                server.shutdown()
+
+    def test_remote_controls_require_opt_in_assertion_and_same_origin(self):
+        connection = http.client.HTTPConnection
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
+            server.access = Mock()
+            server.access.expiry.side_effect = lambda value: time.time() + 60 if value == 'approved' else 0
+            server.control_lock = threading.Lock()
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            auth = {'Cf-Access-Jwt-Assertion': 'approved'}
+            headers = {'Host': REMOTE_HOST, 'Content-Type': 'application/json',
+                       'Origin': 'https://' + REMOTE_HOST, 'X-Monai-Control': 'local'}
+
+            def send(**extra):
+                client = connection('127.0.0.1', server.server_port, timeout=3)
+                try:
+                    client.request('POST', '/api/control', '"left"', headers | extra)
+                    return client.getresponse().status
+                finally:
+                    client.close()
+
+            try:
+                with patch('web_portal.http.client.HTTPConnection') as bridge:
+                    self.assertEqual(send(**auth), 403)
+                    server.access_controls = True
+                    self.assertEqual(send(), 403)
+                    self.assertEqual(send(**{'Cf-Access-Jwt-Assertion': 'expired'}), 403)
+                    self.assertEqual(send(**auth, Origin='https://other.invalid'), 403)
+                    self.assertEqual(send(**auth, **{'Sec-Fetch-Site': 'cross-site'}), 403)
+                    bridge.assert_not_called()
+                    bridge.return_value.getresponse.return_value.status = 204
+                    self.assertEqual(send(**auth), 204)
+                    self.assertEqual(bridge.return_value.request.call_args.args[1], '/nudge')
+                    self.assertNotIn('Cf-Access-Jwt-Assertion', bridge.return_value.request.call_args.args[3])
             finally:
                 server.shutdown()
 
