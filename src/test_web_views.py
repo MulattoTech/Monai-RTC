@@ -770,9 +770,27 @@ class WebViews(unittest.TestCase):
                 with pw.chromium.launch(channel='chrome', headless=True) as browser:
                     page = browser.new_page()
                     page.set_default_timeout(6000)
+                    page.add_init_script("""(() => {
+                        window.shareCalls = [];
+                        window.allowSharing = true;
+                        Object.defineProperty(navigator, 'canShare', {value: ({files}) => allowSharing && files.length === 1});
+                        Object.defineProperty(navigator, 'share', {value: async ({files}) => {
+                            const file = files[0];
+                            shareCalls.push({name:file.name, type:file.type, size:file.size});
+                            if (window.shareError) throw new DOMException('Sharing not completed', window.shareError);
+                        }});
+                    })();""")
                     serve_ready_camera(page)
                     page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
                     page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.5")
+                    with page.expect_download() as still:
+                        page.get_by_role('button', name='Snapshot', exact=True).click()
+                    self.assertEqual(page.evaluate('shareCalls.length'), 0)
+                    page.get_by_role('button', name='Share snapshot').click()
+                    snapshot = page.evaluate('shareCalls[0]')
+                    self.assertEqual(snapshot['name'], still.value.suggested_filename)
+                    self.assertEqual(snapshot['type'], 'image/png')
+                    self.assertGreater(snapshot['size'], 0)
                     page.get_by_role('button', name='Record', exact=True).click()
                     page.get_by_role('button', name='Stop recording').wait_for()
                     page.wait_for_timeout(1400)
@@ -788,6 +806,16 @@ class WebViews(unittest.TestCase):
                     }""")
                     save = page.get_by_role('link', name='Save clip')
                     preview_url = save.get_attribute('href')
+                    self.assertEqual(page.evaluate('shareCalls.length'), 1)
+                    page.evaluate("window.shareError = 'AbortError'")
+                    page.get_by_role('button', name='Share clip').click()
+                    shared = page.evaluate('shareCalls[1]')
+                    self.assertEqual(shared['name'], save.get_attribute('download'))
+                    self.assertGreater(shared['size'], 0)
+                    self.assertEqual(save.get_attribute('href'), preview_url)
+                    page.evaluate("window.shareError = 'NotAllowedError'")
+                    page.get_by_role('button', name='Share clip').click()
+                    page.get_by_text('Unable to share this clip. Use Save clip to download a copy.').wait_for()
                     page.evaluate("document.querySelector('#save-clip').addEventListener('click', "
                                   "event => event.preventDefault(), {once:true})")
                     save.click()
@@ -800,7 +828,9 @@ class WebViews(unittest.TestCase):
                     self.assertEqual(save.get_attribute('href'), preview_url)
                     page.locator('#discard-clip').click()
                     self.assertFalse(page.locator('#save-clip').get_attribute('href'))
+                    self.assertTrue(page.locator('#share-clip').is_hidden())
 
+                    page.evaluate('window.allowSharing = false')
                     page.get_by_role('button', name='Record', exact=True).click()
                     page.get_by_role('button', name='Stop recording').wait_for()
                     page.wait_for_timeout(900)
@@ -810,6 +840,7 @@ class WebViews(unittest.TestCase):
                       return clip.readyState >= 2 && Number.isFinite(clip.duration) && clip.duration > 0.3;
                     }""")
                     self.assertNotEqual(save.get_attribute('href'), preview_url)
+                    self.assertTrue(page.locator('#share-clip').is_hidden())
             finally:
                 server.shutdown()
 

@@ -4,6 +4,9 @@
   const notice = document.querySelector('#record-state');
   const preview = document.querySelector('#clip');
   const save = document.querySelector('#save-clip');
+  const shareClip = bindFileShare(document.querySelector('#share-clip'), () => {
+    notice.textContent = 'Unable to share this clip. Use Save clip to download a copy.';
+  });
   const quality = document.querySelector('#quality');
   let recorder;
   let clipURL;
@@ -29,6 +32,7 @@
     preview.removeAttribute('src');
     preview.load();
     save.removeAttribute('href');
+    shareClip(null);
     preview.parentElement.hidden = true;
     if (clipURL) URL.revokeObjectURL(clipURL);
     clipURL = null;
@@ -79,10 +83,13 @@
         }
         const type = chunks[0].type;
         const extension = type.includes('mp4') ? 'mp4' : type.includes('matroska') ? 'mkv' : 'webm';
-        clipURL = URL.createObjectURL(new Blob(chunks, {type}));
+        const name = 'monai-' + new Date().toISOString().replace(/[:.]/g, '-') + '.' + extension;
+        const file = new File(chunks, name, {type: type.split(';', 1)[0]});
+        clipURL = URL.createObjectURL(file);
         preview.src = clipURL;
         save.href = clipURL;
-        save.download = 'monai-' + new Date().toISOString().replace(/[:.]/g, '-') + '.' + extension;
+        save.download = file.name;
+        shareClip(file);
         preview.parentElement.hidden = false;
         notice.textContent = 'Save this clip before leaving. Discard the preview when you’re done.';
       };

@@ -159,12 +159,14 @@ body.player-expanded{overflow:hidden}
         </div>
         <p class="notice" id="record-state" role="status"></p>
         <p class="notice" id="capture-message" role="status"></p>
+        <button type="button" class="btn" id="share-snapshot" hidden>Share snapshot</button>
       </div>
       <div class="stream-info"><strong id="resolution">Waiting for frames</strong><span id="message" role="status">Connecting to the camera…</span>
       <button class="btn" onclick="reloadStream()">Reconnect</button></div>
       <section hidden aria-label="Local recording">
         <video id="clip" playsinline controls></video>
         <a class="btn" id="save-clip">Save clip</a>
+        <button type="button" class="btn" id="share-clip" hidden>Share clip</button>
         <button type="button" class="btn" id="discard-clip">Discard preview</button>
       </section>
     </div>
@@ -1116,7 +1118,37 @@ body.player-expanded{overflow:hidden}
       }
     }
 
+    function bindFileShare(button, onFailure) {
+      let file;
+      button.addEventListener('click', async () => {
+        if (!file || button.hidden || button.disabled) return;
+        const selected = file;
+        button.disabled = true;
+        try { await navigator.share({files: [selected]}); }
+        catch (error) {
+          if (file === selected && error.name !== 'AbortError') onFailure();
+        } finally {
+          if (file === selected) button.disabled = false;
+        }
+      });
+      return value => {
+        file = value;
+        button.disabled = false;
+        button.hidden = true;
+        if (file && typeof navigator.share === 'function') {
+          try { button.hidden = !navigator.canShare?.({files: [file]}); } catch {}
+        }
+      };
+    }
+
+    const shareSnapshot = bindFileShare(document.getElementById('share-snapshot'), () => {
+      captureMessage.textContent = 'Unable to share this snapshot. Check your browser’s downloads.';
+    });
+    let snapshotRequest = 0;
+    video.addEventListener('monai-reset', () => { snapshotRequest++; shareSnapshot(null); });
     document.getElementById('snapshot-btn').addEventListener('click', () => {
+      const request = ++snapshotRequest;
+      shareSnapshot(null);
       captureMessage.textContent = '';
       if (video.paused || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
           !lastFrameAt || Date.now() - lastFrameAt > 2000 ||
@@ -1138,15 +1170,17 @@ body.player-expanded{overflow:hidden}
       const captureGeneration = generation;
       context.drawImage(video, 0, 0);
       snapshot.toBlob(blob => {
-        if (captureGeneration !== generation) return;
+        if (captureGeneration !== generation || request !== snapshotRequest) return;
         if (!blob) {
           captureMessage.textContent = 'This browser could not create a snapshot.';
           return;
         }
-        const url = URL.createObjectURL(blob);
+        const file = new File([blob], `monai-snapshot-${timestamp}.png`, {type: blob.type});
+        shareSnapshot(file);
+        const url = URL.createObjectURL(file);
         const download = document.createElement('a');
         download.href = url;
-        download.download = `monai-snapshot-${timestamp}.png`;
+        download.download = file.name;
         document.body.appendChild(download);
         download.click();
         download.remove();
