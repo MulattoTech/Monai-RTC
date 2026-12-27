@@ -23,7 +23,9 @@ START_CODE = re.compile(rb'\x00\x00\x00?\x01')
 FRAME_ROUTE = re.compile(r'/api/frames/([a-f0-9]{32})\?at=(\d{1,11})')
 RECORDING_MONTH = re.compile(r'month=([0-9]{4})-(0[1-9]|1[0-2])')
 RECORDING_DAY = re.compile(r'day=([0-9]{4}-[0-9]{2}-[0-9]{2})')
-MAX_RECORDING_CLIPS = 83
+# The native bridge accepts at most 128 KiB, with 12 bytes per clip and
+# 28 bytes of envelope. Allow space for the corresponding JSON response.
+MAX_RECORDING_CLIPS = ((128 << 10) - 28) // 12
 MAX_AGE = 0.45
 WHEP_PATH = re.compile(r'/(MonaiBabyCameraBrowser|MonaiBabyCamera480)/whep(?:/([a-zA-Z0-9_-]{1,128}))?')
 REMOTE_HOST = 'babycam.m-techlabs.com'
@@ -608,7 +610,7 @@ class Portal(BaseHTTPRequestHandler):
                 return self.deny()
             if reply.status != 200:
                 return self.send_error(reply.status if reply.status in (409, 503) else 502)
-            limit = 8192 if date else 512
+            limit = 512 << 10 if date else 512
             payload = reply.read(limit + 1)
             if self.expires and self.expires <= time.time():
                 return self.deny()

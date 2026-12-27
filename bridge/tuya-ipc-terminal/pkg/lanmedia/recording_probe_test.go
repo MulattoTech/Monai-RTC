@@ -178,3 +178,19 @@ func TestRecordingClipsRejectInvalidDateCountAndTime(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordingClipsAcceptsDayLargerThanOneKilobyte(t *testing.T) {
+	day := time.Date(2026, time.April, 9, 0, 0, 0, 0, time.UTC)
+	entry := recordingClipFixture(day)
+	const count = 85
+	payload := make([]byte, 28+count*12)
+	copy(payload, entry[:20])
+	binary.LittleEndian.PutUint32(payload[16:], count)
+	for i := 0; i < count; i++ {
+		copy(payload[20+i*12:], entry[20:32])
+	}
+	clips, err := recordingClips(day, payload)
+	if err != nil || len(clips) != count {
+		t.Fatalf("camera returned %d parsed clips: %v", len(clips), err)
+	}
+}

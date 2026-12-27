@@ -7,6 +7,7 @@ import (
 )
 
 const recordingClipVariant uint16 = 1
+const maxRecordingClipReplyBytes = 128 << 10
 
 type RecordingClip struct {
 	Start int64 `json:"start"`
@@ -15,18 +16,14 @@ type RecordingClip struct {
 
 func recordingClips(day time.Time, payload []byte) ([]RecordingClip, error) {
 	const header, entry, trailer = 20, 12, 8
-	if len(payload) < header+trailer || len(payload) > 1024 {
+	if len(payload) < header+trailer || len(payload) > maxRecordingClipReplyBytes {
 		return nil, errors.New("unrecognized camera clip reply size")
 	}
 	word := func(offset int) uint32 { return binary.LittleEndian.Uint32(payload[offset:]) }
-	wireCount := word(16)
-	if wireCount > (1024-header-trailer)/entry {
-		return nil, errors.New("camera clip count exceeds reply capacity")
-	}
-	count := int(wireCount)
+	count := (len(payload) - header - trailer) / entry
 	if word(0) != 0 || word(4) != uint32(day.Year()) ||
 		word(8) != uint32(day.Month()) || word(12) != uint32(day.Day()) ||
-		len(payload) != header+count*entry+trailer {
+		len(payload) != header+count*entry+trailer || word(16) != uint32(count) {
 		return nil, errors.New("camera clip reply does not match the requested day")
 	}
 	// Camera dates are local, but the bridge may be on a different time zone.
