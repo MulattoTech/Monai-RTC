@@ -1211,6 +1211,8 @@ body.player-expanded{overflow:hidden}
             }
             bufferedFallback = true;
             reloadStream(true, 'Reconnecting with compatible playback…');
+          }, () => {
+            if (current === generation && !leaving) setStatus('PAUSED', 'Tap play to start video.');
           });
           return;
         }

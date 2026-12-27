@@ -28,13 +28,30 @@
 
   // The raw HTML media element remains the fallback for engines that cannot
   // append the timed MP4. Both paths use the same server presentation clock.
-  window.MonaiBufferedPlayback = function (video, url, onFailure) {
+  window.MonaiBufferedPlayback = function (video, url, onFailure, onPlayBlocked) {
     const controller = new AbortController();
     const {signal} = controller;
     const source = new MediaSource();
     const objectURL = URL.createObjectURL(source);
     video.src = objectURL;
-    const startup = setTimeout(fail, 15000);
+    let startup, displayed = false, awaitingGesture = false;
+
+    function watchStartup() {
+      if (signal.aborted || displayed || awaitingGesture) return;
+      clearTimeout(startup);
+      startup = setTimeout(() => {
+        if (document.hidden) {
+          document.addEventListener('visibilitychange', watchStartup, {once:true, signal});
+          return;
+        }
+        fail();
+      }, 15000);
+    }
+    video.addEventListener('monai-frame', () => {
+      displayed = true;
+      clearTimeout(startup);
+    }, {once:true, signal});
+    watchStartup();
 
     function close() {
       if (signal.aborted) return;
@@ -99,8 +116,16 @@
 
         await update(() => buffer.appendBuffer(initial));
         initial = null;
-        if (buffer.buffered.length) clearTimeout(startup);
-        video.play().catch(() => {});
+        video.play().catch(error => {
+          if (signal.aborted || error.name !== 'NotAllowedError') return;
+          awaitingGesture = true;
+          clearTimeout(startup);
+          onPlayBlocked();
+          video.addEventListener('play', () => {
+            awaitingGesture = false;
+            watchStartup();
+          }, {once:true, signal});
+        });
         while (!signal.aborted) {
           const {value, done} = await receive(reader.read());
           if (done) {
@@ -111,7 +136,6 @@
           await update(() => buffer.appendBuffer(value));
           const ranges = buffer.buffered;
           if (!ranges.length) continue;
-          clearTimeout(startup);
           const first = ranges.start(ranges.length - 1);
           const end = ranges.end(ranges.length - 1);
           if (!document.hidden && !video.paused && !video.seeking && end - video.currentTime > 1.5) {

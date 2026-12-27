@@ -413,6 +413,45 @@ class WebViews(unittest.TestCase):
                              video.src.startsWith('blob:') && video.currentTime > 0.2;
                     }""", arg=previous)
                     self.assertTrue(page.locator('#show-person').is_enabled())
+
+                    page.add_init_script("""(() => {
+                      const media = HTMLMediaElement.prototype;
+                      const src = Object.getOwnPropertyDescriptor(media, 'src');
+                      Object.defineProperty(media, 'src', {...src, set(value) {
+                        if (value.startsWith('blob:')) this.removeAttribute('autoplay');
+                        src.set.call(this, value);
+                      }});
+                      const play = media.play, timer = window.setTimeout;
+                      media.play = function () {
+                        if (!this.src.startsWith('blob:')) return play.call(this);
+                        if (sessionStorage.getItem('denied')) {
+                          return Promise.reject(new DOMException('Autoplay denied', 'NotAllowedError'));
+                        }
+                        if (!sessionStorage.getItem('play-allowed')) return new Promise(() => {});
+                        return play.call(this);
+                      };
+                      window.setTimeout = (callback, delay, ...args) =>
+                        timer(callback, delay === 15000 ? 1500 : delay, ...args);
+                    })();""")
+                    page.reload(wait_until='domcontentloaded')
+                    page.wait_for_function("""() => {
+                      const video = document.querySelector('#camera-video');
+                      return video.src.startsWith('blob:') && video.buffered.length && video.currentTime === 0;
+                    }""")
+                    page.wait_for_function("document.querySelector('#camera-video').src.includes('/live/')",
+                                           timeout=4500)
+
+                    page.evaluate("sessionStorage.setItem('denied', '1')")
+                    page.reload(wait_until='domcontentloaded')
+                    page.get_by_text('Tap play to start video.', exact=True).wait_for()
+                    page.wait_for_timeout(1750)
+                    self.assertTrue(page.locator('#camera-video').evaluate("v => v.src.startsWith('blob:')"))
+                    page.evaluate("""() => {
+                      sessionStorage.removeItem('denied');
+                      sessionStorage.setItem('play-allowed', '1');
+                      return document.querySelector('#camera-video').play();
+                    }""")
+                    page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.2")
             finally:
                 server.shutdown()
 
