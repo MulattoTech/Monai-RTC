@@ -31,6 +31,7 @@ class TimedFrames(unittest.TestCase):
             [400, [[1100, 700, 7200, 8100]] * 2], [500, []]])
         with patch('timed_frames.time.monotonic', return_value=time.monotonic()+3):
             self.assertEqual(tracker.at(0), [])
+            self.assertEqual(tracker.window(0), ([], None))
 
     def test_empty_and_bounded(self):
         tracker = Timeline()
@@ -40,6 +41,7 @@ class TimedFrames(unittest.TestCase):
         self.assertEqual(tracker.at(0), [])
         self.assertLessEqual(len(tracker.at(199000)), 36)
         self.assertEqual(tracker.at(199000)[-1], [199900, []])
+        self.assertEqual(tracker.window(0), ([], 199900))
 
     def test_encoder_preserves_video_time_and_skips_interpolated_frames(self):
         args = command('ffmpeg', 'rtsp://127.0.0.1:8554/test', 'MonaiBabyCamera480')
@@ -75,7 +77,7 @@ class TimedFrames(unittest.TestCase):
                 status, cache, data = read(view + '?at=0')
                 self.assertEqual(status, 200)
                 self.assertIn('no-store', cache)
-                self.assertEqual(json.loads(data), {'frames': []})
+                self.assertEqual(json.loads(data), {'frames': [], 'latest': None})
                 for wrong in ('../detections', view + '?at=-1', view + '?at=0&at=5',
                               view + '?at=1000000000000', 'a'*32+'?at=0'):
                     self.assertEqual(read(wrong)[0], 404)

@@ -607,7 +607,8 @@ class Portal(BaseHTTPRequestHandler):
             if not timeline:
                 self.send_error(404)
                 return
-            body = json.dumps({'frames': timeline.at(int(frames[2]))}, separators=(',', ':')).encode()
+            selected, latest = timeline.window(int(frames[2]))
+            body = json.dumps({'frames': selected, 'latest': latest}, separators=(',', ':')).encode()
             mime = 'application/json'
         elif path == '/api/stream-state':
             body = json.dumps({'ready': camera_ready()}).encode()

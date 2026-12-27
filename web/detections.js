@@ -5,6 +5,7 @@
   const person = document.getElementById('show-person');
   const follow = document.getElementById('follow');
   const wanted = () => (!toggle.disabled && (toggle.checked || follow?.checked)) || (!person.disabled && person.checked);
+  const needsUpdates = () => Boolean(player.dataset.view) || wanted();
   const publish = boxes => player.dispatchEvent(new CustomEvent('monai-boxes', {detail:boxes}));
   const status = document.getElementById('box-state');
   const layer = document.createElement('div');
@@ -39,6 +40,21 @@
   let receivedAt = 0;
   let presentedAt = -1;
   let exact = false;
+  let unavailableSince = null;
+  let behindSince = null;
+
+  function availability(available) {
+    if (available || !wanted()) {
+      unavailableSince = null;
+      if (status.textContent) status.textContent = '';
+      return;
+    }
+    const now = performance.now();
+    unavailableSince ??= now;
+    if (now - unavailableSince >= 2500 && !status.textContent) {
+      status.textContent = 'Detection data unavailable';
+    }
+  }
 
   function align() {
     if (!player.videoWidth || !player.videoHeight) return;
@@ -75,7 +91,8 @@
     frames = [];
     receivedAt = 0;
     presentedAt = -1;
-    status.textContent = '';
+    behindSince = null;
+    availability(true);
   }
 
   function display(data, elapsed) {
@@ -83,11 +100,11 @@
     if (!data.online || !Number.isFinite(data.ttl) || data.ttl > 450 || elapsed >= data.ttl ||
         !Array.isArray(data.boxes) || performance.now() - lastFrame > 450) {
       publish([]);
-      status.textContent = 'Waiting for camera metadata';
+      availability(false);
       return;
     }
     const people = Array.isArray(data.people) ? data.people : [];
-    status.textContent = (data.boxes.length || people.length) ? '' : 'No detections reported';
+    availability(true);
     const valid = [];
     function render(box, blue) {
       if (!Array.isArray(box) || (box.length !== 4 && box.length !== 5)) return;
@@ -142,7 +159,7 @@
     const age = presentedAt - (match?.[0] ?? -1000);
     if (!match || age > (exact ? 1 : 105) || now - receivedAt > 1000 || now - lastFrame > 450) {
       clear();
-      status.textContent = 'Waiting for synchronized detection data';
+      availability(false);
       return;
     }
     display({online:true, ttl:450, boxes:match[1], people:match[2]}, now - lastFrame);
@@ -150,7 +167,7 @@
 
   async function poll() {
     nextPoll = null;
-    if (!wanted() || document.hidden || player.paused || performance.now() - lastFrame > 450) {
+    if (!needsUpdates() || document.hidden || player.paused || performance.now() - lastFrame > 450) {
       reset();
       return;
     }
@@ -172,6 +189,15 @@
             Number.isSafeInteger(item[0]) && Array.isArray(item[1]))) throw new Error();
         frames = data.frames;
         receivedAt = performance.now();
+        if (presentedAt >= 0 && Number.isSafeInteger(data.latest) && data.latest - presentedAt > 8000) {
+          behindSince ??= receivedAt;
+          if (receivedAt - behindSince >= 2200) {
+            player.dispatchEvent(new Event('monai-live-lag'));
+            return;
+          }
+        } else {
+          behindSince = null;
+        }
         showTimedFrame();
       } else {
         display(data, performance.now() - started);
@@ -179,8 +205,9 @@
     } catch {
       if (active !== sequence) return;
       frames = [];
+      behindSince = null;
       clear();
-      status.textContent = 'Camera metadata unavailable';
+      availability(false);
       delay = 500;
     } finally {
       clearTimeout(timeout);
@@ -211,7 +238,7 @@
       presentedAt = Math.round((exact ? mediaTime : player.currentTime) * 1000);
       showTimedFrame();
     }
-    if (wanted() && !pending && !nextPoll && !document.hidden) poll();
+    if (needsUpdates() && !pending && !nextPoll && !document.hidden) poll();
   }
 
   player.addEventListener('monai-fence', event => {
@@ -233,7 +260,10 @@
     control.addEventListener('change', () => {
       layer.querySelectorAll(control === toggle ? '.baby-outline' : '.person-outline')
         .forEach(outline => outline.remove());
-      if (!wanted()) reset();
+      if (!wanted()) {
+        if (needsUpdates()) availability(true);
+        else reset();
+      }
       try { localStorage.setItem(key, control.checked ? 'on' : 'off'); } catch {}
     });
   }

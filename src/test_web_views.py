@@ -143,7 +143,7 @@ class WebViews(unittest.TestCase):
             self.skipTest('Requires FFmpeg')
         video = subprocess.check_output([
             ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=15',
-            '-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+            '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
             '-movflags', 'empty_moov+frag_keyframe', '-f', 'mp4', 'pipe:1',
         ], timeout=10)
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
@@ -155,9 +155,15 @@ class WebViews(unittest.TestCase):
                 with pw.chromium.launch(channel='chrome', headless=True) as browser:
                     page = browser.new_page()
                     page.set_default_timeout(6000)
-                    ready, requests = False, []
+                    ready, drift, requests = False, False, []
                     page.route('**/api/stream-state', lambda route: route.fulfill(json={'ready': ready}))
-                    page.route('**/api/frames/**', lambda route: route.fulfill(json={'frames': []}))
+
+                    def detections(route):
+                        position = int(route.request.url.rsplit('=', 1)[1])
+                        gap = 20000 if drift and len(requests) == 1 else 1500
+                        route.fulfill(json={'frames': [], 'latest': position + gap})
+
+                    page.route('**/api/frames/**', detections)
 
                     def stream(route):
                         requests.append(route.request.url)
@@ -171,6 +177,23 @@ class WebViews(unittest.TestCase):
                     page.wait_for_function("document.querySelector('video').currentTime > 0.2")
                     self.assertIn('?view=', requests[0])
                     self.assertTrue(page.locator('#show-person').is_enabled())
+                    baseline = page.locator('#listen-level-row').bounding_box()['y']
+                    shifted = page.evaluate("""() => {
+                      const status = document.querySelector('#box-state');
+                      status.textContent = 'Detection data unavailable';
+                      return document.querySelector('#listen-level-row').getBoundingClientRect().top;
+                    }""")
+                    self.assertAlmostEqual(baseline, shifted, delta=1)
+                    page.locator('#show-baby').uncheck()
+                    page.locator('#show-person').uncheck()
+                    drift = True
+                    view = requests[0].split('view=')[1]
+                    page.wait_for_function("""old => {
+                      const video = document.querySelector('video');
+                      return video.dataset.view && video.dataset.view !== old && video.currentTime > 0.2;
+                    }""", arg=view, timeout=8000)
+                    self.assertEqual(len(requests), 2)
+                    self.assertFalse(page.locator('#show-person').is_checked())
             finally:
                 server.shutdown()
 

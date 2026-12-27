@@ -104,10 +104,14 @@ class Timeline:
         finish()
 
     def at(self, moment):
+        return self.window(moment)[0]
+
+    def window(self, moment):
         with self._lock:
-            if time.monotonic() - self._updated > 1.5:
-                return []
-            return [f for f in self._frames if moment - 200 <= f[0] <= moment + 2000]
+            if not self._frames or time.monotonic() - self._updated > 1.5:
+                return [], None
+            frames = [f for f in self._frames if moment - 200 <= f[0] <= moment + 2000]
+            return frames, self._frames[-1][0]
 
 
 class Views:

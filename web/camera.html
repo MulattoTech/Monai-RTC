@@ -16,7 +16,7 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
   <script src="/detections.js" defer></script>
   <script src="/recording.js" defer></script>
   <style>
-[hidden],.line:has(select[hidden]),.notice:empty,#box-state:empty{display:none!important}
+[hidden],.line:has(select[hidden]),.notice:empty{display:none!important}
 :root{color-scheme:dark;--bg:#111723;--surface:#1b2434;--line:#303c50;--muted:#afbed2;--accent:#b4caff;--ink:#f3f6fc}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
@@ -55,6 +55,7 @@ h1{font:600 clamp(30px,3vw,42px)/1.2 "Segoe UI Variable Display","Segoe UI",sans
 .stream-info strong{white-space:nowrap;font-weight:500;color:var(--ink)}
 .stream-info button,.text-action,#float-btn{margin-left:auto;color:var(--accent);font-size:14px}
 .notice,#box-state,#control-result,#follow-status{color:#ffcca5;font-size:14px}
+#box-state{display:block;line-height:1.4;min-block-size:1.4em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .notice{padding:0 20px 13px}
 aside{padding:12px}
 nav{background:#101825;border-radius:15px;padding:4px;gap:3px}
@@ -705,6 +706,9 @@ body.player-expanded{overflow:hidden}
     let timedFailures = 0;
     let leaving = false;
     let waitForCamera = false;
+    let playClock, pausedAt, hiddenAt;
+    let playingWhenHidden = false;
+    const liveLagLimit = 8000;
     function retryStream(reason) {
       if (leaving || retryTimer) return;
       const attempt = generation;
@@ -766,11 +770,19 @@ body.player-expanded{overflow:hidden}
       refreshListeningVolume();
     });
     video.addEventListener('pause', () => {
+      pausedAt = playClock ? Date.now() : null;
+      playClock = null;
       if (!retryTimer && !video.ended && !video.error && (video.srcObject || video.src)) setStatus('PAUSED', 'Tap play to resume.');
+    });
+    video.addEventListener('play', () => {
+      const stalePause = pausedAt && Date.now() - pausedAt > liveLagLimit;
+      pausedAt = null;
+      if (stalePause && transport.value === 'http' && !document.hidden) returnToLive();
     });
     function frameSeen() {
       if (video.paused || (!video.srcObject && !video.src) || video.readyState < 2) return;
       lastFrameAt = Date.now();
+      if (transport.value === 'http' && !playClock) playClock = [lastFrameAt, video.currentTime];
       retryDelay = 1500;
       if (video.dataset.view) timedFailures = 0;
       if (video.videoWidth) {
@@ -821,6 +833,12 @@ body.player-expanded{overflow:hidden}
     });
 
     video.addEventListener('monai-frame', frameSeen);
+    function returnToLive() {
+      if (!leaving && !retryTimer && !document.hidden && transport.value === 'http' && !video.paused) {
+        reloadStream(true, 'Returning to live video…');
+      }
+    }
+    video.addEventListener('monai-live-lag', returnToLive);
     video.addEventListener('dblclick', event => {
       event.preventDefault();
       toggleFullScreen();
@@ -835,7 +853,18 @@ body.player-expanded{overflow:hidden}
       if (transport.value === 'http') retryStream();
     });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden || leaving || retryTimer || (transport.value !== 'http' && !waitForCamera)) return;
+      if (document.hidden) {
+        hiddenAt = Date.now();
+        playingWhenHidden = !video.paused && Boolean(lastFrameAt);
+        return;
+      }
+      const staleBackground = playingWhenHidden && Date.now() - hiddenAt > liveLagLimit;
+      playingWhenHidden = false;
+      if (leaving || retryTimer || (transport.value !== 'http' && !waitForCamera)) return;
+      if (transport.value === 'http' && staleBackground) {
+        reloadStream(true, 'Returning to live video…');
+        return;
+      }
       if (video.ended || video.error || (lastFrameAt === 0 && !video.hasAttribute('src'))) {
         reloadStream(true);
       }
@@ -844,7 +873,11 @@ body.player-expanded{overflow:hidden}
     setInterval(() => {
       if (document.hidden || video.paused || !lastFrameAt || retryTimer) return;
       const gap = Date.now() - lastFrameAt;
-      if (gap > 9000) reloadStream(true);
+      const ranges = video.buffered;
+      const behindBuffer = ranges.length && (ranges.end(ranges.length - 1) - video.currentTime) * 1000;
+      const behindClock = playClock && (Date.now() - playClock[0]) - (video.currentTime - playClock[1]) * 1000;
+      if (transport.value === 'http' && (behindBuffer > liveLagLimit || behindClock > liveLagLimit)) returnToLive();
+      else if (gap > 9000) reloadStream(true);
       else if (gap > 2200) setStatus('BUFFERING', 'Waiting for camera frames…');
     }, 1500);
 
@@ -864,7 +897,7 @@ body.player-expanded{overflow:hidden}
       retryStream('The bridge is waiting for the camera.');
     }
 
-    async function reloadStream(automatic = false) {
+    async function reloadStream(automatic = false, detail = 'Connecting to camera…') {
       clearTimeout(retryTimer);
       retryTimer = null;
       if (!automatic) {
@@ -873,6 +906,7 @@ body.player-expanded{overflow:hidden}
         retryDelay = 1500;
       }
       const current = ++generation;
+      playClock = pausedAt = null;
       if (reader) reader.close();
       reader = null;
       video.dispatchEvent(new Event('monai-reset'));
@@ -885,7 +919,7 @@ body.player-expanded{overflow:hidden}
       lastFrameAt = 0;
       captureMessage.textContent = '';
       resolution.textContent = 'Negotiating…';
-      setStatus('CONNECTING', 'Connecting to camera…');
+      setStatus('CONNECTING', detail);
 
       const buffered = transport.value === 'http';
       if (sameOrigin) {
