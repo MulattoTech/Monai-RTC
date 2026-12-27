@@ -18,6 +18,10 @@
   let expiry;
   let pending;
   let nextPoll;
+  let frames = [];
+  let receivedAt = 0;
+  let presentedAt = -1;
+  let exact = false;
 
   function align() {
     if (!player.videoWidth || !player.videoHeight) return;
@@ -46,9 +50,13 @@
     sequence++;
     clear();
     clearTimeout(nextPoll);
+    nextPoll = null;
     pending?.abort();
     pending = null;
     lastFrame = 0;
+    frames = [];
+    receivedAt = 0;
+    presentedAt = -1;
     status.textContent = '';
   }
 
@@ -81,6 +89,21 @@
     expiry = setTimeout(clear, data.ttl - elapsed);
   }
 
+  function showTimedFrame() {
+    // MP4 buffering varies by browser. Only use a rectangle belonging to the
+    // displayed frame, independent of the live camera's current position.
+    if (!wanted() || !player.dataset.view || presentedAt < 0) return;
+    const now = performance.now();
+    const match = frames.findLast(frame => frame[0] <= presentedAt + 1);
+    const age = presentedAt - (match?.[0] ?? -1000);
+    if (!match || age > (exact ? 1 : 105) || now - receivedAt > 1000 || now - lastFrame > 450) {
+      clear();
+      status.textContent = 'Waiting for synchronized detection data';
+      return;
+    }
+    display({online:true, ttl:450, boxes:match[1]}, now - lastFrame);
+  }
+
   async function poll() {
     nextPoll = null;
     if (!wanted() || document.hidden || player.paused || performance.now() - lastFrame > 450) {
@@ -91,15 +114,27 @@
     const started = performance.now();
     const request = new AbortController();
     pending = request;
-    const timeout = setTimeout(() => request.abort(), 700);
-    let delay = 100;
+    const view = player.dataset.view;
+    const timeout = setTimeout(() => request.abort(), view ? 1250 : 700);
+    let delay = view ? 300 : 100;
     try {
-      const response = await fetch('/api/detections', {cache: 'no-store', signal: request.signal});
+      const url = view ? '/api/frames/' + view + '?at=' + Math.max(0, presentedAt) : '/api/detections';
+      const response = await fetch(url, {cache: 'no-store', signal: request.signal});
       if (!response.ok) throw new Error('Metadata endpoint unavailable');
       const data = await response.json();
-      if (active === sequence) display(data, performance.now() - started);
+      if (active !== sequence) return;
+      if (view) {
+        if (!Array.isArray(data.frames) || !data.frames.every(item => Array.isArray(item) &&
+            Number.isSafeInteger(item[0]) && Array.isArray(item[1]))) throw new Error();
+        frames = data.frames;
+        receivedAt = performance.now();
+        showTimedFrame();
+      } else {
+        display(data, performance.now() - started);
+      }
     } catch {
       if (active !== sequence) return;
+      frames = [];
       clear();
       status.textContent = 'Camera metadata unavailable';
       delay = 500;
@@ -114,7 +149,7 @@
 
   let lastPresented = -1;
   let lastPosition = -1;
-  function frame(fromCompositor) {
+  function frame(fromCompositor, mediaTime) {
     if (document.hidden || player.paused || player.ended || player.readyState < 2 ||
         !player.videoWidth || !player.videoHeight) return;
     // Some browser compositors suspend frame callbacks across a resize. Only
@@ -126,6 +161,11 @@
     lastPosition = player.currentTime;
     lastFrame = performance.now();
     player.dispatchEvent(new Event('monai-frame'));
+    if (player.dataset.view) {
+      exact = fromCompositor && Number.isFinite(mediaTime);
+      presentedAt = Math.round((exact ? mediaTime : player.currentTime) * 1000);
+      showTimedFrame();
+    }
     if (wanted() && !pending && !nextPoll && !document.hidden) poll();
   }
 
@@ -154,8 +194,8 @@
   }, 125);
   align();
   if (player.requestVideoFrameCallback) {
-    function onFrame() {
-      frame(true);
+    function onFrame(now, metadata) {
+      frame(true, metadata.mediaTime);
       player.requestVideoFrameCallback(onFrame);
     }
     player.requestVideoFrameCallback(onFrame);

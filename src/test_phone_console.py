@@ -74,7 +74,7 @@ class PhoneBoundaries(unittest.TestCase):
         with self.assertRaises(PhoneError):
             switch_state(image, 60, 50)
 
-    def test_phone_api_excludes_remote_and_requires_same_origin(self):
+    def test_portal_has_no_phone_route_even_on_loopback(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             def post(headers):
@@ -96,13 +96,17 @@ class PhoneBoundaries(unittest.TestCase):
                     self.assertEqual(post({**headers, key:'other'})[0], 403)
                 self.assertEqual(post({**headers, 'CF-Ray':'test'})[0], 403)
                 server.phone.handle.assert_not_called()
-                self.assertEqual(post(headers)[0], 200)
-                server.phone.handle.side_effect = RuntimeError('private')
-                status, body = post(headers)
-                self.assertEqual(status, 502)
-                self.assertNotIn(b'private', body)
-                server.access = Mock()
                 self.assertEqual(post(headers)[0], 403)
-                self.assertEqual(server.phone.handle.call_count, 2)
+                server.phone.handle.assert_not_called()
+                c = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=3)
+                c.request('GET', '/camera.html')
+                html = c.getresponse().read()
+                self.assertNotIn(b'/phone.js', html)
+                self.assertNotIn(b'Read from phone', html)
+                c.close()
+                c = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=3)
+                c.request('GET', '/phone.js')
+                self.assertEqual(c.getresponse().status, 404)
+                c.close()
             finally:
                 server.shutdown()

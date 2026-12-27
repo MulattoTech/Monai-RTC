@@ -68,6 +68,18 @@ class WebViews(unittest.TestCase):
                 page.evaluate("document.querySelector('video').pause()")
                 page.wait_for_timeout(600)
                 self.assertEqual(page.locator('.baby-outline').count(), 0)
+                page.evaluate("document.querySelector('video').play()")
+                page.locator('.baby-outline').first.wait_for(timeout=2200)
+                # Reset between polls, while an already-scheduled timer is outstanding.
+                page.evaluate("""()=>{
+                  const v=document.querySelector('video');
+                  v.dispatchEvent(new Event('waiting'));
+                }""")
+                page.locator('.baby-outline').first.wait_for(timeout=2200)
+                page.select_option('#quality', 'MonaiBabyCamera480')
+                page.locator('.baby-outline').first.wait_for(timeout=2200)
+                page.evaluate('reloadStream()')
+                page.locator('.baby-outline').first.wait_for(timeout=2200)
                 browser.close()
             finally:
                 server.shutdown()

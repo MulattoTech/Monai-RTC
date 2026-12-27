@@ -266,7 +266,7 @@ section[aria-label]{padding:12px}
     }
     function manual() {
       follow.checked = false;
-      followStatus.textContent = transport.value === 'http' ? 'Available in the local WebRTC viewer.' : '';
+      followStatus.textContent = follow.disabled ? 'Detection data is unavailable in this playback mode.' : '';
     }
     wide.onclick = () => { manual(); frameView(1); };
     closeup.onclick = () => { manual(); frameView(2); };
@@ -465,6 +465,21 @@ section[aria-label]{padding:12px}
     }
     let base = sameOrigin ? window.location.origin : `${window.location.protocol}//${host}:9889`;
     let reader, lastFrameAt = 0, generation = 0;
+    let retryTimer, retryDelay = 1500;
+    let plainHttp = false;
+    let leaving = false;
+    function retryBuffered() {
+      if (leaving || retryTimer || transport.value !== 'http') return;
+      const attempt = generation;
+      video.dispatchEvent(new Event('monai-reset'));
+      if (!lastFrameAt && video.dataset.view) plainHttp = true;
+      setStatus('RECONNECTING', 'Video stopped. Retrying in ' + Math.ceil(retryDelay / 1000) + ' s…');
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (attempt === generation && !leaving && !document.hidden) reloadStream(true);
+      }, retryDelay);
+      retryDelay = Math.min(20000, retryDelay * 2);
+    }
 
     const savedQuality = localStorage.getItem('monai-view-quality');
     if (['MonaiBabyCameraBrowser', 'MonaiBabyCamera480'].includes(savedQuality)) {
@@ -489,15 +504,16 @@ section[aria-label]{padding:12px}
       muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
     });
     video.addEventListener('pause', () => {
-      if (video.srcObject || video.src) setStatus('PAUSED', 'Tap play to resume.');
+      if (!retryTimer && !video.ended && !video.error && (video.srcObject || video.src)) setStatus('PAUSED', 'Tap play to resume.');
     });
     function frameSeen() {
       if (video.paused || (!video.srcObject && !video.src) || video.readyState < 2) return;
       lastFrameAt = Date.now();
+      retryDelay = 1500;
       if (video.videoWidth) {
         const dimensions = `${video.videoWidth} × ${video.videoHeight}`;
         if (resolution.textContent !== dimensions) resolution.textContent = dimensions;
-        if (transport.value === 'http') setStatus('BUFFERED', 'Buffered video · Extra delay');
+        if (transport.value === 'http') setStatus('BUFFERED', plainHttp ? 'Video only · Detection data unavailable' : 'Buffered video · Extra delay');
         else setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? 'Low bandwidth' : 'Full resolution');
       }
     }
@@ -548,20 +564,34 @@ section[aria-label]{padding:12px}
     });
 
     video.addEventListener('waiting', () => setStatus('BUFFERING', 'Waiting for camera frames…'));
-    video.addEventListener('error', () => setStatus('ERROR', 'Playback failed. Try 480p or reconnect.'));
-    video.addEventListener('ended', () => {
-      if (transport.value === 'http') setStatus('OFFLINE', 'Stream ended. Reconnect or sign in again.');
+    video.addEventListener('error', () => {
+      if (transport.value === 'http' && video.hasAttribute('src')) retryBuffered();
+      else setStatus('ERROR', 'Playback failed. Try 480p or reconnect.');
+    });
+    video.addEventListener('ended', retryBuffered);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && (video.ended || video.error)) retryBuffered();
     });
 
     setInterval(() => {
-      if (!document.hidden && !video.paused && lastFrameAt && Date.now() - lastFrameAt > 9000) reloadStream();
+      if (document.hidden || video.paused || !lastFrameAt || retryTimer) return;
+      const gap = Date.now() - lastFrameAt;
+      if (gap > 9000) reloadStream(true);
+      else if (gap > 2200) setStatus('BUFFERING', 'Waiting for camera frames…');
     }, 1500);
 
-    function reloadStream() {
+    function reloadStream(automatic = false) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+      if (!automatic) {
+        plainHttp = false;
+        retryDelay = 1500;
+      }
       const current = ++generation;
       if (reader) reader.close();
       reader = null;
       video.dispatchEvent(new Event('monai-reset'));
+      delete video.dataset.view;
       video.srcObject = null;
       if (video.hasAttribute('src')) {
         video.removeAttribute('src');
@@ -573,17 +603,25 @@ section[aria-label]{padding:12px}
       setStatus('CONNECTING', 'Connecting to camera…');
 
       const buffered = transport.value === 'http';
-      boxToggle.disabled = buffered;
-      follow.disabled = buffered;
-      follow.parentElement.hidden = buffered;
-      if (buffered && follow.checked) frameView(1);
-      if (buffered || !follow.checked) manual();
+      const timed = buffered && !plainHttp && document.documentElement.hasAttribute('data-timed');
+      const withoutBoxes = buffered && !timed;
+      boxToggle.disabled = withoutBoxes;
+      follow.disabled = withoutBoxes;
+      follow.parentElement.hidden = withoutBoxes;
+      if (withoutBoxes && follow.checked) frameView(1);
+      if (withoutBoxes || !follow.checked) manual();
       document.getElementById('record-btn').hidden = buffered && !video.captureStream;
-      document.getElementById('show-baby').parentElement.hidden = buffered;
+      boxToggle.parentElement.hidden = withoutBoxes;
       if (buffered) {
-        video.src = '/live/' + quality.value + '.mp4';
-        video.play().catch(() => {
-          if (current === generation) setStatus('PAUSED', 'Tap play or reconnect to retry.');
+        if (timed) {
+          const bytes = crypto.getRandomValues(new Uint8Array(16));
+          video.dataset.view = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        }
+        video.src = '/live/' + quality.value + '.mp4' + (timed ? '?view=' + video.dataset.view : '');
+        video.play().catch(error => {
+          if (current !== generation) return;
+          if (error.name === 'NotAllowedError') setStatus('PAUSED', 'Tap play to start video.');
+          else if (video.error) retryBuffered();
         });
         return;
       }
@@ -652,6 +690,8 @@ section[aria-label]{padding:12px}
 
     reloadStream();
     window.addEventListener('pagehide', () => {
+      leaving = true;
+      clearTimeout(retryTimer);
       reader?.close();
       if (video.hasAttribute('src')) {
         video.removeAttribute('src');
@@ -659,6 +699,7 @@ section[aria-label]{padding:12px}
       }
     });
     window.addEventListener('pageshow', event => {
+      leaving = false;
       if (event.persisted) reloadStream();
     });
   </script>

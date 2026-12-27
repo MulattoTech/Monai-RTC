@@ -1,0 +1,85 @@
+"""Timed camera detection tests require no camera, audio or Android session."""
+import io
+import json
+import threading
+import time
+import unittest
+from http.client import HTTPConnection
+from unittest.mock import Mock, patch
+
+from web_portal import Metadata, Portal, REMOTE_HOST, ThreadingHTTPServer
+from timed_frames import Timeline, command
+
+
+class TimedFrames(unittest.TestCase):
+    def test_only_known_boxes_follow_the_correct_timestamp(self):
+        def pts(i):
+            return f'[Parsed_showinfo_1 @ 1] n: {i} pts: {i*9000} pts_time:0.{i} duration: 0\n'.encode()
+
+        def entry(data):
+            return b'[Parsed_showinfo_1 @ 1] User Data=' + data.hex().encode() + b'\n'
+
+        green = entry(b'0,3:1100,700;7200,8100\0')
+        other = entry(b'3,4:100,30;500,800\0')
+        tracker = Timeline()
+        # The first keyframe can carry a backlog from undecodable frames.
+        tracker.consume(io.BytesIO(pts(0) + green * 3 + pts(1) + green + pts(2) + other +
+                                  pts(3) + entry(b'\0') + pts(4) + green * 2 + pts(5)))
+        self.assertEqual(tracker.at(0), [
+            [0, []], [100, [[1100, 700, 7200, 8100]]], [200, []], [300, []],
+            [400, [[1100, 700, 7200, 8100]] * 2], [500, []]])
+        with patch('timed_frames.time.monotonic', return_value=time.monotonic()+3):
+            self.assertEqual(tracker.at(0), [])
+
+    def test_empty_and_bounded(self):
+        tracker = Timeline()
+        self.assertEqual(tracker.at(0), [])
+        lines = [f'[Parsed_showinfo_1 @ 1] n: {i} pts: {i*9000} pts_time:0\n'.encode() for i in range(2000)]
+        tracker.consume(io.BytesIO(b''.join(lines)))
+        self.assertEqual(tracker.at(0), [])
+        self.assertLessEqual(len(tracker.at(199000)), 36)
+        self.assertEqual(tracker.at(199000)[-1], [199900, []])
+
+    def test_encoder_preserves_video_time_and_skips_interpolated_frames(self):
+        args = command('ffmpeg', 'rtsp://127.0.0.1:8554/test', 'MonaiBabyCamera480')
+        for s in ('1/90000', 'vfr', 'pipe:1'):
+            self.assertIn(s, args)
+        self.assertIn('settb=1/90000,showinfo=checksum=0,scale=-2:480', args[args.index('-vf')+1])
+        self.assertNotIn('scale', command('ffmpeg', 'loopback', 'MonaiBabyCameraBrowser')[args.index('-vf')+1])
+
+    def test_view_scoped_remote_access_and_cleanup(self):
+        view = '1a'*16
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
+            server.metadata = Metadata('unused')
+            server.access = Mock()
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+
+            def read(suffix):
+                c = HTTPConnection('127.0.0.1', server.server_port, timeout=3)
+                try:
+                    c.request('GET', '/api/frames/' + suffix, headers={'Host': REMOTE_HOST})
+                    r = c.getresponse()
+                    return r.status, r.getheader('Cache-Control'), r.read()
+                finally:
+                    c.close()
+
+            try:
+                server.access.expiry.return_value = 0
+                self.assertEqual(read(view + '?at=0')[0], 403)
+                server.access.expiry.return_value = time.time() + 10
+                self.assertEqual(read(view + '?at=0')[0], 404)
+                self.assertIsNotNone(server.metadata.views.open(view))
+                self.assertIsNone(server.metadata.views.open(view))
+                status, cache, data = read(view + '?at=0')
+                self.assertEqual(status, 200)
+                self.assertIn('no-store', cache)
+                self.assertEqual(json.loads(data), {'frames': []})
+                for wrong in ('../detections', view + '?at=-1', view + '?at=0&at=5',
+                              view + '?at=1000000000000', 'a'*32+'?at=0'):
+                    self.assertEqual(read(wrong)[0], 404)
+                server.metadata.views.close(view)
+                self.assertEqual(read(view + '?at=0')[0], 404)
+            finally:
+                server.shutdown()
+                server.metadata.close()

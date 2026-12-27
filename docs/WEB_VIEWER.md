@@ -21,29 +21,17 @@ Use the 127.0.0.1 URL. A direction sends one 150 ms native PTZ nudge. Changing c
 - **AI & tracking** can center the browser crop on a single baby detection. Losing the box or seeing multiple targets restores the full view. Outline visibility is independent. Manual framing ends automatic centering. The optional Android controls below address the separate physical tracking setting.
 - Floating video and screen wake controls are conditional on the browser. A floating video window does not include web overlays.
 
-## Optional local Android controls
+## Phone independence
 
-These controls depend on the installed Android app, its authenticated account and a single attached phone. Use the verified English Monai Baby 1.0.5 build 1033, 1080 × 2424 portrait layout and dark theme on the paired device. The adapter uses ADB, the visible Android view hierarchy and Windows OCR. It does not ask for an app password or send screen captures to the browser. The local web process must be able to run ADB. Leave the app unlocked on Live or More with one paired camera listed. Keep the phone still during a request.
-
-Install in a dedicated environment, using a PowerShell window at the project root.
-
-```powershell
-$envDir = Join-Path $env:LOCALAPPDATA 'Monai-RTC/companion-env'
-python -m venv $envDir
-& (Join-Path $envDir 'Scripts/python.exe') -m pip install -r src/requirements-phone.txt
-./start_viewer.ps1 -Phone -CameraIP <private-camera-ip> -Binary <native-bridge-path>
-```
-
-On **AI & tracking** or **Camera**, expand a group and select **Read from phone**. Changing a setting requires confirmation. The companion checks the current group against the last reading, applies one choice through the app and opens the group again. Re-read after five minutes or if the connection changes. A phone UI readback confirms the displayed value only. Check hardware behavior separately. If the phone locks, focus changes or verification fails, check the phone before retrying. The phone may remain on the settings page on an error.
-
-The Android adapter is optional. Use the normal launcher to disable it. Cloudflare requests cannot invoke it. These features have household impact, especially movement, notifications, the camera speaker and night vision. The browser view switch and digital crop are independent of app controls.
+The player, detections and camera controls run without ADB or an open Monai app. Android is only a reference for comparing behavior during development. The monitor has no endpoint for reading or controlling a phone. A setting that has no verified camera or account interface remains unavailable.
 
 ## Media behavior
 
 - WebRTC supports mute, digital zoom, fullscreen, local snapshots and recording with a five-minute limit. Clips include the camera audio track when available even if listening is muted. Save before leaving or making a new recording. Browser capture uses source frames without display decorations.
 - A read-only FFmpeg process extracts HEVC prefix SEI type 39, payload type 5. After the 16-byte identifier, the observed null-terminated ASCII record is `0,3:x1,y1;x2,y2` in ten-thousandths of the picture. The observed green outline matches the paired Android app. The meaning of the individual prefix fields is unknown. Other formats are ignored. No local inference runs.
-- The browser uses the latest observation, with a 450 ms expiry and resets during stream changes. This is approximate alignment across separate streams. Exact timestamps, caregiver classification, setting-off behavior and real simultaneous detections remain open.
-- Buffered HTTP uses H.264 passthrough and AAC audio through fragmented MP4. It adds delay and disables live boxes. Recording depends on browser support for captureStream and MediaRecorder. Four concurrent HTTP streams are allowed per process. Streams are piped in memory. No server-side clip archive is created.
+- WebRTC uses the latest observation, with a 450 ms expiry and resets during stream changes. This is approximate alignment across separate streams. A canceled poll is rescheduled when frames resume.
+- Buffered HTTP matches recognized rectangles to the presentation timestamp of each displayed frame. One FFmpeg process per view decodes the native feed, reads its frame metadata, and sends H.264/AAC fragmented MP4. Allow extra delay. AMD AMF encoding is used on the target host. A failed encoder startup falls back to the existing relay without overlays.
+- Up to four HTTP streams are allowed per process. The server keeps a maximum of 30 seconds or 900 decoded metadata records per view in memory, discards raw diagnostics, and removes the timeline on disconnect. There is no server-side video archive. The per-view lookup is subject to the same Access checks as video. Recording depends on browser support for captureStream and MediaRecorder.
 
 ## Optional private remote viewer
 
@@ -56,10 +44,10 @@ python src/web_portal.py --port 8766 --access-team <team-slug> --access-audience
 
 Only after establishing the Access application, route the hostname through Cloudflare Tunnel to `http://127.0.0.1:8766`. Preserve the public Host header, bypass caching on the entire hostname and enable [Protect with Access](https://developers.cloudflare.com/tunnel/reference/origin-parameters/) with the same team and audience. The viewer independently checks the signed assertion and expiry. Never put tokens in URLs. Remote playback sends media through Cloudflare to the authorized viewer. Leave this disabled for strictly local viewing.
 
-Test anonymous and unauthorized denial on the page and both MP4 paths, then authorized playback from a non-LAN phone. Verify expiry stops video and that controls, WHEP and metadata are unreachable. Remove the tunnel route and stop the separate process to withdraw access. Signed-in external playback needs separate verification.
+Test anonymous and unauthorized denial on the page and both MP4 paths, then authorized playback from a non-LAN phone. Verify expiry stops video and that controls, WHEP and the unsynchronized local detection endpoint are unreachable. Only the active viewer’s frame timeline should be available with authentication. Remove the tunnel route and stop the separate process to withdraw access. Signed-in external playback needs separate verification.
 
 On Windows, `./start_viewer.ps1` starts the local viewer in the foreground. Pass `-CameraIP` and `-Binary` for camera controls. For the separate Access process, `./start_viewer.ps1 -Remote` uses the virtual environment in `%LOCALAPPDATA%/Monai-RTC/viewer-env` and reads the team slug and application audience from the local `web-access.json` fields `team` and `audience` in the same Monai-RTC directory. Keep the configuration outside source control. Neither launcher installs a service.
 
 ## Local checks
 
-Run `python -m unittest discover -s src -p "test_web*.py"`. Install the optional Access dependency for the signed-assertion test. Tests use synthetic rectangles and simulated control calls. Live viewing, overlay comparison and device effects require separate acceptance on the paired hardware.
+Run `python -m unittest discover -s src -p "test_web*.py"` and `python -m unittest discover -s src -p "test_timed_frames.py"`. Install the optional Access dependency for the signed-assertion test. Tests use synthetic rectangles and simulated control calls. Live viewing, overlay comparison and device effects require separate acceptance on the paired hardware.
