@@ -43,9 +43,17 @@
 
   button.addEventListener('click', () => {
     if (recorder) return stop();
-    const source = video.srcObject;
-    if (!source?.active || video.paused || !video.videoWidth || !lastPaint ||
-        performance.now() - lastPaint > 1500) {
+    if (video.paused || !video.videoWidth || !lastPaint || performance.now() - lastPaint > 1500) {
+      notice.textContent = 'Wait for live video before recording.';
+      return;
+    }
+    let source = video.srcObject;
+    if (!source && video.src && video.readyState >= 2 && video.captureStream) {
+      try { source = video.captureStream(); } catch {}
+    }
+    const captured = video.srcObject ? null : source;
+    if (!source?.active || !source.getVideoTracks().length) {
+      captured?.getTracks().forEach(track => track.stop());
       notice.textContent = 'Wait for live video before recording.';
       return;
     }
@@ -58,6 +66,7 @@
       };
       recorder.onerror = () => { failed = true; };
       recorder.onstop = () => {
+        captured?.getTracks().forEach(track => track.stop());
         clearTimeout(limit);
         quality.disabled = false;
         button.disabled = false;
@@ -78,6 +87,7 @@
       };
       recorder.start(1000);
     } catch {
+      captured?.getTracks().forEach(track => track.stop());
       recorder = null;
       notice.textContent = 'This browser could not start recording.';
       return;

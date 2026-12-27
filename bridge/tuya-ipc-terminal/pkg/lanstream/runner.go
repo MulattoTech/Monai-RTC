@@ -48,6 +48,7 @@ func stallTimeoutForClarity(clarity int) time.Duration {
 // Task / Issue: #1
 // Objective: Supply the inputs for an end-to-end local Tuya IPC stream.
 type Config struct {
+	settings        *cameraSettings
 	CameraIP        string
 	TCPPort         int
 	DeviceID        string
@@ -105,6 +106,10 @@ func Run(ctx context.Context, config Config) error {
 		return err
 	}
 	defer session.Close()
+	if config.settings != nil {
+		session.OnInitialStatus = config.settings.update
+		defer config.settings.update(nil)
+	}
 	// Close the signaling socket on cancellation to release a blocked answer/candidate read.
 	stopClose := make(chan struct{})
 	defer close(stopClose)

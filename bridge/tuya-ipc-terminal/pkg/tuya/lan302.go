@@ -61,6 +61,8 @@ type lanFrame struct {
 // Task / Issue: #1
 // Objective: Own the authenticated TCP session used for IPC_LAN_302 signaling.
 type Lan302Session struct {
+	// OnInitialStatus consumes the existing DP_QUERY reply during setup only.
+	OnInitialStatus   func(json.RawMessage)
 	offerSessionID    string
 	conn              net.Conn
 	sessionKey        []byte
@@ -523,6 +525,9 @@ func (s *Lan302Session) Prime(ctx context.Context) error {
 	}
 	if !json.Valid(response) {
 		return errors.New("camera DP_QUERY primer response is not valid JSON")
+	}
+	if s.OnInitialStatus != nil {
+		s.OnInitialStatus(response)
 	}
 	return nil
 }

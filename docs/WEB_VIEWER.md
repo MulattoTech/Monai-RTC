@@ -14,12 +14,19 @@ The default process rejects forwarded requests. Never publish this port, the raw
 For optional local controls, append `--camera-ip <private-camera-ip> --binary <path-to-tuya-ipc-terminal.exe>`.
 Use the 127.0.0.1 URL. A direction sends one 150 ms native PTZ nudge. Changing camera clarity affects all viewers. A successful request only means the bridge accepted it. Check the decoded resolution afterwards. The browser quality selector switches relays without changing camera configuration.
 
+## Viewer controls
+
+- **View** switches between the whole room and a digital close-up. Drag while zoomed and use Save current for up to six named crops held in local browser storage. These positions do not move the camera.
+- **Camera** exposes bounded nudges and camera resolution on a local control-enabled process. The updated native bridge also filters a small snapshot of known speaker, indicator, sleep schedule, face, cry and soothing values from its normal connection reply. Unknown types and absent fields stay unavailable. Restarting the viewer alone cannot upgrade an older bridge. These values describe connection time and are cleared on bridge session exit.
+- **AI & tracking** can center the browser crop on a single baby detection. Losing the box or seeing multiple targets restores the full view. Outline visibility is independent. Manual framing ends automatic centering. Hardware target selection is still unavailable.
+- Floating video and screen wake controls are conditional on the browser. A floating video window does not include web overlays.
+
 ## Media behavior
 
 - WebRTC supports mute, digital zoom, fullscreen, local snapshots and recording with a five-minute limit. Clips include the camera audio track when available even if listening is muted. Save before leaving or making a new recording. Browser capture uses source frames without display decorations.
 - A read-only FFmpeg process extracts HEVC prefix SEI type 39, payload type 5. After the 16-byte identifier, the observed null-terminated ASCII record is `0,3:x1,y1;x2,y2` in ten-thousandths of the picture. The observed green outline matches the paired Android app. The meaning of the individual prefix fields is unknown. Other formats are ignored. No local inference runs.
 - The browser uses the latest observation, with a 450 ms expiry and resets during stream changes. This is approximate alignment across separate streams. Exact timestamps, caregiver classification, setting-off behavior and real simultaneous detections remain open.
-- Buffered HTTP uses H.264 passthrough and AAC audio through fragmented MP4. It adds delay and disables live boxes and WebRTC recording. Four concurrent HTTP streams are allowed per process. Streams are piped in memory. No server-side clip archive is created.
+- Buffered HTTP uses H.264 passthrough and AAC audio through fragmented MP4. It adds delay and disables live boxes. Recording depends on browser support for captureStream and MediaRecorder. Four concurrent HTTP streams are allowed per process. Streams are piped in memory. No server-side clip archive is created.
 
 ## Optional private remote viewer
 
@@ -32,7 +39,9 @@ python src/web_portal.py --port 8766 --access-team <team-slug> --access-audience
 
 Only after establishing the Access application, route the hostname through Cloudflare Tunnel to `http://127.0.0.1:8766`. Preserve the public Host header, bypass caching on the entire hostname and enable [Protect with Access](https://developers.cloudflare.com/tunnel/reference/origin-parameters/) with the same team and audience. The viewer independently checks the signed assertion and expiry. Never put tokens in URLs. Remote playback sends media through Cloudflare to the authorized viewer. Leave this disabled for strictly local viewing.
 
-Test anonymous and unauthorized denial on the page and both MP4 paths, then authorized playback from a non-LAN phone. Verify expiry stops video and that controls, WHEP and metadata are unreachable. Remove the tunnel route and stop the separate process to withdraw access. Deployment and external playback remain unverified.
+Test anonymous and unauthorized denial on the page and both MP4 paths, then authorized playback from a non-LAN phone. Verify expiry stops video and that controls, WHEP and metadata are unreachable. Remove the tunnel route and stop the separate process to withdraw access. Signed-in external playback needs separate verification.
+
+On Windows, `./start_viewer.ps1` starts the local viewer in the foreground. Pass `-CameraIP` and `-Binary` for camera controls. For the separate Access process, `./start_viewer.ps1 -Remote` uses the virtual environment in `%LOCALAPPDATA%/Monai-RTC/viewer-env` and reads the team slug and application audience from the local `web-access.json` fields `team` and `audience` in the same Monai-RTC directory. Keep the configuration outside source control. Neither launcher installs a service.
 
 ## Local checks
 

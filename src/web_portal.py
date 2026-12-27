@@ -166,6 +166,16 @@ class Metadata:
 
 class Portal(BaseHTTPRequestHandler):
     media_slots = threading.BoundedSemaphore(4)
+    timeout = 12
+
+    def deny(self):
+        # Closing a socket with unread control bytes can reset the response on Windows.
+        size = self.headers.get('Content-Length', '')
+        if (self.command == 'POST' and self.path == '/api/control'
+                and re.fullmatch('[1-9][0-9]?', size) and 'Transfer-Encoding' not in self.headers):
+            self.rfile.read(int(size))
+        self.send_error(403)
+        return False
 
     def parse_request(self):
         if not super().parse_request():
@@ -175,19 +185,18 @@ class Portal(BaseHTTPRequestHandler):
         access = getattr(self.server, 'access', None)
         if access:
             if (self.headers.get_all('Host') == [REMOTE_HOST] and self.command == 'GET'
-                    and self.headers.get('Sec-Fetch-Site') != 'cross-site'):
+                    and (self.headers.get('Sec-Fetch-Site') != 'cross-site'
+                         or self.headers.get('Sec-Fetch-Mode') == 'navigate')):
                 self.expires = access.expiry(self.headers.get('Cf-Access-Jwt-Assertion'))
                 if self.expires > time.time():
                     return True
-            self.send_error(403)
-            return False
+            return self.deny()
         if (self.headers.get('Host') not in (f'127.0.0.1:{port}', f'localhost:{port}') or
                 (self.headers.get('Sec-Fetch-Site') == 'cross-site' and
                  self.headers.get('Sec-Fetch-Mode') != 'navigate') or
                 any(key.lower().startswith(('cf-', 'x-forwarded-', 'forwarded'))
                     for key in self.headers)):
-            self.send_error(403)
-            return False
+            return self.deny()
         return True
 
     def stream_mp4(self, variant):
@@ -286,8 +295,7 @@ class Portal(BaseHTTPRequestHandler):
                 self.headers.get('Origin') != f'http://127.0.0.1:{self.server.server_port}' or
                 self.headers.get('Content-Type') != 'application/json' or
                 self.headers.get('X-Monai-Control') != 'local'):
-            self.send_error(403)
-            return
+            return self.deny()
         length = self.headers.get('Content-Length', '')
         if not re.fullmatch('[1-9][0-9]?', length) or 'Transfer-Encoding' in self.headers:
             self.send_error(400)
@@ -338,7 +346,36 @@ class Portal(BaseHTTPRequestHandler):
         stream = re.fullmatch(r'/live/(MonaiBabyCameraBrowser|MonaiBabyCamera480)\.mp4', path)
         if stream:
             return self.stream_mp4(stream[1])
-        if path == '/api/detections':
+        if path == '/api/settings':
+            # Only the local bridge's filtered session-start snapshot is exposed.
+            upstream = http.client.HTTPConnection('127.0.0.1', 10001, timeout=2)
+            try:
+                upstream.request('GET', '/settings')
+                response = upstream.getresponse()
+                payload = response.read(2049)
+                if response.status != 200 or len(payload) > 2048:
+                    self.send_response(204)
+                    self.end_headers()
+                    return
+                snapshot = json.loads(payload)
+                if not isinstance(snapshot, dict) or not isinstance(snapshot.get('values'), dict):
+                    raise ValueError()
+                allowed = ('cry', 'covered', 'missing', 'sleepSchedule', 'soothing', 'indicator')
+                values = {k: v for k, v in snapshot['values'].items() if k in allowed and type(v) is bool}
+                volume = snapshot['values'].get('volume')
+                if type(volume) is int and 0 <= volume <= 100:
+                    values['volume'] = volume
+                stamp = snapshot.get('at')
+                if not values or not isinstance(stamp, str) or not re.fullmatch(r'[0-9T:.Z-]{20,35}', stamp):
+                    raise ValueError()
+                body = json.dumps({'values': values, 'at': stamp}).encode()
+                mime = 'application/json'
+            except (http.client.HTTPException, OSError, ValueError):
+                self.send_error(502)
+                return
+            finally:
+                upstream.close()
+        elif path == '/api/detections':
             body = json.dumps(self.server.metadata.read()).encode()
             mime = 'application/json'
         else:

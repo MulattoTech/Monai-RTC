@@ -1,4 +1,5 @@
 import io
+import json
 import http.client
 import threading
 import unittest
@@ -13,6 +14,39 @@ def user_data(text):
 
 
 class PortalTests(unittest.TestCase):
+    def test_settings_snapshot(self):
+        client_class = http.client.HTTPConnection
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+
+            def read():
+                client = client_class('127.0.0.1', server.server_port, timeout=3)
+                try:
+                    client.request('GET', '/api/settings')
+                    reply = client.getresponse()
+                    return reply.status, reply.read()
+                finally:
+                    client.close()
+
+            try:
+                with patch('web_portal.http.client.HTTPConnection') as connection:
+                    response = connection.return_value.getresponse.return_value
+                    response.status = 404
+                    self.assertEqual(read()[0], 204)
+                    response.status = 200
+                    response.read.return_value = b'{}'
+                    self.assertEqual(read()[0], 502)
+                    response.read.return_value = json.dumps({
+                        'at': '2026-12-27T00:00:00Z',
+                        'values': {'volume': 64, 'indicator': False, 'cry': 'untrusted', 'private': 1}
+                    }).encode()
+                    status, body = read()
+                    self.assertEqual(status, 200)
+                    self.assertEqual(json.loads(body)['values'], {'volume': 64, 'indicator': False})
+                    connection.return_value.request.assert_called_with('GET', '/settings')
+            finally:
+                server.shutdown()
+
     def test_local_controls(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()

@@ -16,296 +16,195 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
   <script src="/detections.js" defer></script>
   <script src="/recording.js" defer></script>
   <style>
-    [hidden] { display: none !important; }
-    :root {
-      --bg: #090d16;
-      --card: #111827;
-      --border: #1f2937;
-      --primary: #38bdf8;
-      --primary-hover: #0284c7;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --success: #22c55e;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body {
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      min-height: 100dvh;
-      display: flex;
-      flex-direction: column;
-    }
-    header {
-      background: var(--card);
-      padding: 0.85rem 1.5rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 1px solid var(--border);
-      flex-wrap: wrap;
-      gap: 0.5rem;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      font-weight: 700;
-      font-size: 1.15rem;
-      color: var(--primary);
-    }
-    .back-btn {
-      color: var(--muted);
-      text-decoration: none;
-      font-size: 0.95rem;
-      display: flex;
-      align-items: center;
-      gap: 0.35rem;
-      transition: color 0.2s;
-    }
-    .back-btn:hover { color: #ffffff; }
-    .status-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-      font-size: 0.8rem;
-      background: rgba(34, 197, 94, 0.15);
-      color: var(--success);
-      padding: 0.25rem 0.65rem;
-      border-radius: 9999px;
-      font-weight: 600;
-      border: 1px solid rgba(34, 197, 94, 0.25);
-    }
-    .dot {
-      width: 7px;
-      height: 7px;
-      background: var(--success);
-      border-radius: 50%;
-      animation: pulse 1.5s infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.4; }
-    }
-    main {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 1.25rem;
-      gap: 1rem;
-      width: 100%;
-    }
-    .player-container {
-      width: 100%;
-      max-width: 1150px;
-      background: #000;
-      border-radius: 14px;
-      overflow: hidden;
-      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.7);
-      border: 1px solid var(--border);
-      position: relative;
-    }
-    .video-wrapper {
-      position: relative;
-      padding-top: 56.25%; /* 16:9 Aspect Ratio */
-      background: #000;
-    }
-    .video-wrapper { overflow: hidden; }
-    .camera-plane { position: absolute; inset: 0; }
-    .control-actions select { color-scheme: dark; }
-    #box-state:empty { display: none; }
-    #status:not([data-live]), #status-badge:not([data-live]) {
-      background: #202b3c; color: #cbd5e1; border-color: #475569;
-    }
-    #status-badge:not([data-live]) .dot { background: currentColor; animation: none; }
-    body:has(:fullscreen) { padding: 0; }
-    .control-actions input { accent-color: var(--primary); width: 1.15rem; height: 1.15rem; }
-    .video-wrapper video {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      border: none;
-    }
-    .controls {
-      background: var(--card);
-      padding: 0.85rem 1.25rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 0.75rem;
-      border-top: 1px solid var(--border);
-    }
-    .controls-left {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      color: var(--muted);
-      font-size: 0.9rem;
-    }
-    .capture-message {
-      flex-basis: 100%;
-      color: var(--muted);
-      font-size: 0.85rem;
-    }
-    .capture-message:empty { display: none; }
-    .control-actions {
-      display: flex;
-      gap: 0.5rem;
-      flex-wrap: wrap;
-      min-width: 0;
-    }
-    .btn {
-      background: rgba(255, 255, 255, 0.1);
-      color: #fff;
-      border: 1px solid #374151;
-      min-height: 44px;
-      padding: 0.5rem 0.75rem;
-      border-radius: 8px;
-      font-size: 0.85rem;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-      transition: background 0.2s;
-    }
-    .btn:hover { background: rgba(255, 255, 255, 0.2); }
-    .network-bar {
-      font-size: 0.82rem;
-      color: var(--muted);
-      text-align: center;
-      background: rgba(255, 255, 255, 0.04);
-      padding: 0.5rem 1rem;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.05);
-      max-width: 1150px;
-      width: 100%;
-    }
-    .network-bar a {
-      color: var(--primary);
-      text-decoration: none;
-    }
-    .network-bar a:hover {
-      text-decoration: underline;
-    }
-    .player-container:fullscreen {
-      display: flex;
-      flex-direction: column;
-      max-width: none;
-      border: none;
-      border-radius: 0;
-    }
-    .player-container:fullscreen .video-wrapper { flex: 1; padding: 0; }
-    @media (orientation: landscape) and (max-height: 500px) {
-      :fullscreen .controls { padding: .35rem; gap: .25rem; }
-      :fullscreen .controls-left { display: none; }
-      :fullscreen .control-actions { flex-wrap: nowrap; overflow-x: auto; width: 100%; }
-      :fullscreen .control-actions > * { flex-shrink: 0; white-space: nowrap; }
-    }
-    @media (max-width: 640px) {
-      body {
-        padding-left: env(safe-area-inset-left);
-        padding-right: env(safe-area-inset-right);
-        padding-bottom: env(safe-area-inset-bottom);
-      }
-      main { padding: 0.5rem; justify-content: flex-start; }
-      header { padding: max(0.75rem, env(safe-area-inset-top)) 0.75rem 0.75rem; }
-      .brand { flex-wrap: wrap; gap: 0.25rem 0.75rem; }
-      .back-btn { min-height: 44px; }
-      .network-bar { overflow-wrap: anywhere; }
-      .controls { flex-direction: column; align-items: stretch; }
-      .controls { padding: 0.75rem; }
-      .controls-left { flex-wrap: wrap; gap: 0.25rem 0.5rem; }
-      .control-actions {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-      .control-actions .btn { min-width: 0; justify-content: center; }
-      .control-actions select { grid-column: 1 / -1; font-size: 1rem; }
-    }
+[hidden],.line:has(select[hidden]),.notice:empty,#box-state:empty{display:none!important}
+:root{color-scheme:dark;--bg:#111723;--surface:#1b2434;--line:#303c50;--muted:#afbed2;--accent:#b4caff;--ink:#f3f6fc}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+button,select,.btn{font:inherit;cursor:pointer;color:inherit;border:0;background:none;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:9px;text-decoration:none;border-radius:12px;padding:0 13px;font-weight:550}
+button:hover,.btn:hover{background:#ffffff0d}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.55;cursor:default}
+header,main{width:min(1480px,94%);margin:auto}
+header,.identity,.title,.toolbar,.stream-info,.line,.row,nav,.view-choices{display:flex;align-items:center}
+header{height:84px;gap:22px;border-bottom:1px solid var(--line)}
+.identity{font-size:23px;letter-spacing:-.7px;font-weight:700;gap:8px}
+.back-btn{color:var(--muted);text-decoration:none;font-size:14px}
+#awake-btn{margin-left:auto;background:var(--surface);font-size:14px}
+#awake-btn:before{content:"";width:13px;height:13px;border-radius:100%;box-shadow:inset 4px -3px 0 #f4bc91;transform:rotate(-18deg)}
+#awake-btn[aria-pressed=true]{color:#f4bc91}
+.title{gap:18px;margin:30px 0 22px}
+h1,h2,h3,p,dl{margin:0}
+h1{font:600 clamp(30px,3vw,42px)/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-1.5px}
+#status{display:flex;align-items:center;gap:7px;font-size:14px;text-transform:lowercase;color:var(--muted)}
+#status:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+#status[data-live]{color:#87dec2}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,26vw,386px);align-items:start;gap:26px;padding-bottom:40px}
+.monitor,aside{min-width:0}
+.player-container,aside,section[aria-label]{background:var(--surface);border-radius:23px;overflow:hidden}
+.video-wrapper{position:relative;aspect-ratio:16/9;overflow:hidden;background:#06080d}
+.camera-plane,.camera-plane video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.camera-plane[data-zoom]{touch-action:none;cursor:grab}
+.camera-plane[data-zoom] video{pointer-events:none}
+.camera-plane[data-zoom]:active{cursor:grabbing}
+.toolbar{padding:13px 15px;justify-content:space-between;gap:4px}
+.toolbar button{font-size:14px;flex:1;white-space:nowrap}
+.toolbar button:before{content:"";width:20px;height:20px;flex-shrink:0;background:currentColor;mask:var(--glyph) center/contain no-repeat}
+#mute-btn{background:#b4caff;color:#12203b}
+#record-btn:before{background:#fd948c}
+.stream-info{padding:12px 6px;gap:14px;color:var(--muted);font-size:14px}
+.stream-info strong{white-space:nowrap;font-weight:500;color:var(--ink)}
+.stream-info button,.text-action,#float-btn{margin-left:auto;color:var(--accent);font-size:14px}
+.notice,#box-state,#control-result,#follow-status{color:#ffcca5;font-size:14px}
+.notice{padding:0 20px 13px}
+aside{padding:12px}
+nav{background:#101825;border-radius:15px;padding:4px;gap:3px}
+nav button{flex:1 1 auto;color:var(--muted);font-size:14px;padding:0 8px;white-space:nowrap}
+nav button[aria-pressed=true]{background:#34445f;color:white}
+.panel{padding:22px 12px 6px}
+h2{font-size:21px;font-weight:600;letter-spacing:-.5px;margin-bottom:16px}
+h3{font-size:16px;margin:22px 0 8px}
+p{font-size:14px;color:var(--muted);line-height:1.5;margin:9px 0 15px}
+.view-choices,.row{gap:10px}
+.view-choices button,.row button{flex:1;border:1px solid #405069;background:#212e42}
+.view-choices button{flex-direction:column;padding:16px 0;font-size:14px}
+.view-choices button[aria-pressed=true]{background:#283d5d;color:#cfdeff;border-color:#8eb1f4}
+.view-choices svg{width:34px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.line,summary{border-top:1px solid var(--line);min-height:58px;justify-content:space-between;gap:8px;font-size:15px;font-weight:500}
+.line strong{font-weight:500}
+.text-action{padding-right:0}
+#preset-msg{margin-top:-5px}
+#presets .row{padding-bottom:12px}
+#presets .row button:last-child{flex:0 0 auto}
+select{font-size:14px;max-width:58%;padding:0 5px;background:var(--surface);color:var(--accent)}
+.switch{cursor:pointer}
+input[type=checkbox]{appearance:none;width:44px;height:26px;border-radius:20px;background:#48556b;margin:0;padding:4px;cursor:pointer}
+input:checked{background:#9fbffc}
+input:before{content:"";display:block;width:18px;height:18px;border-radius:100%;background:white}
+input:checked:before{transform:translateX(18px);background:#14233e}
+.pad{margin:auto;display:grid;grid-template-columns:repeat(3,54px);grid-template-rows:repeat(3,50px);gap:4px;justify-content:center}
+.pad button{background:#314361;font-size:28px}
+.pad button:nth-child(1){grid-area:2/1}
+.pad button:nth-child(2){grid-area:1/2}
+.pad button:nth-child(3){grid-area:3/2}
+.pad button:nth-child(4){grid-area:2/3}
+.pad:after{content:"";grid-area:2/2;align-self:center;justify-self:center;width:14px;height:14px;border:2px solid #8ca7d2;border-radius:100%}
+summary{padding-top:17px;cursor:pointer}
+dl{display:grid;grid-template-columns:1fr auto;gap:8px}
+dd{color:var(--accent)}
+#clip{display:block;width:100%;max-height:45vh}
+section[aria-label]{padding:12px}
+#save-clip{color:var(--accent)}
+.player-container:fullscreen{display:flex;flex-direction:column;border-radius:0}
+.player-container:fullscreen .video-wrapper{flex:1;aspect-ratio:auto}
+@media(max-width:1170px){.toolbar button{flex-direction:column;font-size:12px;gap:5px;padding:0 4px}.workspace{gap:16px}}
+@media(max-width:920px){.workspace{grid-template-columns:1fr}.stream-info{padding:4px 2px}.title{margin:18px 0 14px}header{height:64px}.panel{padding:18px 10px 6px}aside{border-radius:19px}.view-choices button{flex-direction:row}.stream-info span{font-size:13px}}
+@media(max-width:540px){header,main{width:95%}header{gap:12px}.identity{font-size:20px}.identity svg{width:31px}#awake-btn{font-size:13px;padding:0 10px}.toolbar{padding:10px 3px;gap:0}.toolbar button{font-size:11px;min-width:0;padding:0 1px}.player-container{border-radius:17px}.stream-info{gap:8px;flex-wrap:wrap;font-size:13px}.stream-info span{order:3;width:100%;margin-top:-8px}.stream-info button{padding-right:4px}.workspace{gap:12px}.title{margin:13px 2px}.view-choices svg{width:25px}.view-choices button{font-size:13px}.panel{padding:16px 5px 2px}select{font-size:16px}nav button{font-size:13px;padding:0 5px}.toolbar #record-btn{white-space:normal}}
+@media(orientation:landscape) and (max-height:500px){.player-container:fullscreen .toolbar{padding:4px}.player-container:fullscreen .toolbar button{flex-direction:row}}
+#mute-btn{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M3%209h4l5-5v16l-5-5H3z%20M16%208q4%204%200%208%20M19%205q7%207%200%2014%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#snapshot-btn{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M3%207h5l2-3h4l2%203h5v13H3z%20M16%2013a4%204%200%201%201-8%200%204%204%200%201%201%208%200%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#record-btn{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M21%2012a9%209%200%201%201-18%200%209%209%200%201%201%2018%200%20M15%2012a3%203%200%201%201-6%200%203%203%200%201%201%206%200%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#zoom-btn{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M17%2010a7%207%200%201%201-14%200%207%207%200%201%201%2014%200%20M15%2015l6%206M7%2010h6m-3-3v6%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#full-btn{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M3%209V3h6m6%200h6v6M3%2015v6h6m6%200h6v-6%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#presets button{overflow-wrap:anywhere;min-width:0}
+
   </style>
 </head>
 <body>
-
-  <header>
-    <div class="brand">
-      <a href="/" class="back-btn">&#8592; Portal</a>
-      <span>Monai Monitor</span>
-      <span class="status-pill" id="status">CONNECTING</span>
-    </div>
-    <div>
-      <span style="color: #64748b; font-size: 0.85rem;">MulattoTechBox Gateway</span>
-    </div>
-  </header>
-
-  <main>
-    <div class="player-container">
-      <div class="video-wrapper">
-        <div class="camera-plane">
-          <video id="camera-video" autoplay muted playsinline controls style="object-fit:contain"></video>
-        </div>
-      </div>
-      <div class="controls">
-        <div class="controls-left">
-          <span>Resolution: <strong id="resolution">Waiting for frames</strong></span>
-          <span>&bull;</span>
-          <span id="message" role="status">Connecting to the camera…</span>
-        </div>
-        <span id="box-state" role="status" style="font-size: .85rem; color: var(--muted)"></span>
-        <div class="control-actions">
-          <label class="btn"><input type="checkbox" id="show-baby" checked> Baby box</label>
-          <button type="button" class="btn" id="zoom-btn" aria-label="Digital zoom">Zoom 1×</button>
-          <select hidden id="transport" class="btn" aria-label="Video delivery">
-            <option value="rtc">WebRTC · Low delay</option>
-            <option value="http">HTTP · Buffered</option>
-          </select>
-          <select id="quality" class="btn" aria-label="Stream quality">
-            <option value="MonaiBabyCameraBrowser">Full Resolution (HD/4K)</option>
-            <option value="MonaiBabyCamera480">480p · Low Bandwidth</option>
-          </select>
-          <button class="btn" onclick="toggleMute()" id="mute-btn">🔊 Unmute</button>
+<header>
+  <div class="identity"><svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><path d="M6 12Q1 0 15 7Q20 5 25 7Q39 0 34 12C46 41 -6 41 6 12" fill="#f4bc91"/><path d="M11 19q3 4 6 0m6 0q3 4 6 0m-11 5q2 3 4 0" fill="none" stroke="#382938" stroke-width="2" stroke-linecap="round"/></svg>Monai</div>
+  <a class="back-btn" href="/">Portal</a>
+  <button hidden class="btn" type="button" id="awake-btn" aria-pressed="false">Keep awake</button>
+</header>
+<main>
+  <div class="title"><h1>Nursery</h1><span id="status">Connecting</span></div>
+  <div class="workspace">
+    <div class="monitor">
+      <div class="player-container">
+        <div class="video-wrapper"><div class="camera-plane"><video id="camera-video" autoplay muted playsinline controls></video></div></div>
+        <div class="toolbar">
+          <button class="btn" onclick="toggleMute()" id="mute-btn">Unmute</button>
           <button class="btn" type="button" id="snapshot-btn">Snapshot</button>
           <button class="btn" id="record-btn" type="button" title="Includes camera audio when available">Record</button>
-          <button class="btn" onclick="toggleFullScreen()">⛶ Fullscreen</button>
-          <button class="btn" onclick="reloadStream()">↻ Reconnect</button>
+          <button type="button" class="btn" id="zoom-btn" aria-label="Digital zoom">Zoom 1×</button>
+          <button class="btn" onclick="toggleFullScreen()" id="full-btn">Fullscreen</button>
         </div>
-        <p class="capture-message" id="record-state" role="status"></p>
-        <p class="capture-message" id="capture-message" role="status"></p>
+        <p class="notice" id="record-state" role="status"></p>
+        <p class="notice" id="capture-message" role="status"></p>
       </div>
+      <div class="stream-info"><strong id="resolution">Waiting for frames</strong><span id="message" role="status">Connecting to the camera…</span>
+      <button class="btn" onclick="reloadStream()">Reconnect</button></div>
+      <section hidden aria-label="Local recording">
+        <video id="clip" playsinline controls></video>
+        <a class="btn" id="save-clip">Save clip</a>
+        <button type="button" class="btn" id="discard-clip">Discard</button>
+      </section>
     </div>
-
-    <section hidden aria-label="Local recording" style="width:min(100%, 720px)">
-      <video id="clip" playsinline controls style="width:100%;max-height:45vh"></video>
-      <a class="btn" id="save-clip">Save clip</a>
-      <button type="button" class="btn" id="discard-clip">Discard</button>
-    </section>
-    <details id="camera-controls" hidden style="width:min(100%, 720px)">
-      <summary style="padding: .85rem; cursor: pointer">Camera controls</summary>
-      <div class="controls">
-        <div class="control-actions">
-          <button class="btn" data-action="left">Left</button>
-          <button class="btn" data-action="up">Up</button>
-          <button class="btn" data-action="down">Down</button>
-          <button class="btn" data-action="right">Right</button>
+    <aside>
+      <nav aria-label="Monitor settings">
+        <button data-panel="view" aria-pressed="true">View</button>
+        <button data-panel="camera" aria-pressed="false">Camera</button>
+        <button data-panel="ai" aria-pressed="false">AI &amp; tracking</button>
+      </nav>
+      <section id="view" class="panel">
+        <h2>Camera views</h2>
+        <div class="view-choices">
+          <button id="wide" aria-pressed="true"><svg viewBox="0 0 32 24"><rect x="2" y="2" width="28" height="20" rx="4"/><path d="M5 9V5h5m12 0h5v4M5 15v4h5m12 0h5v-4"/></svg>Full room</button>
+          <button id="closeup" aria-pressed="false"><svg viewBox="0 0 32 24"><circle cx="14" cy="10" r="7"/><path d="M19 15l7 7M10 10h8m-4-4v8"/></svg>Close-up</button>
         </div>
-        <p>Changing camera quality reconnects all viewers.</p>
-        <div class="control-actions">
-          <button class="btn" data-action="2">480p</button>
-          <button class="btn" data-action="4">1080p</button>
-          <button class="btn" data-action="8">4K</button>
+        <p id="view-tip">Choose a close-up, then drag the picture to frame a view.</p>
+        <div class="line"><strong>Saved views</strong><button id="save-view" class="text-action">Save current</button></div>
+        <div id="presets"></div><p id="preset-msg" role="status">Saved on this browser only.</p>
+        <label class="line switch"><span>Baby box</span><input type="checkbox" id="show-baby" checked></label>
+        <span id="box-state" role="status"></span>
+        <label class="line">Playback quality<select id="quality" aria-label="Stream quality">
+          <option value="MonaiBabyCameraBrowser">Full resolution</option>
+          <option value="MonaiBabyCamera480">480p</option>
+        </select></label>
+        <label class="line">Connection<select hidden id="transport" aria-label="Video delivery">
+          <option value="rtc">WebRTC</option>
+          <option value="http">Buffered HTTP</option>
+        </select></label>
+        <button hidden class="btn" type="button" id="float-btn" title="Video only, without overlays">Float video</button>
+      </section>
+      <section id="camera" class="panel" hidden>
+        <h2>Camera position</h2>
+        <div id="camera-controls" hidden>
+          <div class="pad">
+            <button data-action="left" aria-label="Pan left">‹</button>
+            <button data-action="up" aria-label="Tilt up">⌃</button>
+            <button data-action="down" aria-label="Tilt down">⌄</button>
+            <button data-action="right" aria-label="Pan right">›</button>
+          </div>
+          <p>Each tap moves the camera one short step.</p>
+          <h3>Camera resolution</h3>
+          <div class="row"><button data-action="2">480p</button><button data-action="4">1080p</button><button data-action="8">4K</button></div>
+          <p>Changing resolution reconnects everyone watching.</p>
+          <p id="control-result" role="status"></p>
         </div>
-        <p id="control-result" role="status"></p>
-      </div>
-    </details>
-
-    <div class="network-bar">
-      📱 Phone / Tablet Access: <a href="http://192.168.1.243/camera.html">http://192.168.1.243/camera.html</a> or <a href="http://mulattotechbox/camera.html">http://mulattotechbox/camera.html</a>
-    </div>
-  </main>
+        <p id="local-only">Pan, tilt and camera resolution require a local viewer with camera controls enabled.</p>
+        <details id="device-summary" hidden>
+          <summary>Settings at connection</summary>
+          <p id="reported-at" role="status"></p>
+          <dl id="reported-values"></dl>
+          <button class="btn" type="button" id="reload-settings">Check bridge again</button>
+        </details>
+        <h3>In the Monai app</h3>
+        <p>Adjust night vision, image rotation, status light, speaker volume and sleep mode under device settings.</p>
+      </section>
+      <section id="ai" class="panel" hidden>
+        <h2>Follow baby</h2>
+        <label class="line switch"><span>Center on baby</span><input id="follow" type="checkbox"></label>
+        <p id="follow-status" role="status"></p>
+        <p>Uses the camera’s baby detection to center a 2× crop in this browser. The camera stays still. Drag to switch to manual framing.</p>
+        <h3>Detection targets</h3>
+        <p>Only the baby frame has been verified. Caregiver detection and motor tracking still require the Monai app.</p>
+        <h3>In the Monai app</h3>
+        <p>Open Device → AI Settings for auto tracking, sleep and face detection, cry alerts, soothing, virtual fence and voice alerts.</p>
+      </section>
+    </aside>
+  </div>
+  <div class="network-bar" hidden></div>
+</main>
 
   <script>
     const video = document.getElementById('camera-video');
@@ -314,12 +213,167 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
     const resolution = document.getElementById('resolution');
     const quality = document.getElementById('quality');
     const zoomButton = document.getElementById('zoom-btn');
-    let zoom = 1;
-    zoomButton.addEventListener('click', () => {
-      zoom = zoom === 4 ? 1 : zoom * 2;
-      video.parentElement.style.transform = 'scale(' + zoom + ')';
-      zoomButton.textContent = 'Zoom ' + zoom + '×';
+    const plane = video.parentElement;
+    let zoom = 1, offsetX = 0, offsetY = 0, drag;
+    function positionVideo() {
+      const width = plane.clientWidth, height = plane.clientHeight;
+      const scale = Math.min(width / video.videoWidth, height / video.videoHeight);
+      const x = video.videoWidth ? Math.max(0, (video.videoWidth * scale * zoom - width) / 2) : 0;
+      const y = video.videoHeight ? Math.max(0, (video.videoHeight * scale * zoom - height) / 2) : 0;
+      offsetX = Math.min(x, Math.max(-x, offsetX));
+      offsetY = Math.min(y, Math.max(-y, offsetY));
+      plane.style.transform = 'translate(' + offsetX + 'px,' + offsetY + 'px) scale(' + zoom + ')';
+    }
+    plane.addEventListener('pointerdown', event => {
+      if (zoom === 1 || !event.isPrimary || event.button !== 0) return;
+      manual();
+      plane.setPointerCapture(event.pointerId);
+      drag = {id:event.pointerId, x:event.clientX - offsetX, y:event.clientY - offsetY};
     });
+    plane.addEventListener('pointermove', event => {
+      if (event.pointerId !== drag?.id) return;
+      offsetX = event.clientX - drag.x;
+      offsetY = event.clientY - drag.y;
+      positionVideo();
+    });
+    plane.addEventListener('lostpointercapture', () => { drag = null; });
+    new ResizeObserver(positionVideo).observe(plane);
+    video.addEventListener('resize', positionVideo);
+    const follow = document.querySelector('#follow');
+    const followStatus = document.querySelector('#follow-status');
+    const boxToggle = document.querySelector('#show-baby');
+    const wide = document.querySelector('#wide');
+    const closeup = document.querySelector('#closeup');
+    function frameView(factor, x = 0, y = 0) {
+      zoom = factor;
+      offsetX = x;
+      offsetY = y;
+      plane.toggleAttribute('data-zoom', zoom > 1);
+      zoomButton.textContent = 'Zoom ' + zoom + '×';
+      wide.setAttribute('aria-pressed', String(zoom === 1));
+      closeup.setAttribute('aria-pressed', String(zoom > 1));
+      positionVideo();
+    }
+    function manual() {
+      follow.checked = false;
+      followStatus.textContent = transport.value === 'http' ? 'Available in the local WebRTC viewer.' : '';
+    }
+    wide.onclick = () => { manual(); frameView(1); };
+    closeup.onclick = () => { manual(); frameView(2); };
+    zoomButton.addEventListener('click', () => {
+      manual();
+      frameView(zoom === 4 ? 1 : zoom * 2, offsetX * 2, offsetY * 2);
+    });
+    follow.onchange = () => {
+      frameView(1);
+      followStatus.textContent = follow.checked ? 'Waiting for one baby in view…' : '';
+    };
+    video.addEventListener('monai-boxes', event => {
+      if (!follow.checked) return;
+      const boxes = event.detail;
+      if (boxes.length !== 1 || !video.videoWidth) {
+        frameView(1);
+        followStatus.textContent = boxes.length > 1 ? 'Multiple detections. Showing the full room.' : 'Waiting for one baby in view…';
+        return;
+      }
+      const [x, y, right, bottom] = boxes[0];
+      const scale = Math.min(plane.clientWidth / video.videoWidth, plane.clientHeight / video.videoHeight);
+      frameView(2, (1 - (x + right) / 10000) * video.videoWidth * scale,
+                   (1 - (y + bottom) / 10000) * video.videoHeight * scale);
+      followStatus.textContent = 'Following the detected baby';
+    });
+    const tabs = document.querySelectorAll('[data-panel]');
+    for (const tab of tabs) tab.onclick = () => {
+      for (const other of tabs) {
+        other.setAttribute('aria-pressed', String(other === tab));
+        document.getElementById(other.dataset.panel).hidden = other !== tab;
+      }
+    };
+    const views = document.getElementById('presets');
+    const presetMsg = document.getElementById('preset-msg');
+    const saveView = document.getElementById('save-view');
+    let presets = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem('monai-views'));
+      if (Array.isArray(saved)) presets = saved.filter(item => item && [1,2,4].includes(item.zoom)
+        && [item.x,item.y].every(Number.isFinite) && typeof item.name === 'string').slice(0,6);
+    } catch {}
+    function showViews() {
+      views.replaceChildren();
+      for (const item of presets) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        const view = document.createElement('button');
+        view.textContent = item.name + ' · ' + item.zoom + '×';
+        view.onclick = () => {
+          manual();
+          frameView(item.zoom, item.x * plane.clientWidth, item.y * plane.clientHeight);
+        };
+        const remove = document.createElement('button');
+        remove.textContent = '×';
+        remove.setAttribute('aria-label', 'Remove ' + item.name);
+        remove.onclick = () => { presets = presets.filter(v => v !== item); storeViews(); };
+        row.append(view, remove);
+        views.append(row);
+      }
+      saveView.disabled = presets.length >= 6;
+    }
+    function storeViews() {
+      try {
+        localStorage.setItem('monai-views', JSON.stringify(presets));
+        presetMsg.textContent = 'Saved on this browser only.';
+      } catch { presetMsg.textContent = 'Browser storage unavailable. Views last until reload.'; }
+      showViews();
+    }
+    saveView.onclick = () => {
+      const name = window.prompt('Name this view', 'View ' + (presets.length + 1))?.trim();
+      if (!name || presets.length >= 6) return;
+      presets.push({name:name.slice(0,24), zoom, x:offsetX/plane.clientWidth, y:offsetY/plane.clientHeight});
+      storeViews();
+    };
+    showViews();
+
+    const floating = document.getElementById('float-btn');
+    if (document.pictureInPictureEnabled && video.requestPictureInPicture) {
+      floating.hidden = false;
+      floating.addEventListener('click', async () => {
+        try {
+          if (document.pictureInPictureElement) await document.exitPictureInPicture();
+          else await video.requestPictureInPicture();
+        } catch { captureMessage.textContent = 'Floating playback is unavailable. Check video and browser permissions.'; }
+      });
+      video.addEventListener('enterpictureinpicture', () => { floating.textContent = 'Return video'; });
+      video.addEventListener('leavepictureinpicture', () => { floating.textContent = 'Float video'; });
+    }
+    const awake = document.getElementById('awake-btn');
+    if (navigator.wakeLock) {
+      awake.hidden = false;
+      let screenLock, requested = false;
+      async function keepAwake() {
+        if (document.hidden || !requested || screenLock || awake.disabled) return;
+        awake.disabled = true;
+        try {
+          screenLock = await navigator.wakeLock.request('screen');
+          awake.setAttribute('aria-pressed', 'true');
+          awake.textContent = 'Staying awake';
+          screenLock.addEventListener('release', () => {
+            screenLock = null;
+            awake.setAttribute('aria-pressed', 'false');
+            awake.textContent = 'Keep awake';
+            if (!document.hidden) requested = false;
+          });
+        } catch {
+          requested = false;
+          captureMessage.textContent = 'The device declined the screen wake lock.';
+        } finally { awake.disabled = false; }
+      }
+      awake.addEventListener('click', () => {
+        requested = !screenLock;
+        if (screenLock) screenLock.release();
+        else keepAwake();
+      });
+      document.addEventListener('visibilitychange', keepAwake);
+    }
     const muteBtn = document.getElementById('mute-btn');
     const captureMessage = document.getElementById('capture-message');
 
@@ -338,11 +392,46 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
       });
     }
     if (sameOrigin) document.querySelector('.network-bar').hidden = true;
+    if (sameOrigin && !document.documentElement.hasAttribute('data-buffered-only')) {
+      const summary = document.querySelector('#device-summary');
+      const label = document.querySelector('#reported-at');
+      const list = document.querySelector('#reported-values');
+      const refresh = document.querySelector('#reload-settings');
+      const names = {volume:'Speaker volume', indicator:'Status light', sleepSchedule:'Sleep schedule',
+        cry:'Cry detection', soothing:'Cry soothing', covered:'Face covering', missing:'Face missing'};
+      summary.hidden = false;
+      async function readSettings() {
+        list.replaceChildren();
+        refresh.disabled = true;
+        label.textContent = 'Checking the bridge…';
+        try {
+          const reply = await fetch('/api/settings', {cache:'no-store'});
+          if (!reply.ok || reply.status === 204) throw new Error();
+          const {values, at} = await reply.json();
+          label.textContent = 'Reported ' + new Date(at).toLocaleString() + ' · Updates on bridge reconnect';
+          for (const [key, name] of Object.entries(names)) {
+            if (!Object.hasOwn(values, key)) continue;
+            const term = document.createElement('dt');
+            const value = document.createElement('dd');
+            term.textContent = name;
+            value.textContent = key === 'volume' ? String(values[key]) : values[key] ? 'On' : 'Off';
+            list.append(term, value);
+          }
+        } catch {
+          label.textContent = 'The running bridge has no settings snapshot available.';
+        } finally {
+          refresh.disabled = false;
+        }
+      }
+      summary.addEventListener('toggle', () => { if (summary.open) readSettings(); });
+      refresh.addEventListener('click', readSettings);
+    }
     if (document.documentElement.hasAttribute('data-controls')) {
       const controls = document.querySelector('#camera-controls');
       const feedback = document.querySelector('#control-result');
       const buttons = controls.querySelectorAll('[data-action]');
       controls.hidden = false;
+      document.querySelector('#local-only').hidden = true;
       controls.addEventListener('click', async event => {
         const action = event.target.dataset.action;
         if (!action || event.target.disabled) return;
@@ -380,7 +469,7 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
 
     function toggleMute() {
       video.muted = !video.muted;
-      muteBtn.textContent = video.muted ? '🔊 Unmute' : '🔇 Mute';
+      muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
       if (!video.muted) {
         video.play().catch(() => {});
       }
@@ -397,8 +486,8 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
       lastFrameAt = Date.now();
       if (video.videoWidth) {
         resolution.textContent = `${video.videoWidth} × ${video.videoHeight}`;
-        if (transport.value === 'http') setStatus('BUFFERED', 'HTTP video has extra delay. Use WebRTC for live boxes.');
-        else setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? '480p browser feed' : 'Full camera resolution · H.264 browser feed');
+        if (transport.value === 'http') setStatus('BUFFERED', 'Buffered video · Extra delay');
+        else setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? 'Low bandwidth' : 'Full resolution');
       }
     }
 
@@ -474,8 +563,13 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
       setStatus('CONNECTING', 'Connecting to camera…');
 
       const buffered = transport.value === 'http';
-      document.getElementById('show-baby').disabled = buffered;
-      document.getElementById('record-btn').hidden = buffered;
+      boxToggle.disabled = buffered;
+      follow.disabled = buffered;
+      follow.parentElement.hidden = buffered;
+      if (buffered && follow.checked) frameView(1);
+      if (buffered || !follow.checked) manual();
+      document.getElementById('record-btn').hidden = buffered && !video.captureStream;
+      document.getElementById('show-baby').parentElement.hidden = buffered;
       if (buffered) {
         video.src = '/live/' + quality.value + '.mp4';
         video.play().catch(() => {

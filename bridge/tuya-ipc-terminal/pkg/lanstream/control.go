@@ -22,6 +22,10 @@ import (
 // The desktop uses loopback JSON only. Browser controls select derived viewing
 // paths and do not change the camera quality for every other viewer.
 func qualityHandler(initial int, updates chan int) http.Handler {
+	return controlHandler(initial, updates, &cameraSettings{})
+}
+
+func controlHandler(initial int, updates chan int, settings *cameraSettings) http.Handler {
 	var mu sync.Mutex
 	requested := initial
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -30,6 +34,10 @@ func qualityHandler(initial int, updates chan int) http.Handler {
 		host, _, err := net.SplitHostPort(r.Host)
 		if err != nil || !net.ParseIP(host).IsLoopback() || r.Header.Get("Origin") != "" {
 			http.Error(w, "local desktop access only", http.StatusForbidden)
+			return
+		}
+		if r.URL.Path == "/settings" && r.Method == "GET" {
+			settings.serve(w)
 			return
 		}
 		if r.URL.Path != "/quality" {
@@ -82,7 +90,8 @@ func RunControlled(ctx context.Context, config Config, address string) error {
 		return err
 	}
 	updates := make(chan int, 1)
-	server := &http.Server{Handler: qualityHandler(config.Clarity, updates), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second, IdleTimeout: 10 * time.Second}
+	config.settings = &cameraSettings{}
+	server := &http.Server{Handler: controlHandler(config.Clarity, updates, config.settings), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second, IdleTimeout: 10 * time.Second}
 	serverErr := make(chan error, 1)
 	go func() { serverErr <- server.Serve(listener) }()
 	defer server.Close()

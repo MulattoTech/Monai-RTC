@@ -2,6 +2,9 @@
   const player = document.getElementById('camera-video');
   const wrapper = player.parentElement;
   const toggle = document.getElementById('show-baby');
+  const follow = document.getElementById('follow');
+  const wanted = () => !toggle.disabled && (toggle.checked || follow?.checked);
+  const publish = boxes => player.dispatchEvent(new CustomEvent('monai-boxes', {detail:boxes}));
   const status = document.getElementById('box-state');
   const layer = document.createElement('div');
   layer.setAttribute('aria-hidden', 'true');
@@ -26,9 +29,10 @@
     });
   }
 
-  function clear() {
+  function clear(notify = true) {
     clearTimeout(expiry);
     layer.replaceChildren();
+    if (notify) publish([]);
   }
 
   function reset() {
@@ -42,16 +46,20 @@
   }
 
   function display(data, elapsed) {
-    clear();
+    clear(false);
     if (!data.online || elapsed >= data.ttl) {
+      publish([]);
       status.textContent = 'Waiting for camera metadata';
       return;
     }
     status.textContent = '';
+    const valid = [];
     for (const box of data.boxes) {
       if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isInteger)) continue;
       const [x, y, right, bottom] = box;
       if (x < 0 || y < 0 || right > 10000 || bottom > 10000 || x >= right || y >= bottom) continue;
+      valid.push(box);
+      if (!toggle.checked) continue;
       const outline = document.createElement('div');
       outline.className = 'baby-outline';
       Object.assign(outline.style, {
@@ -61,12 +69,13 @@
       });
       layer.append(outline);
     }
+    publish(valid);
     expiry = setTimeout(clear, data.ttl - elapsed);
   }
 
   async function poll() {
     nextPoll = null;
-    if (toggle.disabled || !toggle.checked || document.hidden || player.paused || performance.now() - lastFrame > 450) {
+    if (!wanted() || document.hidden || player.paused || performance.now() - lastFrame > 450) {
       reset();
       return;
     }
@@ -97,12 +106,13 @@
 
   function frame() {
     lastFrame = performance.now();
-    if (!toggle.disabled && toggle.checked && !pending && !nextPoll && !document.hidden) poll();
+    if (wanted() && !pending && !nextPoll && !document.hidden) poll();
   }
 
   try { toggle.checked = localStorage.getItem('monai-baby-box') !== 'off'; } catch {}
   toggle.addEventListener('change', () => {
-    reset();
+    if (follow?.checked) layer.replaceChildren();
+    else reset();
     try { localStorage.setItem('monai-baby-box', toggle.checked ? 'on' : 'off'); } catch {}
   });
   for (const event of ['monai-reset', 'emptied', 'abort', 'waiting', 'pause', 'ended', 'error']) {

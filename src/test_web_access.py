@@ -40,7 +40,7 @@ class OriginTests(unittest.TestCase):
                 self.assertEqual(code, 200)
                 self.assertIn(b'data-local-gateway data-buffered-only>', source)
                 self.assertNotIn(b'data-local-gateway data-controls>', source)
-                for path in ('/api/detections', '/qrcode.png', '/live/other.mp4'):
+                for path in ('/api/detections', '/api/settings', '/qrcode.png', '/live/other.mp4'):
                     self.assertEqual(request(path, Host=REMOTE_HOST)[0], 404)
                 self.assertEqual(request('/api/control', 'POST', Host=REMOTE_HOST)[0], 403)
             finally:
