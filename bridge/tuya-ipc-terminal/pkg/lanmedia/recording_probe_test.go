@@ -194,3 +194,61 @@ func TestRecordingClipsAcceptsDayLargerThanOneKilobyte(t *testing.T) {
 		t.Fatalf("camera returned %d parsed clips: %v", len(clips), err)
 	}
 }
+
+func TestCalendarCanContinueAfterMissingReplyWithTransportReceipt(t *testing.T) {
+	for _, confirmed := range []bool{true, false} {
+		name := "without transport receipt"
+		if confirmed {
+			name = "with transport receipt"
+		}
+		t.Run(name, func(t *testing.T) {
+			ready := make(chan struct{})
+			close(ready)
+			key := []byte("0123456789abcdef")
+			calendar := &recordingCalendar{
+				ctx: context.Background(), startupDone: ready, ready: ready, key: key,
+				sequence: 6, request: recordingMonthRequest,
+			}
+			month := time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC)
+			request, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			calendar.write = func(packet []byte) (int, error) {
+				// Exercise the actual receive parser. Invalid tags must not
+				// allow advancing the native send sequence.
+				ack := appendDatagramHMAC(encodeKCPSegment(MediaControlConversation, kcpACK, 0, 512, 0, 6, 7, nil), key)
+				if !confirmed {
+					ack[len(ack)-1] ^= 1
+				}
+				calendar.observeTransport(ack)
+				cancel()
+				return len(packet), nil
+			}
+			if _, err := calendar.Days(request, month); err != context.Canceled {
+				t.Fatalf("missing camera reply should fail the query: %v", err)
+			}
+			if !confirmed {
+				if !calendar.blocked || calendar.sequence != 6 {
+					t.Fatal("unconfirmed request changed the outgoing sequence")
+				}
+				calendar.observeTransport(appendDatagramHMAC(encodeKCPSegment(
+					MediaControlConversation, kcpACK, 0, 512, 0, 6, 7, nil), key))
+			}
+			if calendar.blocked || calendar.sequence != 7 {
+				t.Fatal("confirmed delivery did not advance the outgoing sequence")
+			}
+			calendar.write = func(packet []byte) (int, error) {
+				reply := make([]byte, 20)
+				binary.LittleEndian.PutUint32(reply[12:], 2)
+				// A late reply to the abandoned request must not satisfy
+				// the second request.
+				calendar.observe(nativeTestReply(recordingMonthRequest, recordingMonthCommand, make([]byte, 20)))
+				calendar.observe(nativeTestReply(recordingMonthRequest+1, recordingMonthCommand, reply))
+				return len(packet), nil
+			}
+			days, err := calendar.Days(context.Background(), month)
+			if err != nil || !slices.Equal(days, []int{1}) {
+				t.Fatalf("next valid request returned %v: %v", days, err)
+			}
+		})
+	}
+}

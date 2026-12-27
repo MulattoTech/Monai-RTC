@@ -2,7 +2,9 @@ package lanmedia
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 )
@@ -25,7 +27,28 @@ type recordingCalendar struct {
 	sequence uint32
 	request  uint32
 	reply    chan nativeReply
+	acked    bool
 	blocked  bool
+}
+
+func (c *recordingCalendar) observeTransport(datagram []byte) {
+	if len(datagram) < kcpHeaderLength || binary.LittleEndian.Uint32(datagram[:4]) != MediaControlConversation {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if (c.reply == nil && !c.blocked) || c.acked || c.key == nil {
+		return
+	}
+	receipts, ok := mediaControlReceipts(datagram, c.key)
+	// Only one request is in flight. A cumulative receipt beyond that
+	// request does not describe this sender's sequence.
+	if ok && receipts.una <= c.sequence+1 {
+		c.acked = receipts.una == c.sequence+1 || slices.Contains(receipts.selective, c.sequence)
+		if c.acked && c.blocked {
+			c.advance()
+		}
+	}
 }
 
 func (c *recordingCalendar) observe(message []byte) {
@@ -39,12 +62,25 @@ func (c *recordingCalendar) observe(message []byte) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.blocked && reply.requestID == c.request {
+		c.advance()
+		return
+	}
 	if c.reply != nil && reply.requestID == c.request {
+		c.acked = true
 		select {
 		case c.reply <- reply:
 		default:
 		}
 	}
+}
+
+// advance is called while mu is held once delivery of the current request
+// has been established by either the transport or the command layer.
+func (c *recordingCalendar) advance() {
+	c.sequence++
+	c.request++
+	c.blocked = false
 }
 
 func (c *recordingCalendar) close() {
@@ -97,18 +133,18 @@ func (c *recordingCalendar) query(ctx context.Context, date time.Time, variant u
 		return nativeReply{}, err
 	}
 	results := make(chan nativeReply, 1)
+	c.acked = false
 	c.reply = results
 	c.mu.Unlock()
 
 	reply, err := waitNativeReply(ctx, c.write, packet, results, 8*time.Second, variant)
 	c.mu.Lock()
 	c.reply = nil
-	if reply.requestID == c.request {
-		c.sequence++
-		c.request++
+	if reply.requestID == c.request || c.acked {
+		c.advance()
 	} else {
-		// Continuing after an unconfirmed delivery could leave a hole in the
-		// request sequence. Keep live media running and wait for a new session.
+		// Without a command reply or a transport receipt, the receiver may
+		// still be waiting for this sequence. Keep live media running.
 		c.blocked = true
 	}
 	c.mu.Unlock()

@@ -71,42 +71,19 @@ func (s *mediaStartSender) pending() [][]byte {
 // observe accepts cumulative UNA on any valid conv=0 segment and selective ACKs.
 // Validate the entire authenticated datagram before changing sender state.
 func (s *mediaStartSender) observe(datagram []byte) {
-	body, _, err := authenticateKCPDatagram(datagram, s.key)
-	if err != nil {
+	receipts, ok := mediaControlReceipts(datagram, s.key)
+	if !ok || receipts.una > uint32(len(s.packets)) {
 		return
-	}
-	var acknowledged []int
-	for len(body) > 0 {
-		if len(body) < kcpHeaderLength || binary.LittleEndian.Uint32(body[:4]) != MediaControlConversation {
-			return
-		}
-		length := binary.LittleEndian.Uint32(body[20:24])
-		if uint64(length) > uint64(len(body)-kcpHeaderLength) {
-			return
-		}
-		command := body[4]
-		if command != kcpPush && command != kcpACK && command != kcpWAsk && command != kcpWIns {
-			return
-		}
-		una := binary.LittleEndian.Uint32(body[16:20])
-		if una > uint32(len(s.packets)) {
-			return
-		}
-		for i := 0; i < int(una); i++ {
-			acknowledged = append(acknowledged, i)
-		}
-		if command == kcpACK {
-			sn := binary.LittleEndian.Uint32(body[12:16])
-			if sn < uint32(len(s.packets)) {
-				acknowledged = append(acknowledged, int(sn))
-			}
-		}
-		body = body[kcpHeaderLength+int(length):]
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, i := range acknowledged {
+	for i := uint32(0); i < receipts.una; i++ {
 		s.acked[i] = true
+	}
+	for _, i := range receipts.selective {
+		if i < uint32(len(s.acked)) {
+			s.acked[i] = true
+		}
 	}
 	for _, acked := range s.acked {
 		if !acked {
@@ -117,6 +94,45 @@ func (s *mediaStartSender) observe(datagram []byte) {
 		s.complete = true
 		close(s.done)
 	}
+}
+
+type controlReceipts struct {
+	una       uint32
+	selective []uint32
+}
+
+func mediaControlReceipts(datagram, key []byte) (controlReceipts, bool) {
+	if len(datagram) < kcpHeaderLength || binary.LittleEndian.Uint32(datagram[:4]) != MediaControlConversation {
+		return controlReceipts{}, false
+	}
+	body, _, err := authenticateKCPDatagram(datagram, key)
+	if err != nil {
+		return controlReceipts{}, false
+	}
+	var receipts controlReceipts
+	for len(body) > 0 {
+		if len(body) < kcpHeaderLength || binary.LittleEndian.Uint32(body[:4]) != MediaControlConversation {
+			return controlReceipts{}, false
+		}
+		length := binary.LittleEndian.Uint32(body[20:24])
+		if uint64(length) > uint64(len(body)-kcpHeaderLength) {
+			return controlReceipts{}, false
+		}
+		command := body[4]
+		if command != kcpPush && command != kcpACK && command != kcpWAsk && command != kcpWIns {
+			return controlReceipts{}, false
+		}
+		una := binary.LittleEndian.Uint32(body[16:20])
+		if una > receipts.una {
+			receipts.una = una
+		}
+		if command == kcpACK {
+			sn := binary.LittleEndian.Uint32(body[12:16])
+			receipts.selective = append(receipts.selective, sn)
+		}
+		body = body[kcpHeaderLength+int(length):]
+	}
+	return receipts, true
 }
 
 func (s *mediaStartSender) run(ctx context.Context, conn net.Conn, retry, timeout time.Duration) error {
@@ -151,13 +167,21 @@ func (s *mediaStartSender) run(ctx context.Context, conn net.Conn, retry, timeou
 
 type mediaStartConn struct {
 	net.Conn
-	sender *mediaStartSender
+	sender   *mediaStartSender
+	calendar *recordingCalendar
 }
 
 func (c mediaStartConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if n > 0 {
-		c.sender.observe(p[:n])
+		select {
+		case <-c.sender.done:
+			if c.calendar != nil {
+				c.calendar.observeTransport(p[:n])
+			}
+		default:
+			c.sender.observe(p[:n])
+		}
 	}
 	return n, err
 }
@@ -198,6 +222,7 @@ func (r *UDPReceiver) ServeMediaConnWithStartup(ctx context.Context, conn net.Co
 		}
 	}
 	var probeResult chan error
+	var calendar *recordingCalendar
 	if probe != nil {
 		r.controlProbe = probe
 		defer func() { r.controlProbe = nil }()
@@ -207,7 +232,7 @@ func (r *UDPReceiver) ServeMediaConnWithStartup(ctx context.Context, conn net.Co
 			_ = conn.Close()
 		}()
 	} else if config.BindCalendar != nil {
-		calendar := &recordingCalendar{
+		calendar = &recordingCalendar{
 			ctx: ctx, startupDone: sender.done, write: conn.Write, ready: make(chan struct{}),
 			key: append([]byte(nil), mediaKey...), sequence: uint32(len(packets)), request: recordingMonthRequest,
 		}
@@ -219,7 +244,7 @@ func (r *UDPReceiver) ServeMediaConnWithStartup(ctx context.Context, conn net.Co
 			r.controlProbe = nil
 		}()
 	}
-	readErr := r.ServeMediaConn(ctx, mediaStartConn{conn, sender}, mediaKey, onVideo, onAudio)
+	readErr := r.ServeMediaConn(ctx, mediaStartConn{Conn: conn, sender: sender, calendar: calendar}, mediaKey, onVideo, onAudio)
 	var startupErr error
 	var senderStopped bool
 	select {
