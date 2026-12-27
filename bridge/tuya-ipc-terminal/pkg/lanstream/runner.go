@@ -74,6 +74,10 @@ type Config struct {
 // Task / Issue: #1
 // Objective: Negotiate LAN 302, select the direct ICE path, decode IMM media, and publish RTP.
 func Run(ctx context.Context, config Config) error {
+	return run(ctx, config, nil)
+}
+
+func run(ctx context.Context, config Config, markStable func()) error {
 	if err := config.validate(); err != nil {
 		return err
 	}
@@ -198,6 +202,7 @@ func Run(ctx context.Context, config Config) error {
 	defer heartbeatTicker.Stop()
 	mediaWatchdog := time.NewTicker(mediaWatchdogInterval)
 	defer mediaWatchdog.Stop()
+	var videoSince time.Time
 	for {
 		select {
 		case err := <-serveErr:
@@ -211,9 +216,19 @@ func Run(ctx context.Context, config Config) error {
 			if err := session.SendHeartbeat(ctx, config.DeviceID); err != nil {
 				return fmt.Errorf("send camera heartbeat: %w", err)
 			}
-		case <-mediaWatchdog.C:
-			if mediaHasStalled(mediaBridge.Stats(), mediaStarted, time.Now(), stallTimeoutForClarity(config.Clarity)) {
+		case now := <-mediaWatchdog.C:
+			stats := mediaBridge.Stats()
+			if mediaHasStalled(stats, mediaStarted, now, stallTimeoutForClarity(config.Clarity)) {
 				return fmt.Errorf("camera media stream stalled for more than %s", stallTimeoutForClarity(config.Clarity))
+			}
+			if markStable != nil && stats.VideoRTPPacket != 0 {
+				if videoSince.IsZero() {
+					videoSince = now
+				}
+				if stats.LastVideoPacketAt.Sub(videoSince) >= 5*time.Second {
+					markStable()
+					markStable = nil
+				}
 			}
 		}
 	}
@@ -276,8 +291,10 @@ func RunWithReconnect(ctx context.Context, config Config) error {
 		return err
 	}
 	initial, maximum := reconnectBackoff()
-	return retryUntilCancelled(ctx, initial, maximum, func() error {
-		return Run(ctx, config)
+	return retryUntilCancelled(ctx, initial, maximum, func() (bool, error) {
+		stable := false
+		err := run(ctx, config, func() { stable = true })
+		return stable, err
 	}, func(err error, delay time.Duration) {
 		log.Printf("LAN camera stream stopped: %v; retrying in %s", err, delay)
 	})
@@ -288,9 +305,9 @@ func RunWithReconnect(ctx context.Context, config Config) error {
 // Model: gpt-6.1-sol
 // Date: 2026-10-07
 // Task / Issue: #4
-// Objective: Bound retries below two seconds so recovery can meet the issue target.
+// Objective: Start quickly after a live session, then slow down repeated failures.
 func reconnectBackoff() (time.Duration, time.Duration) {
-	return 250 * time.Millisecond, 500 * time.Millisecond
+	return 250 * time.Millisecond, 8 * time.Second
 }
 
 // [AI-CONTRIBUTION]
@@ -299,7 +316,7 @@ func reconnectBackoff() (time.Duration, time.Duration) {
 // Date: 2026-10-07
 // Task / Issue: #4
 // Objective: Apply bounded exponential backoff and allow cancellation during recovery.
-func retryUntilCancelled(ctx context.Context, initial, maximum time.Duration, attempt func() error, onFailure func(error, time.Duration)) error {
+func retryUntilCancelled(ctx context.Context, initial, maximum time.Duration, attempt func() (bool, error), onFailure func(error, time.Duration)) error {
 	if initial <= 0 || maximum < initial {
 		return errors.New("retry backoff must have a positive initial delay and maximum at least as large")
 	}
@@ -311,9 +328,12 @@ func retryUntilCancelled(ctx context.Context, initial, maximum time.Duration, at
 		if ctx.Err() != nil {
 			return nil
 		}
-		err := attempt()
+		stable, err := attempt()
 		if ctx.Err() != nil || err == nil {
 			return nil
+		}
+		if stable {
+			delay = initial
 		}
 		if onFailure != nil {
 			onFailure(err, delay)
@@ -325,7 +345,7 @@ func retryUntilCancelled(ctx context.Context, initial, maximum time.Duration, at
 			return nil
 		case <-timer.C:
 		}
-		if delay >= maximum/2 {
+		if delay >= maximum-delay {
 			delay = maximum
 		} else {
 			delay *= 2

@@ -14,6 +14,11 @@ The default process rejects forwarded requests. Never publish this port, the raw
 For optional local controls, append `--camera-ip <private-camera-ip>` with an updated native bridge already running.
 Use the 127.0.0.1 URL. A direction sends one 150 ms native PTZ nudge. Changing camera clarity affects all viewers. A successful request only means the bridge accepted it. Check the decoded resolution afterwards. The browser quality selector switches relays without changing camera configuration.
 
+When a native session drops, the bridge retries after 250 ms. Repeated failures
+back off to one attempt every eight seconds. Five seconds of advancing video
+resets the next retry to the short delay. The Windows guardian can still
+restart a bridge that has stopped producing media.
+
 ## Home-network viewing
 
 Start a separate process bound to the host's Wi-Fi or Ethernet address. Supply
