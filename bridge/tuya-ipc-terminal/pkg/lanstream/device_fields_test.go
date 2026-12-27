@@ -80,6 +80,30 @@ func TestDeviceFieldsExcludeUnknownValuesAndKeepSiblings(t *testing.T) {
 	}
 }
 
+func TestMonaiAIFieldsKeepCoupledSettingsReadOnly(t *testing.T) {
+	raw := []byte(`{"dps":{"235":true,"239":false,"241":0,"245":true,"250":"{\"sen\":1,\"detectionOpen\":true,\"humOpen\":false}","251":"{\"faceCover\":1,\"faceMiss\":0,\"mode\":0}"}}`)
+	points := parsePoints(raw)
+	values := points.values()
+	if values["trackingActive"] != false || values["covered"] != true || values["missing"] != false ||
+		values["fenceEnabled"] != true || values["faceMode"] != float64(0) || values["sleepDetection"] != false {
+		t.Fatalf("unexpected normalized AI values: %v", values)
+	}
+	id, data, err := points.mutation("detectionOverlay", true, false)
+	if err != nil || id != "245" || data != false {
+		t.Fatal("overlay did not produce a standalone boolean change")
+	}
+	id, data, err = points.mutation("crySensitivity", float64(1), float64(2))
+	if err != nil || id != "250" || !strings.Contains(data.(string), `"sen":2`) ||
+		!strings.Contains(data.(string), `"detectionOpen":true`) {
+		t.Fatal("cry sensitivity edit changed a sibling setting or wrote the wrong type")
+	}
+	for _, name := range []string{"sleepDetection", "fenceEnabled", "trackingActive", "covered", "missing", "faceMode"} {
+		if deviceFields[name].writable {
+			t.Errorf("coupled setting %s advertised writable", name)
+		}
+	}
+}
+
 func TestLiveSettingsReadCompareAndVerify(t *testing.T) {
 	s := &cameraSettings{}
 	const body = `{"field":"watermark","expected":true,"value":false}`

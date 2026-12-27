@@ -3,6 +3,7 @@ import ipaddress
 import os
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 import threading
 import unittest
 from web_portal import Portal, ThreadingHTTPServer, find_media_tool
@@ -44,6 +45,7 @@ class WebViews(unittest.TestCase):
             '-movflags', 'empty_moov+frag_keyframe', '-f', 'mp4', 'pipe:1',
         ], timeout=10)
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
             server.lan_network = ipaddress.IPv4Network('127.0.0.0/8')
             server.metadata = object()  # Playback and metadata responses are intercepted below.
             threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -72,6 +74,7 @@ class WebViews(unittest.TestCase):
 
     def test_camera_settings_edit_and_conflict(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
             server.camera_ip = '192.168.1.2'
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
@@ -130,6 +133,7 @@ class WebViews(unittest.TestCase):
 
     def test_in_page_fullscreen_keeps_both_overlays_inside_contained_video(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 with pw.chromium.launch(channel='chrome', headless=True) as browser:
@@ -175,6 +179,7 @@ class WebViews(unittest.TestCase):
     def test_resize_with_suspended_frame_callback(self):
         """Resize while video advances but the compositor callback stops arriving."""
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 brave = Path(os.environ.get('LOCALAPPDATA', '')) / 'BraveSoftware/Brave-Browser/Application/brave.exe'
@@ -227,6 +232,7 @@ class WebViews(unittest.TestCase):
 
     def test_browser_crops(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 browser = pw.chromium.launch(channel='chrome', headless=True)

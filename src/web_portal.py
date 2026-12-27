@@ -35,6 +35,8 @@ BOOL_SETTINGS = {
     'privacy': 'Privacy mode', 'motionTracking': 'Motion tracking', 'cardRecording': 'SD card recording',
     'sleepSchedule': 'Scheduled sleep mode', 'cry': 'Cry detection', 'coo': 'Infant cooing',
     'soothing': 'Cry soothing', 'covered': 'Face covered', 'missing': 'Face missing',
+    'fenceEnabled': 'Virtual fence detection', 'sleepDetection': 'Sleep detection',
+    'trackingActive': 'Camera auto tracking', 'detectionOverlay': 'Device AI overlay',
 }
 TIME_SETTINGS = {
     'sleepStart': 'Sleep mode start', 'sleepEnd': 'Sleep mode end',
@@ -46,9 +48,13 @@ CHOICE_SETTINGS = {
 }
 
 
+INTEGER_CHOICES = {
+    'crySensitivity': ('Cry sensitivity', {'0': 'Low', '1': 'Medium', '2': 'High'}),
+    'faceMode': ('Face detection mode', {'0': 'After sleep', '1': 'All day'}),
+}
 CARD_STATES = {'1': 'Ready', '2': 'Card error', '3': 'Low space', '4': 'Formatting', '5': 'No card'}
 CARD_CAPACITY = {'totalKB': 'SD card capacity', 'usedKB': 'SD card used', 'freeKB': 'SD card free'}
-READ_ONLY_SETTINGS = frozenset(('privacy', 'cardStatus', *CARD_CAPACITY))
+READ_ONLY_SETTINGS = frozenset(('privacy', 'cardStatus', 'fenceEnabled', 'sleepDetection', 'trackingActive', 'covered', 'missing', 'faceMode', *CARD_CAPACITY))
 
 
 def camera_ready():
@@ -81,6 +87,10 @@ def setting_field(name, value):
         label, choices = CHOICE_SETTINGS[name]
         if value in choices:
             return {'label': label, 'type': 'choice', 'choices': choices}
+    if name in INTEGER_CHOICES and type(value) is int:
+        label, choices = INTEGER_CHOICES[name]
+        if str(value) in choices:
+            return {'label': label, 'type': 'choice', 'choices': choices, 'numeric': True}
     if name == 'cardStatus' and type(value) is int and str(value) in CARD_STATES:
         return {'label': 'SD card status', 'type': 'choice', 'choices': CARD_STATES}
     if name in CARD_CAPACITY and type(value) is int and 0 <= value <= 99_999_999_999:

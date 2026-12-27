@@ -70,6 +70,15 @@ Python's windowless executable. The installer does not edit firewall rules.
 - **Fullscreen** keeps the overlays with the video. When the browser cannot make the player element fullscreen, the player expands within the page. Use Exit fullscreen or Escape to close it.
 - Floating video and screen wake controls are conditional on the browser. A floating video window does not include web overlays.
 
+## Camera AI settings
+
+Supported cameras report a device AI overlay switch and cry sensitivity. These
+settings use the camera's control connection and fresh readback. The browser's
+green and blue switches affect only that browser's display. Sleep detection,
+camera auto tracking, virtual fence enablement and face detection are shown
+when available. Their settings stay read-only here because Monai Baby updates
+several related fields together when changing those modes.
+
 ## SD card information
 
 The Camera settings panel shows SD card status and capacity when the camera

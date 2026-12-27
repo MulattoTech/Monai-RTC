@@ -16,26 +16,32 @@ type settingSpec struct {
 }
 
 var deviceFields = map[string]settingSpec{
-	"indicator":      {"101", "", "bool", true},
-	"rotate":         {"103", "", "bool", true},
-	"watermark":      {"104", "", "bool", true},
-	"privacy":        {"105", "", "bool", false},
-	"night":          {"108", "", "night", true},
-	"volume":         {"160", "", "volume", true},
-	"motionTracking": {"161", "", "bool", true},
-	"cardStatus":     {"110", "", "card", false},
-	"cardRecording":  {"150", "", "bool", true},
-	"cardMode":       {"151", "", "recording", true},
-	"sleepSchedule":  {"249", "open", "bool", true},
-	"sleepStart":     {"249", "startTime", "clock", true},
-	"sleepEnd":       {"249", "endTime", "clock", true},
-	"cry":            {"250", "detectionOpen", "bool", true},
-	"coo":            {"250", "humOpen", "bool", true},
-	"soothing":       {"250", "comfortOpen", "bool", true},
-	"sootheStart":    {"250", "startTime", "clock", true},
-	"sootheEnd":      {"250", "endTime", "clock", true},
-	"covered":        {"251", "faceCover", "bool", true},
-	"missing":        {"251", "faceMiss", "bool", true},
+	"indicator":        {"101", "", "bool", true},
+	"rotate":           {"103", "", "bool", true},
+	"watermark":        {"104", "", "bool", true},
+	"privacy":          {"105", "", "bool", false},
+	"night":            {"108", "", "night", true},
+	"volume":           {"160", "", "volume", true},
+	"motionTracking":   {"161", "", "bool", true},
+	"cardStatus":       {"110", "", "card", false},
+	"cardRecording":    {"150", "", "bool", true},
+	"cardMode":         {"151", "", "recording", true},
+	"fenceEnabled":     {"235", "", "bool", false},
+	"sleepDetection":   {"239", "", "bool", false},
+	"trackingActive":   {"241", "", "flag", false},
+	"detectionOverlay": {"245", "", "bool", true},
+	"crySensitivity":   {"250", "sen", "sensitivity", true},
+	"faceMode":         {"251", "mode", "binary", false},
+	"sleepSchedule":    {"249", "open", "bool", true},
+	"sleepStart":       {"249", "startTime", "clock", true},
+	"sleepEnd":         {"249", "endTime", "clock", true},
+	"cry":              {"250", "detectionOpen", "bool", true},
+	"coo":              {"250", "humOpen", "bool", true},
+	"soothing":         {"250", "comfortOpen", "bool", true},
+	"sootheStart":      {"250", "startTime", "clock", true},
+	"sootheEnd":        {"250", "endTime", "clock", true},
+	"covered":          {"251", "faceCover", "flag", false},
+	"missing":          {"251", "faceMiss", "flag", false},
 }
 
 var clockValue = regexp.MustCompile("^([01][0-9]|2[0-3]):[0-5][0-9]$")
@@ -82,6 +88,14 @@ func (spec settingSpec) valid(value any) bool {
 			return n >= 1 && n <= 5
 		}
 		return n >= 0 && n <= 100
+	case "flag":
+		if _, ok := value.(bool); ok {
+			return true
+		}
+		fallthrough
+	case "binary", "sensitivity":
+		n, ok := value.(float64)
+		return ok && (n == 0 || n == 1 || (n == 2 && spec.kind == "sensitivity"))
 	case "clock":
 		text, ok := value.(string)
 		return ok && clockValue.MatchString(text)
@@ -102,6 +116,9 @@ func (p devicePoints) values() map[string]any {
 		}
 		var value any
 		if json.Unmarshal(data, &value) == nil && spec.valid(value) {
+			if n, ok := value.(float64); ok && spec.kind == "flag" {
+				value = n == 1
+			}
 			values[name] = value
 		}
 	}

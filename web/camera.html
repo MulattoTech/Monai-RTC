@@ -474,7 +474,7 @@ body.player-expanded{overflow:hidden}
             if (spec.type === 'boolean') input.checked = original;
             else input.value = original;
             const value = () => spec.type === 'boolean' ? input.checked
-              : spec.type === 'number' ? input.valueAsNumber : input.value;
+              : spec.type === 'number' ? input.valueAsNumber : spec.numeric ? Number(input.value) : input.value;
             const save = document.createElement('button');
             save.className = 'btn';
             save.textContent = 'Save';

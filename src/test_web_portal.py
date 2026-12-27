@@ -117,6 +117,22 @@ class PortalTests(unittest.TestCase):
             self.assertFalse(result['fields'][name]['editable'])
             self.assertFalse(valid_setting_request({'field': name, 'expected': value, 'value': value+1}))
 
+    def test_only_verified_ai_settings_are_editable(self):
+        reported = {'trackingActive': False, 'sleepDetection': True, 'covered': True,
+                    'faceMode': 0, 'detectionOverlay': True, 'crySensitivity': 1}
+        snapshot = filter_snapshot(json.dumps({'at': '2026-12-27T00:00:00Z', 'connected': True,
+                                               'editable': list(reported), 'values': reported}))
+        self.assertEqual(snapshot['values'], reported)
+        self.assertEqual(snapshot['fields']['faceMode']['choices']['0'], 'After sleep')
+        self.assertEqual(snapshot['fields']['crySensitivity']['choices']['1'], 'Medium')
+        self.assertTrue(snapshot['fields']['crySensitivity']['numeric'])
+        self.assertTrue(snapshot['fields']['detectionOverlay']['editable'])
+        for name in ('trackingActive', 'sleepDetection', 'covered', 'faceMode'):
+            self.assertFalse(snapshot['fields'][name]['editable'])
+            self.assertFalse(valid_setting_request({'field':name, 'expected':False, 'value':True}))
+        self.assertTrue(valid_setting_request({'field':'crySensitivity', 'expected':1, 'value':2}))
+        self.assertFalse(valid_setting_request({'field':'crySensitivity', 'expected':1, 'value':'2'}))
+
     def test_writes_settings_only_after_camera_readback(self):
         client_class = http.client.HTTPConnection
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
