@@ -1,4 +1,6 @@
 """Browser regression using only a generated canvas stream and synthetic rectangles."""
+import os
+from pathlib import Path
 import threading
 import unittest
 from web_portal import Portal, ThreadingHTTPServer
@@ -29,6 +31,47 @@ window.MediaMTXWebRTCReader = class {
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_resize_with_suspended_frame_callback(self):
+        """Resize while video advances but the compositor callback stops arriving."""
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                brave = Path(os.environ.get('LOCALAPPDATA', '')) / 'BraveSoftware/Brave-Browser/Application/brave.exe'
+                options = {'executable_path': str(brave)} if brave.is_file() else {'channel': 'chrome'}
+                browser = pw.chromium.launch(headless=True, **options)
+                page = browser.new_page(viewport={'width': 1400, 'height': 900})
+                page.set_default_timeout(6000)
+                page.add_init_script("""
+                const callback = HTMLVideoElement.prototype.requestVideoFrameCallback;
+                HTMLVideoElement.prototype.requestVideoFrameCallback = function(cb) {
+                  return callback.call(this, (now, frame) => {
+                    if (!window.suspendFrames) cb(now, frame);
+                  });
+                };
+                """)
+                page.route('**/reader.js', lambda r: r.fulfill(body=READER, content_type='text/javascript'))
+                boxes = [[1000, 2000, 3000, 5000]]
+                page.route('**/api/detections', lambda r: r.fulfill(
+                    json={'online': True, 'ttl': 450, 'boxes': boxes}))
+                page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                page.locator('.baby-outline').first.wait_for()
+                page.evaluate('window.suspendFrames = true')
+                for width, height in [(341, 720), (920, 640), (1100, 790), (640, 360)]:
+                    page.set_viewport_size({'width': width, 'height': height})
+                    page.wait_for_timeout(650)
+                    self.assertEqual(page.locator('.baby-outline').count(), 1)
+                    self.assertTrue(page.evaluate("""()=>{
+                      const b = document.querySelector('.baby-outline').getBoundingClientRect();
+                      const v = document.querySelector('video').getBoundingClientRect();
+                      return Math.abs(b.x - v.x - v.width*.1)<1 && Math.abs(b.y - v.y - v.height*.2)<1;
+                    }"""))
+                page.evaluate("document.querySelector('video').pause()")
+                page.wait_for_timeout(600)
+                self.assertEqual(page.locator('.baby-outline').count(), 0)
+                browser.close()
+            finally:
+                server.shutdown()
+
     def test_browser_crops(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             threading.Thread(target=server.serve_forever, daemon=True).start()

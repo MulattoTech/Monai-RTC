@@ -8,7 +8,9 @@
   const status = document.getElementById('box-state');
   const layer = document.createElement('div');
   layer.setAttribute('aria-hidden', 'true');
-  layer.style.cssText = 'position:absolute;pointer-events:none;overflow:hidden';
+  layer.style.cssText = 'position:absolute;pointer-events:none;overflow:hidden;z-index:1;left:50%;top:50%;transform:translate(-50%,-50%)';
+  const responsive = CSS.supports('container-type:size') && CSS.supports('width:1cqw');
+  if (responsive) wrapper.style.containerType = 'size';
   wrapper.append(layer);
 
   let sequence = 0;
@@ -19,13 +21,18 @@
 
   function align() {
     if (!player.videoWidth || !player.videoHeight) return;
+    if (responsive) {
+      // Resolve the contain box during layout, including intermediate resize frames.
+      const ratio = player.videoWidth / player.videoHeight;
+      layer.style.width = 'min(100cqw, calc(100cqh * ' + ratio + '))';
+      layer.style.height = 'min(100cqh, calc(100cqw / ' + ratio + '))';
+      return;
+    }
     const scale = Math.min(player.clientWidth / player.videoWidth, player.clientHeight / player.videoHeight);
     const width = player.videoWidth * scale;
     const height = player.videoHeight * scale;
     Object.assign(layer.style, {
-      width: width + 'px', height: height + 'px',
-      left: (player.clientWidth - width) / 2 + 'px',
-      top: (player.clientHeight - height) / 2 + 'px'
+      width: width + 'px', height: height + 'px'
     });
   }
 
@@ -47,12 +54,13 @@
 
   function display(data, elapsed) {
     clear(false);
-    if (!data.online || elapsed >= data.ttl) {
+    if (!data.online || !Number.isFinite(data.ttl) || data.ttl > 450 || elapsed >= data.ttl ||
+        !Array.isArray(data.boxes) || performance.now() - lastFrame > 450) {
       publish([]);
       status.textContent = 'Waiting for camera metadata';
       return;
     }
-    status.textContent = '';
+    status.textContent = data.boxes.length ? '' : 'No baby frame reported';
     const valid = [];
     for (const box of data.boxes) {
       if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isInteger)) continue;
@@ -63,7 +71,7 @@
       const outline = document.createElement('div');
       outline.className = 'baby-outline';
       Object.assign(outline.style, {
-        position: 'absolute', border: '2px solid #19ea72',
+        position: 'absolute', border: '2px solid #19ea72', boxSizing: 'border-box',
         left: x / 100 + '%', top: y / 100 + '%',
         width: (right - x) / 100 + '%', height: (bottom - y) / 100 + '%'
       });
@@ -94,7 +102,7 @@
       if (active !== sequence) return;
       clear();
       status.textContent = 'Camera metadata unavailable';
-      delay = 3000;
+      delay = 500;
     } finally {
       clearTimeout(timeout);
       if (active === sequence) {
@@ -104,8 +112,20 @@
     }
   }
 
-  function frame() {
+  let lastPresented = -1;
+  let lastPosition = -1;
+  function frame(fromCompositor) {
+    if (document.hidden || player.paused || player.ended || player.readyState < 2 ||
+        !player.videoWidth || !player.videoHeight) return;
+    // Some browser compositors suspend frame callbacks across a resize. Only
+    // allow the fallback clock to advance when fresh video actually arrives.
+    const quality = player.getVideoPlaybackQuality?.();
+    const presented = quality ? quality.totalVideoFrames - quality.droppedVideoFrames : 0;
+    if (!fromCompositor && (presented > 0 ? presented === lastPresented : player.currentTime === lastPosition)) return;
+    lastPresented = presented;
+    lastPosition = player.currentTime;
     lastFrame = performance.now();
+    player.dispatchEvent(new Event('monai-frame'));
     if (wanted() && !pending && !nextPoll && !document.hidden) poll();
   }
 
@@ -118,17 +138,26 @@
   for (const event of ['monai-reset', 'emptied', 'abort', 'waiting', 'pause', 'ended', 'error']) {
     player.addEventListener(event, reset);
   }
-  player.addEventListener('resize', align);
-  new ResizeObserver(align).observe(player);
-  document.addEventListener('visibilitychange', reset);
+  function reflow() {
+    align();
+    frame(false);
+  }
+  for (const event of ['loadedmetadata', 'playing', 'resize']) player.addEventListener(event, reflow);
+  new ResizeObserver(reflow).observe(player);
+  document.addEventListener('fullscreenchange', reflow);
+  document.addEventListener('visibilitychange', () => document.hidden ? reset() : reflow());
   window.addEventListener('pagehide', reset);
+  window.addEventListener('pageshow', reflow);
+  player.addEventListener('timeupdate', () => frame(false));
+  setInterval(() => {
+    if (!document.hidden && !player.paused && performance.now() - lastFrame >= 125) frame(false);
+  }, 125);
+  align();
   if (player.requestVideoFrameCallback) {
     function onFrame() {
-      frame();
+      frame(true);
       player.requestVideoFrameCallback(onFrame);
     }
     player.requestVideoFrameCallback(onFrame);
-  } else {
-    player.addEventListener('timeupdate', frame);
   }
 })();

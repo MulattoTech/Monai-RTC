@@ -34,12 +34,9 @@
     clipURL = null;
   }
 
-  function paint() {
+  video.addEventListener('monai-frame', () => {
     lastPaint = performance.now();
-    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(paint);
-  }
-  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(paint);
-  else video.addEventListener('timeupdate', paint);
+  });
 
   button.addEventListener('click', () => {
     if (recorder) return stop();

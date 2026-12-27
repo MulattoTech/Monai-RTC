@@ -274,7 +274,7 @@
     <div class="player-card">
       <div class="video-wrapper">
         <div class="camera-plane">
-          <video id="camera-video" autoplay muted playsinline controls style="object-fit:contain"></video>
+          <video id="camera-video" autoplay muted playsinline controls controlslist="nofullscreen" style="object-fit:contain"></video>
         </div>
       </div>
       <div class="controls">
@@ -374,7 +374,7 @@
 
     function setStatus(text, detail = '') {
       document.querySelector('#status, #status-badge').toggleAttribute('data-live', text === 'LIVE');
-      statusText.textContent = text;
+      if (statusText.textContent !== text) statusText.textContent = text;
       if (detail) detailMsg.textContent = detail;
     }
 
@@ -396,23 +396,23 @@
       if (video.paused || !video.srcObject || video.readyState < 2) return;
       lastFrameAt = Date.now();
       if (video.videoWidth) {
-        resolution.textContent = `${video.videoWidth} × ${video.videoHeight}`;
+        const dimensions = `${video.videoWidth} × ${video.videoHeight}`;
+        if (resolution.textContent !== dimensions) resolution.textContent = dimensions;
         setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? '480p low bandwidth' : 'Full camera feed');
       }
     }
 
-    if ('requestVideoFrameCallback' in video) {
-      const onFrame = () => { frameSeen(); video.requestVideoFrameCallback(onFrame); };
-      video.requestVideoFrameCallback(onFrame);
-    } else {
-      video.addEventListener('timeupdate', frameSeen);
-    }
+    video.addEventListener('monai-frame', frameSeen);
+    video.addEventListener('dblclick', event => {
+      event.preventDefault();
+      toggleFullScreen();
+    });
 
     video.addEventListener('waiting', () => setStatus('BUFFERING', 'Buffering camera frames…'));
     video.addEventListener('error', () => setStatus('ERROR', 'Playback failed. Trying reconnect…'));
 
     setInterval(() => {
-      if (!video.paused && lastFrameAt && Date.now() - lastFrameAt > 9000) reloadStream();
+      if (!document.hidden && !video.paused && lastFrameAt && Date.now() - lastFrameAt > 9000) reloadStream();
     }, 1500);
 
     function reloadStream() {

@@ -120,7 +120,7 @@ section[aria-label]{padding:12px}
   <div class="workspace">
     <div class="monitor">
       <div class="player-container">
-        <div class="video-wrapper"><div class="camera-plane"><video id="camera-video" autoplay muted playsinline controls></video></div></div>
+        <div class="video-wrapper"><div class="camera-plane"><video id="camera-video" autoplay muted playsinline controls controlslist="nofullscreen"></video></div></div>
         <div class="toolbar">
           <button class="btn" onclick="toggleMute()" id="mute-btn">Unmute</button>
           <button class="btn" type="button" id="snapshot-btn">Snapshot</button>
@@ -237,7 +237,17 @@ section[aria-label]{padding:12px}
       positionVideo();
     });
     plane.addEventListener('lostpointercapture', () => { drag = null; });
-    new ResizeObserver(positionVideo).observe(plane);
+    let previousWidth = 0, previousHeight = 0;
+    new ResizeObserver(() => {
+      if (!plane.clientWidth || !plane.clientHeight) return;
+      if (previousWidth && previousHeight) {
+        offsetX *= plane.clientWidth / previousWidth;
+        offsetY *= plane.clientHeight / previousHeight;
+      }
+      previousWidth = plane.clientWidth;
+      previousHeight = plane.clientHeight;
+      positionVideo();
+    }).observe(plane);
     video.addEventListener('resize', positionVideo);
     const follow = document.querySelector('#follow');
     const followStatus = document.querySelector('#follow-status');
@@ -463,7 +473,7 @@ section[aria-label]{padding:12px}
 
     function setStatus(text, detail = '') {
       document.querySelector('#status, #status-badge').toggleAttribute('data-live', text === 'LIVE');
-      status.textContent = text;
+      if (status.textContent !== text) status.textContent = text;
       if (detail && message.textContent !== detail) message.textContent = detail;
     }
 
@@ -485,7 +495,8 @@ section[aria-label]{padding:12px}
       if (video.paused || (!video.srcObject && !video.src) || video.readyState < 2) return;
       lastFrameAt = Date.now();
       if (video.videoWidth) {
-        resolution.textContent = `${video.videoWidth} × ${video.videoHeight}`;
+        const dimensions = `${video.videoWidth} × ${video.videoHeight}`;
+        if (resolution.textContent !== dimensions) resolution.textContent = dimensions;
         if (transport.value === 'http') setStatus('BUFFERED', 'Buffered video · Extra delay');
         else setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? 'Low bandwidth' : 'Full resolution');
       }
@@ -530,12 +541,11 @@ section[aria-label]{padding:12px}
       }, 'image/png');
     });
 
-    if ('requestVideoFrameCallback' in video) {
-      const onFrame = () => { frameSeen(); video.requestVideoFrameCallback(onFrame); };
-      video.requestVideoFrameCallback(onFrame);
-    } else {
-      video.addEventListener('timeupdate', frameSeen);
-    }
+    video.addEventListener('monai-frame', frameSeen);
+    video.addEventListener('dblclick', event => {
+      event.preventDefault();
+      toggleFullScreen();
+    });
 
     video.addEventListener('waiting', () => setStatus('BUFFERING', 'Waiting for camera frames…'));
     video.addEventListener('error', () => setStatus('ERROR', 'Playback failed. Try 480p or reconnect.'));
@@ -544,7 +554,7 @@ section[aria-label]{padding:12px}
     });
 
     setInterval(() => {
-      if (!video.paused && lastFrameAt && Date.now() - lastFrameAt > 9000) reloadStream();
+      if (!document.hidden && !video.paused && lastFrameAt && Date.now() - lastFrameAt > 9000) reloadStream();
     }, 1500);
 
     function reloadStream() {
