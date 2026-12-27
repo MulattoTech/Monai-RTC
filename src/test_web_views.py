@@ -209,7 +209,9 @@ class WebViews(unittest.TestCase):
                     serve_ready_camera(page)
                     page.route('**/api/detections', lambda route: route.fulfill(
                         json={'online': False, 'ttl': 0, 'boxes': []}))
-                    reported, writes, reject = {'watermark': False, 'fenceSensitivity': 2}, [], False
+                    reported = {'watermark': False, 'fenceSensitivity': 2,
+                                'sootheWindow': {'start': '19:00', 'end': '07:00'}}
+                    writes, reject = [], False
 
                     def settings(route):
                         change = route.request.post_data_json
@@ -235,6 +237,7 @@ class WebViews(unittest.TestCase):
                                 'fenceSensitivity': {'label': 'Virtual fence sensitivity', 'type': 'choice',
                                                      'choices': {'1':'Level 1', '2':'Level 2', '3':'Level 3'},
                                                      'editable': True, 'numeric': True},
+                                'sootheWindow': {'label': 'Soothing hours', 'type': 'window', 'editable': True},
                             },
                         })
 
@@ -270,10 +273,17 @@ class WebViews(unittest.TestCase):
                     sensitivity.select_option('3')
                     self.assertEqual(page.locator('#setting-fenceEnabled + dd').inner_text(), 'On')
                     self.assertEqual(page.get_by_role('checkbox', name='Virtual fence detection').count(), 0)
-                    page.locator('#ai-summary').get_by_role('button', name='Save', exact=True).click()
+                    page.locator('#setting-fenceSensitivity + dd').get_by_role('button', name='Save', exact=True).click()
                     page.locator('#ai-reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
                     self.assertEqual(sensitivity.input_value(), '3')
                     self.assertEqual(writes[-1], {'field': 'fenceSensitivity', 'expected': 2, 'value': 3})
+                    schedule = page.get_by_role('form', name='Soothing hours')
+                    schedule.get_by_label('Start', exact=True).fill('20:00')
+                    schedule.get_by_label('End', exact=True).fill('08:00')
+                    schedule.get_by_role('button', name='Save', exact=True).click()
+                    page.locator('#ai-reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
+                    self.assertEqual(writes[-1], {'field': 'sootheWindow', 'expected': {'start':'19:00', 'end':'07:00'},
+                                                  'value': {'start':'20:00', 'end':'08:00'}})
                     page.get_by_role('checkbox', name='Show saved boundary').check()
                     boundary = page.locator('.fence-outline polygon')
                     boundary.wait_for()

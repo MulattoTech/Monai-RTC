@@ -85,6 +85,7 @@ p{font-size:14px;color:var(--muted);line-height:1.5;margin:9px 0 15px}
 .setting-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .setting-form input:not([type="checkbox"]){max-width:10em;min-height:36px;color:inherit;background:#121a28;border:1px solid var(--line);border-radius:6px;padding:4px 10px}
 .setting-form .btn{margin-left:auto}
+.setting-form .time-field{display:grid;gap:4px}
 
 #preset-msg{margin-top:-5px}
 #presets .row{padding-bottom:12px}
@@ -453,7 +454,7 @@ body.player-expanded{overflow:hidden}
       const aiNames = new Set([
         'detectionOverlay', 'cry', 'coo', 'soothing', 'crySensitivity', 'sootheStart', 'sootheEnd',
         'trackingActive', 'motionTracking', 'covered', 'missing', 'faceMode', 'fenceEnabled',
-        'fenceSensitivity', 'fencePolygon', 'sleepDetection'
+        'fenceSensitivity', 'fencePolygon', 'sleepDetection', 'sootheWindow'
       ]);
 
       function settingsMessage(text) {
@@ -464,6 +465,8 @@ body.player-expanded{overflow:hidden}
         settingsMessage('Camera read at ' + new Date(at).toLocaleTimeString());
         for (const [key, spec] of Object.entries(fields)) {
           if (spec.type === 'position') continue;
+          if ((fields.sleepWindow && ['sleepStart','sleepEnd'].includes(key)) ||
+              (fields.sootheWindow && ['sootheStart','sootheEnd'].includes(key))) continue;
           const original = values[key];
           const term = document.createElement('dt');
           term.textContent = spec.label;
@@ -483,6 +486,40 @@ body.player-expanded{overflow:hidden}
             }
             input.addEventListener('change', show);
             show();
+          } else if (spec.type === 'window') {
+            if (!canEdit || !spec.editable) {
+              item.textContent = original.start + ' to ' + original.end;
+            } else {
+              const form = document.createElement('form');
+              form.className = 'setting-form';
+              form.setAttribute('aria-labelledby', term.id);
+              const times = {};
+              for (const [name, label] of [['start', 'Start'], ['end', 'End']]) {
+                const input = document.createElement('input');
+                input.type = 'time';
+                input.required = true;
+                input.value = original[name];
+                const fieldLabel = document.createElement('label');
+                fieldLabel.className = 'time-field';
+                fieldLabel.append(label, input);
+                form.append(fieldLabel);
+                times[name] = input;
+              }
+              const save = document.createElement('button');
+              save.className = 'btn';
+              save.textContent = 'Save';
+              save.disabled = true;
+              const changed = () => times.start.value !== original.start || times.end.value !== original.end;
+              form.addEventListener('input', () => { save.disabled = !form.checkValidity() || !changed(); });
+              form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (form.checkValidity() && changed()) {
+                  readSettings({field:key, expected:original, value:{start:times.start.value, end:times.end.value}});
+                }
+              });
+              form.append(save);
+              item.append(form);
+            }
           } else if (!canEdit || !spec.editable) {
             if (spec.type === 'capacity') {
               const scale = original >= 1000000 ? 1000000 : original >= 1000 ? 1000 : 1;

@@ -43,6 +43,8 @@ TIME_SETTINGS = {
     'sleepStart': 'Sleep mode start', 'sleepEnd': 'Sleep mode end',
     'sootheStart': 'Soothing start', 'sootheEnd': 'Soothing end',
 }
+CLOCK_WINDOWS = {'sleepWindow': 'Sleep mode hours', 'sootheWindow': 'Soothing hours'}
+CLOCK_TIME = re.compile(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]')
 CHOICE_SETTINGS = {
     'night': ('Infrared night vision', {'0': 'Automatic', '1': 'Off', '2': 'On'}),
     'cardMode': ('SD recording mode', {'1': 'Events', '2': 'Continuous'}),
@@ -84,8 +86,11 @@ def camera_ready():
 def setting_field(name, value):
     if name in BOOL_SETTINGS and type(value) is bool:
         return {'label': BOOL_SETTINGS[name], 'type': 'boolean'}
-    if name in TIME_SETTINGS and isinstance(value, str) and re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]', value):
+    if name in TIME_SETTINGS and isinstance(value, str) and CLOCK_TIME.fullmatch(value):
         return {'label': TIME_SETTINGS[name], 'type': 'time'}
+    if (name in CLOCK_WINDOWS and isinstance(value, dict) and value.keys() == {'start', 'end'}
+            and all(isinstance(t, str) and CLOCK_TIME.fullmatch(t) for t in value.values())):
+        return {'label': CLOCK_WINDOWS[name], 'type': 'window'}
     if name in CHOICE_SETTINGS and isinstance(value, str):
         label, choices = CHOICE_SETTINGS[name]
         if value in choices:

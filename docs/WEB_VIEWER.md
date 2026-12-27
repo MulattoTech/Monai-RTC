@@ -131,6 +131,11 @@ it on the visible video. It can show a saved region while fence detection is
 off. This control only changes the browser view. The preview clears when
 playback pauses or a fresh settings read begins.
 
+**Camera settings** contains the sleep mode hours and **Camera AI settings**
+contains soothing hours when the camera reports both times. Save each range
+in one action. The bridge verifies both times in its readback and preserves
+the schedule's current on/off setting.
+
 If a camera command fails to return a reply, the bridge briefly waits for it
 before reconnecting. It does not repeat the command. Use **Read camera**
 after reconnecting to check the current value before trying another change.

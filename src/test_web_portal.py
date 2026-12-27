@@ -192,6 +192,17 @@ class PortalTests(unittest.TestCase):
             payload['values']['fencePolygon'] = coords
             self.assertNotIn('fencePolygon', filter_snapshot(json.dumps(payload))['values'])
 
+    def test_schedule_requires_two_valid_clock_values(self):
+        before = {'start': '20:00', 'end': '07:00'}
+        after = {'start': '21:00', 'end': '08:30'}
+        self.assertTrue(valid_setting_request({'field': 'sleepWindow', 'expected': before, 'value': after}))
+        for bad in (before, {'start': '24:00', 'end': '08:30'}, {'start': '21:00'}, after | {'open': False}):
+            self.assertFalse(valid_setting_request({'field': 'sleepWindow', 'expected': before, 'value': bad}))
+        snapshot = filter_snapshot(json.dumps({'at': '2026-12-27T00:00:00Z', 'connected': True,
+                                               'editable': ['sleepWindow'], 'values': {'sleepWindow': before}}))
+        self.assertEqual(snapshot['fields']['sleepWindow']['type'], 'window')
+        self.assertEqual(snapshot['values']['sleepWindow'], before)
+
     def test_writes_settings_only_after_camera_readback(self):
         client_class = http.client.HTTPConnection
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:

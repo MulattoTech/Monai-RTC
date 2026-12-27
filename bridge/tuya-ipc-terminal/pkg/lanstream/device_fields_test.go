@@ -189,6 +189,32 @@ func TestPartialSettingsStatusOnlyUpdatesCurrentSession(t *testing.T) {
 	}
 }
 
+func TestScheduleWindowWritesBothTimesAndPreservesSettings(t *testing.T) {
+	device := &fakeLiveDevice{raw: json.RawMessage(`{"dps":{"249":"{\"open\":false,\"startTime\":72000,\"endTime\":25259,\"other\":true}","250":"{\"comfortOpen\":false,\"startTime\":\"19:00\",\"endTime\":\"08:30\"}"}}`)}
+	s := &cameraSettings{}
+	s.bind(device)
+	const update = `{"field":"sleepWindow","expected":{"start":"20:00","end":"07:00"},"value":{"start":"21:30","end":"07:00"}}`
+	code, reply := testSettingsCall(s, "/settings", update, "")
+	if code != 200 || device.writes != 1 || !strings.Contains(reply, `"sleepWindow":{"end":"07:00","start":"21:30"}`) {
+		t.Fatalf("window readback failed (%d): %s", code, reply)
+	}
+	p := parsePoints(device.raw)
+	object := p.nested("249")
+	if string(object["startTime"]) != "77400" || string(object["endTime"]) != "25259" ||
+		string(object["open"]) != "false" || string(object["other"]) != "true" {
+		t.Fatalf("schedule write did not preserve seconds, switch or unrelated data: %s", p["249"])
+	}
+	if code, _ := testSettingsCall(s, "/settings", update, ""); code != 409 || device.writes != 1 {
+		t.Fatal("accepted stale window")
+	}
+	window := map[string]any{"start": "19:00", "end": "08:30"}
+	next := map[string]any{"start": "20:00", "end": "08:00"}
+	id, wire, err := p.mutation("sootheWindow", window, next)
+	if err != nil || id != "250" || wire != `{"comfortOpen":false,"endTime":"08:00","startTime":"20:00"}` {
+		t.Fatalf("did not preserve legacy clock strings: %v", err)
+	}
+}
+
 func TestLiveSettingsReadCompareAndVerify(t *testing.T) {
 	s := &cameraSettings{}
 	const body = `{"field":"watermark","expected":true,"value":false}`

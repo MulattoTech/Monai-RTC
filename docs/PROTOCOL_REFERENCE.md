@@ -158,8 +158,8 @@ hollow/distorted audio compared with the official app.
 |Music play|DP248 string containing JSON action0, type, optional albumId/audioId|Exact APK schema; catalog/hardware playback pending|
 |Music pause/resume|DP248 `{"action":1}` / `{"action":0}` as string|Exact APK schema; physical acceptance pending|
 |Music stop/close|DP248 `{"action":2}` as string|Current APK closeBarPermanently; physical acceptance pending|
-|Cry detection/soothing|DP250 JSON string; detectionOpen,humOpen,sen,comfortOpen,startTime,endTime|Target readback plus APK; scheduling is separate from music playback|
-|Sleep schedule|DP249 JSON string; open,startTime,endTime|Target readback; cloud analytics separate|
+|Cry detection/soothing|DP250 JSON string; detectionOpen,humOpen,sen,comfortOpen,startTime,endTime|The app sends the times together in seconds since midnight. Scheduling is separate from music playback.|
+|Sleep schedule|DP249 JSON string; open,startTime,endTime|The app uses seconds since midnight. The web editor preserves the existing on/off value and verifies both times after its write.|
 |Face covering/missing|DP251 JSON string; faceCover,faceMiss,mode|Target readback plus APK; enum meanings/defaults need further evidence|
 |Virtual fence sensitivity|DP236 integer 1–3|APK writes this field independently. Web read/write supported when reported by the bridge. Target change and reconnect readback pending.|
 |Virtual fence region|DP237 JSON-array string of 3–8 alternating x/y normalized pairs. The app rounds to four decimals and can write DP235, 236 and 241 in the same update.|Web read-only boundary preview. Target region, rotation alignment and coupled writes need live verification.|

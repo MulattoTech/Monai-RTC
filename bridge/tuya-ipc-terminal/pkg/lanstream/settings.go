@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"sync"
 	"time"
 )
@@ -159,7 +160,7 @@ func (s *cameraSettings) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	if edit.Field != "" {
 		spec, ok := deviceFields[edit.Field]
-		if !ok || !spec.writable || !spec.valid(edit.Expected) || !spec.valid(edit.Value) || edit.Expected == edit.Value || (edit.Field == "volume" && edit.Value == float64(0)) {
+		if !ok || !spec.writable || !spec.valid(edit.Expected) || !spec.valid(edit.Value) || reflect.DeepEqual(edit.Expected, edit.Value) || (edit.Field == "volume" && edit.Value == float64(0)) {
 			http.Error(w, "unsupported setting", 400)
 			return
 		}
@@ -196,7 +197,7 @@ func (s *cameraSettings) handle(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			break
 		}
-		if value, ok := after.values()[edit.Field]; ok && value == edit.Value {
+		if value, ok := after.values()[edit.Field]; ok && reflect.DeepEqual(value, edit.Value) {
 			s.serve(w)
 			return
 		}

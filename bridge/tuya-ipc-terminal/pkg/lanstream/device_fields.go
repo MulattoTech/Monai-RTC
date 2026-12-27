@@ -3,7 +3,9 @@ package lanstream
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -37,11 +39,13 @@ var deviceFields = map[string]settingSpec{
 	"sleepSchedule":    {"249", "open", "bool", true},
 	"sleepStart":       {"249", "startTime", "clock", true},
 	"sleepEnd":         {"249", "endTime", "clock", true},
+	"sleepWindow":      {"249", "", "window", true},
 	"cry":              {"250", "detectionOpen", "bool", true},
 	"coo":              {"250", "humOpen", "bool", true},
 	"soothing":         {"250", "comfortOpen", "bool", true},
 	"sootheStart":      {"250", "startTime", "clock", true},
 	"sootheEnd":        {"250", "endTime", "clock", true},
+	"sootheWindow":     {"250", "", "window", true},
 	"covered":          {"251", "faceCover", "flag", false},
 	"missing":          {"251", "faceMiss", "flag", false},
 }
@@ -104,12 +108,50 @@ func (spec settingSpec) valid(value any) bool {
 	case "clock":
 		text, ok := value.(string)
 		return ok && clockValue.MatchString(text)
+	case "window":
+		window, ok := value.(map[string]any)
+		start, startOK := window["start"].(string)
+		end, endOK := window["end"].(string)
+		return ok && len(window) == 2 && startOK && endOK &&
+			clockValue.MatchString(start) && clockValue.MatchString(end)
 	case "night":
 		return value == "0" || value == "1" || value == "2"
 	case "recording":
 		return value == "1" || value == "2"
 	}
 	return false
+}
+
+func clockLabel(raw json.RawMessage) string {
+	var value any
+	if json.Unmarshal(raw, &value) != nil {
+		return ""
+	}
+	switch v := value.(type) {
+	case string:
+		if clockValue.MatchString(v) {
+			return v
+		}
+	case float64:
+		if v >= 0 && v < 86400 && v == math.Trunc(v) {
+			n := int(v)
+			return fmt.Sprintf("%02d:%02d", n/3600, n%3600/60)
+		}
+	}
+	return ""
+}
+
+func encodeClock(current json.RawMessage, next string) json.RawMessage {
+	if clockLabel(current) == next {
+		return current
+	}
+	var text string
+	if json.Unmarshal(current, &text) == nil {
+		return json.RawMessage(strconv.Quote(next))
+	}
+	hour, _ := strconv.Atoi(next[:2])
+	minute, _ := strconv.Atoi(next[3:])
+	return json.RawMessage(strconv.Itoa(hour*3600 + minute*60))
 }
 
 // The app consumes DP 232 as two signed decimal coordinates. Read the pair
@@ -162,9 +204,23 @@ func (p devicePoints) fencePolygon() []int {
 func (p devicePoints) values() map[string]any {
 	values := map[string]any{}
 	for name, spec := range deviceFields {
+		if spec.kind == "window" {
+			object := p.nested(spec.id)
+			start, end := clockLabel(object["startTime"]), clockLabel(object["endTime"])
+			if start != "" && end != "" {
+				values[name] = map[string]any{"start": start, "end": end}
+			}
+			continue
+		}
 		data := p[spec.id]
 		if spec.member != "" {
 			data = p.nested(spec.id)[spec.member]
+		}
+		if spec.kind == "clock" {
+			if label := clockLabel(data); label != "" {
+				values[name] = label
+			}
+			continue
 		}
 		var value any
 		if json.Unmarshal(data, &value) == nil && spec.valid(value) {
@@ -198,25 +254,34 @@ func (p devicePoints) values() map[string]any {
 
 func (p devicePoints) mutation(field string, expected, next any) (string, any, error) {
 	spec, ok := deviceFields[field]
-	if !ok || !spec.writable || !spec.valid(expected) || !spec.valid(next) || next == expected || (field == "volume" && next == float64(0)) {
+	if !ok || !spec.writable || !spec.valid(expected) || !spec.valid(next) || reflect.DeepEqual(next, expected) || (field == "volume" && next == float64(0)) {
 		return "", nil, errors.New("unsupported change")
 	}
 	current, exists := p.values()[field]
-	if !exists || current != expected {
+	if !exists || !reflect.DeepEqual(current, expected) {
 		return "", nil, errors.New("setting changed or unavailable")
 	}
-	if spec.member == "" {
+	if spec.member == "" && spec.kind != "window" {
 		return spec.id, next, nil
 	}
 	object := p.nested(spec.id)
 	if object == nil {
 		return "", nil, errors.New("missing settings object")
 	}
-	encoded, err := json.Marshal(next)
-	if err != nil {
-		return "", nil, err
+	switch spec.kind {
+	case "window":
+		window := next.(map[string]any)
+		object["startTime"] = encodeClock(object["startTime"], window["start"].(string))
+		object["endTime"] = encodeClock(object["endTime"], window["end"].(string))
+	case "clock":
+		object[spec.member] = encodeClock(object[spec.member], next.(string))
+	default:
+		encoded, err := json.Marshal(next)
+		if err != nil {
+			return "", nil, err
+		}
+		object[spec.member] = encoded
 	}
-	object[spec.member] = encoded
 	body, err := json.Marshal(object)
 	if err != nil {
 		return "", nil, err
