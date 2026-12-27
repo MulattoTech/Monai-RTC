@@ -78,9 +78,9 @@ p{font-size:14px;color:var(--muted);line-height:1.5;margin:9px 0 15px}
 .listen-level output{min-width:3ch;text-align:right;font-variant-numeric:tabular-nums}
 
 .text-action{padding-right:0}
-#reported-values{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
-#reported-values dt{padding-top:10px;font-size:14px}
-#reported-values dd{margin:2px 0 9px}
+.reported-values{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+.reported-values dt{padding-top:10px;font-size:14px}
+.reported-values dd{margin:2px 0 9px}
 .setting-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .setting-form input:not([type="checkbox"]){max-width:10em;min-height:36px;color:inherit;background:#121a28;border:1px solid var(--line);border-radius:6px;padding:4px 10px}
 .setting-form .btn{margin-left:auto}
@@ -213,7 +213,7 @@ body.player-expanded{overflow:hidden}
         <details id="device-summary" hidden>
           <summary>Camera settings</summary>
           <p id="reported-at" role="status"></p>
-          <dl id="reported-values"></dl>
+          <dl class="reported-values" id="reported-values"></dl>
           <button class="btn" type="button" id="reload-settings">Read camera</button>
         </details>
       </section>
@@ -221,11 +221,14 @@ body.player-expanded{overflow:hidden}
         <h2>Follow baby</h2>
         <label class="line switch"><span>Center on baby</span><input id="follow" type="checkbox"></label>
         <p id="follow-status" role="status"></p>
-        <p>Uses the camera’s baby detection to center a 2× crop in this browser. The camera stays still. Drag to switch to manual framing.</p>
-        <h3>Detection targets</h3>
-        <p>Green marks the verified baby frame. The blue outline uses the camera’s blue detection record. Its meaning has yet to be confirmed against a live event in Monai Baby.</p>
-        <h3>In the Monai app</h3>
-        <p>Open Device → AI Settings for auto tracking, sleep and face detection, cry alerts, soothing, virtual fence and voice alerts.</p>
+        <p>Centers a 2× crop on the baby without moving the camera. Drag the picture to resume manual framing.</p>
+        <p>Green marks baby detections. The camera’s blue detection class is still being verified.</p>
+        <details id="ai-summary" hidden>
+          <summary>Camera AI settings</summary>
+          <p id="ai-reported-at" role="status"></p>
+          <dl class="reported-values" id="ai-reported-values"></dl>
+          <button class="btn" type="button" id="reload-ai-settings">Read camera</button>
+        </details>
       </section>
     </aside>
   </div>
@@ -437,16 +440,24 @@ body.player-expanded{overflow:hidden}
     if (sameOrigin) document.querySelector('.network-bar').hidden = true;
     if (sameOrigin && (!document.documentElement.hasAttribute('data-buffered-only') ||
         document.documentElement.hasAttribute('data-controls'))) {
-      const summary = document.querySelector('#device-summary');
-      const label = document.querySelector('#reported-at');
-      const list = document.querySelector('#reported-values');
-      const refresh = document.querySelector('#reload-settings');
       const canEdit = document.documentElement.hasAttribute('data-controls');
-      summary.hidden = false;
+      const cameraFields = document.querySelector('#reported-values');
+      const aiFields = document.querySelector('#ai-reported-values');
+      const readButtons = document.querySelectorAll('#reload-settings, #reload-ai-settings');
+      const messages = document.querySelectorAll('#reported-at, #ai-reported-at');
+      let haveSettings = false;
+      const aiNames = new Set([
+        'detectionOverlay', 'cry', 'coo', 'soothing', 'crySensitivity', 'sootheStart', 'sootheEnd',
+        'trackingActive', 'motionTracking', 'covered', 'missing', 'faceMode', 'fenceEnabled',
+        'fenceSensitivity', 'sleepDetection'
+      ]);
+
+      function settingsMessage(text) {
+        for (const message of messages) message.textContent = text;
+      }
 
       function renderSettings({values, fields, at}) {
-        list.replaceChildren();
-        label.textContent = 'Camera read at ' + new Date(at).toLocaleTimeString();
+        settingsMessage('Camera read at ' + new Date(at).toLocaleTimeString());
         for (const [key, spec] of Object.entries(fields)) {
           if (spec.type === 'position') continue;
           const original = values[key];
@@ -496,15 +507,18 @@ body.player-expanded{overflow:hidden}
             form.append(input, save);
             item.append(form);
           }
+          const list = aiNames.has(key) ? aiFields : cameraFields;
           list.append(term, item);
         }
       }
 
       async function readSettings(edit) {
-        if (refresh.disabled) return;
-        list.replaceChildren();
-        refresh.disabled = true;
-        label.textContent = edit ? 'Saving and checking the camera…' : 'Reading camera settings…';
+        if (readButtons[0].disabled) return;
+        haveSettings = false;
+        cameraFields.replaceChildren();
+        aiFields.replaceChildren();
+        for (const button of readButtons) button.disabled = true;
+        settingsMessage(edit ? 'Saving and checking the camera…' : 'Reading camera settings…');
         try {
           const request = canEdit ? {
             method:'POST', headers:{'Content-Type':'application/json', 'X-Monai-Control':'local'},
@@ -512,26 +526,35 @@ body.player-expanded{overflow:hidden}
           } : {cache:'no-store'};
           const reply = await fetch('/api/settings', request);
           if (reply.status === 409) {
-            label.textContent = 'The camera setting changed or another command is running. Read the camera again.';
+            settingsMessage('The camera setting changed or another command is running. Read the camera again.');
             return;
           }
           if (reply.status === 503 || reply.status === 204) {
-            label.textContent = 'The bridge is waiting for camera settings.';
+            settingsMessage('The bridge is waiting for camera settings.');
             return;
           }
           if (!reply.ok) throw new Error();
           const snapshot = await reply.json();
           renderSettings(snapshot);
-          if (edit) label.textContent = 'Saved and confirmed by the camera.';
+          haveSettings = true;
+          if (edit) settingsMessage('Saved and confirmed by the camera.');
+          else if (!aiFields.childElementCount) {
+            document.querySelector('#ai-reported-at').textContent = 'The camera reported no AI settings.';
+          }
         } catch {
-          label.textContent = edit ? 'The camera did not confirm the change. Read again to check its current value.'
-            : 'Camera settings are unavailable. Try again when the bridge is connected.';
+          settingsMessage(edit ? 'The camera did not confirm the change. Read again to check its current value.'
+            : 'Camera settings are unavailable. Try again when the bridge is connected.');
         } finally {
-          refresh.disabled = false;
+          for (const button of readButtons) button.disabled = false;
         }
       }
-      summary.addEventListener('toggle', () => { if (summary.open) readSettings(); });
-      refresh.addEventListener('click', () => readSettings());
+      for (const summary of document.querySelectorAll('#device-summary, #ai-summary')) {
+        summary.hidden = false;
+        summary.addEventListener('toggle', () => {
+          if (summary.open && !haveSettings) readSettings();
+        });
+      }
+      for (const button of readButtons) button.addEventListener('click', () => readSettings());
     }
     if (document.documentElement.hasAttribute('data-controls')) {
       const controls = document.querySelector('#camera-controls');

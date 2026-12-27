@@ -97,6 +97,9 @@ separate confirmation on this camera.
 
 ## Camera AI settings
 
+Open **AI & tracking**, then **Camera AI settings** for values reported by the
+device. **Read camera** refreshes the values and available controls.
+
 Supported cameras report a device AI overlay switch and cry sensitivity. These
 settings use the camera's control connection and fresh readback. The browser's
 green and blue switches affect only that browser's display. Sleep detection,

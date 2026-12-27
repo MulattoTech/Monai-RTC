@@ -127,26 +127,30 @@ class WebViews(unittest.TestCase):
                     serve_ready_camera(page)
                     page.route('**/api/detections', lambda route: route.fulfill(
                         json={'online': False, 'ttl': 0, 'boxes': []}))
-                    reported, writes, reject = False, [], False
+                    reported, writes, reject = {'watermark': False, 'fenceSensitivity': 2}, [], False
 
                     def settings(route):
-                        nonlocal reported
                         change = route.request.post_data_json
                         if change:
                             writes.append(change)
                             if reject:
                                 route.fulfill(status=409)
                                 return
-                            reported = change['value']
+                            reported[change['field']] = change['value']
                         route.fulfill(json={
                             'at': '2026-12-27T00:00:00Z',
-                            'values': {'watermark': reported, 'privacy': False, 'cardStatus': 1, 'freeKB': 2000000, 'cameraPan': 12.5, 'cameraTilt': -8.75},
+                            'values': {**reported, 'privacy': False, 'cardStatus': 1, 'freeKB': 2000000,
+                                       'cameraPan': 12.5, 'cameraTilt': -8.75, 'fenceEnabled': True},
                             'fields': {
                                 'watermark': {'label': 'Timestamp watermark', 'type': 'boolean', 'editable': True},
                                 'privacy': {'label': 'Privacy mode', 'type': 'boolean', 'editable': False},
                                 'cardStatus': {'label': 'SD card status', 'type': 'choice',
                                                'choices': {'1': 'Ready'}, 'editable': False},
                                 'freeKB': {'label': 'SD card free', 'type': 'capacity', 'editable': False},
+                                'fenceEnabled': {'label': 'Virtual fence detection', 'type': 'boolean', 'editable': False},
+                                'fenceSensitivity': {'label': 'Virtual fence sensitivity', 'type': 'choice',
+                                                     'choices': {'1':'Level 1', '2':'Level 2', '3':'Level 3'},
+                                                     'editable': True, 'numeric': True},
                             },
                         })
 
@@ -165,16 +169,27 @@ class WebViews(unittest.TestCase):
                     self.assertRegex(page.locator('#setting-freeKB + dd').inner_text(), r'^2\s*GB$')
                     self.assertEqual(page.get_by_role('combobox', name='SD card status').count(), 0)
                     page.get_by_role('button', name='Save', exact=True).click()
-                    page.get_by_text('Saved and confirmed by the camera.').wait_for()
+                    page.locator('#reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
                     self.assertTrue(watermark.is_checked())
                     self.assertEqual(writes, [{'field': 'watermark', 'expected': False, 'value': True}])
                     reject = True
                     watermark.uncheck()
                     page.get_by_role('button', name='Save', exact=True).click()
-                    page.get_by_text('The camera setting changed', exact=False).wait_for()
+                    page.locator('#reported-at').get_by_text('The camera setting changed', exact=False).wait_for()
                     page.get_by_role('button', name='Read camera', exact=True).click()
                     watermark.wait_for()
                     self.assertTrue(watermark.is_checked())
+                    reject = False
+                    page.locator('[data-panel="ai"]').click()
+                    page.get_by_text('Camera AI settings', exact=True).click()
+                    sensitivity = page.get_by_role('combobox', name='Virtual fence sensitivity')
+                    sensitivity.select_option('3')
+                    self.assertEqual(page.locator('#setting-fenceEnabled + dd').inner_text(), 'On')
+                    self.assertEqual(page.get_by_role('checkbox', name='Virtual fence detection').count(), 0)
+                    page.locator('#ai-summary').get_by_role('button', name='Save', exact=True).click()
+                    page.locator('#ai-reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
+                    self.assertEqual(sensitivity.input_value(), '3')
+                    self.assertEqual(writes[-1], {'field': 'fenceSensitivity', 'expected': 2, 'value': 3})
             finally:
                 server.shutdown()
 
