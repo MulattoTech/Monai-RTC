@@ -128,6 +128,50 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_in_page_fullscreen_keeps_both_overlays_inside_contained_video(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page(viewport={'width': 390, 'height': 840})
+                    page.set_default_timeout(5000)
+                    page.add_init_script("Object.defineProperty(document, 'fullscreenEnabled', {value:false})")
+                    page.route('**/reader.js', lambda route: route.fulfill(body=READER, content_type='text/javascript'))
+                    page.route('**/api/detections', lambda route: route.fulfill(json={
+                        'online': True, 'ttl': 400, 'boxes': [[1000, 2000, 3000, 5000]],
+                        'people': [[6000, 2000, 8000, 8000]],
+                    }))
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.locator('.baby-outline').wait_for()
+                    page.get_by_role('button', name='Fullscreen', exact=True).click()
+                    self.assertEqual(page.locator('#full-btn').get_attribute('aria-pressed'), 'true')
+                    self.assertTrue(page.evaluate("document.querySelector('aside').inert"))
+                    for width, height in ((390, 840), (844, 390)):
+                        page.set_viewport_size({'width': width, 'height': height})
+                        page.wait_for_function("""() => {
+                          const player = document.querySelector('.player-container');
+                          const outer = player.getBoundingClientRect();
+                          if (Math.abs(outer.width - innerWidth) > 1 || Math.abs(outer.height - innerHeight) > 1) return false;
+                          const video = document.querySelector('video');
+                          const rect = video.getBoundingClientRect();
+                          const scale = Math.min(rect.width / video.videoWidth, rect.height / video.videoHeight);
+                          const fitW = video.videoWidth * scale, fitH = video.videoHeight * scale;
+                          const left = rect.x + (rect.width - fitW) / 2;
+                          const top = rect.y + (rect.height - fitH) / 2;
+                          const baby = document.querySelector('.baby-outline')?.getBoundingClientRect();
+                          const person = document.querySelector('.person-outline')?.getBoundingClientRect();
+                          return baby && person && Math.abs(baby.left - (left + 0.1 * fitW)) < 2
+                            && Math.abs(person.left - (left + 0.6 * fitW)) < 2
+                            && Math.abs(baby.top - (top + 0.2 * fitH)) < 2
+                            && Math.abs(person.top - (top + 0.2 * fitH)) < 2;
+                        }""")
+                    page.keyboard.press('Escape')
+                    self.assertEqual(page.locator('#full-btn').get_attribute('aria-pressed'), 'false')
+                    self.assertFalse(page.evaluate("document.querySelector('aside').inert"))
+                    self.assertEqual(page.locator('.player-container[data-expanded]').count(), 0)
+            finally:
+                server.shutdown()
+
     def test_resize_with_suspended_frame_callback(self):
         """Resize while video advances but the compositor callback stops arriving."""
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:

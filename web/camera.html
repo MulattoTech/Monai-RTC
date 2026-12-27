@@ -106,6 +106,10 @@ dd{color:var(--accent)}
 section[aria-label]{padding:12px}
 #save-clip{color:var(--accent)}
 .player-container:fullscreen{display:flex;flex-direction:column;border-radius:0}
+body.player-expanded{overflow:hidden}
+.player-container[data-expanded]{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;border-radius:0;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.player-container[data-expanded] .video-wrapper{flex:1;min-height:0;aspect-ratio:auto}
 .player-container:fullscreen .video-wrapper{flex:1;aspect-ratio:auto}
 @media(max-width:1170px){.toolbar button{flex-direction:column;font-size:12px;gap:5px;padding:0 4px}.workspace{gap:16px}}
 @media(max-width:920px){.workspace{grid-template-columns:1fr}.stream-info{padding:4px 2px}.title{margin:18px 0 14px}header{height:64px}.panel{padding:18px 10px 6px}aside{border-radius:19px}.view-choices button{flex-direction:row}.stream-info span{font-size:13px}}
@@ -137,7 +141,7 @@ section[aria-label]{padding:12px}
           <button class="btn" type="button" id="snapshot-btn">Snapshot</button>
           <button class="btn" id="record-btn" type="button" title="Includes camera audio when available">Record</button>
           <button type="button" class="btn" id="zoom-btn" aria-label="Digital zoom">Zoom 1×</button>
-          <button class="btn" onclick="toggleFullScreen()" id="full-btn">Fullscreen</button>
+          <button class="btn" onclick="toggleFullScreen()" id="full-btn" aria-pressed="false">Fullscreen</button>
         </div>
         <p class="notice" id="record-state" role="status"></p>
         <p class="notice" id="capture-message" role="status"></p>
@@ -214,7 +218,7 @@ section[aria-label]{padding:12px}
         <p id="follow-status" role="status"></p>
         <p>Uses the camera’s baby detection to center a 2× crop in this browser. The camera stays still. Drag to switch to manual framing.</p>
         <h3>Detection targets</h3>
-        <p>Only the baby frame has been verified. Caregiver detection and motor tracking still require the Monai app.</p>
+        <p>Green marks the verified baby frame. The blue outline uses the camera’s blue detection record. Its meaning has yet to be confirmed against a live event in Monai Baby.</p>
         <h3>In the Monai app</h3>
         <p>Open Device → AI Settings for auto tracking, sleep and face detection, cry alerts, soothing, virtual fence and voice alerts.</p>
       </section>
@@ -800,18 +804,58 @@ section[aria-label]{padding:12px}
       reloadStream();
     });
 
-    function toggleFullScreen() {
-      const target = document.querySelector('.player-container');
-      if (document.fullscreenElement) {
-        document.exitFullscreen();
-      } else if (target.requestFullscreen) {
-        target.requestFullscreen().catch(() => { message.textContent = 'Fullscreen is unavailable.'; });
-      } else if (video.webkitEnterFullscreen && video.readyState >= 2) {
-        video.webkitEnterFullscreen();
+    const fullTarget = document.querySelector('.player-container');
+    const fullButton = document.querySelector('#full-btn');
+    const hiddenForExpansion = [];
+
+    function updateFullscreenButton() {
+      const expanded = fullTarget.hasAttribute('data-expanded') || document.fullscreenElement === fullTarget;
+      fullButton.setAttribute('aria-pressed', String(expanded));
+      fullButton.textContent = expanded ? 'Exit fullscreen' : 'Fullscreen';
+    }
+
+    function expandPlayer(expanded) {
+      fullTarget.toggleAttribute('data-expanded', expanded);
+      document.body.classList.toggle('player-expanded', expanded);
+      if (expanded) {
+        // Keep the playing video in place while taking background controls out of the tab order.
+        for (let element = fullTarget; element !== document.body; element = element.parentElement) {
+          for (const sibling of element.parentElement.children) {
+            if (sibling !== element && !sibling.inert) {
+              sibling.inert = true;
+              hiddenForExpansion.push(sibling);
+            }
+          }
+        }
       } else {
-        message.textContent = 'Fullscreen is unavailable.';
+        for (const sibling of hiddenForExpansion.splice(0)) sibling.inert = false;
+      }
+      updateFullscreenButton();
+    }
+
+    async function toggleFullScreen() {
+      if (fullTarget.hasAttribute('data-expanded')) {
+        expandPlayer(false);
+      } else if (document.fullscreenElement === fullTarget) {
+        await document.exitFullscreen();
+      } else if (document.fullscreenEnabled && fullTarget.requestFullscreen) {
+        try {
+          await fullTarget.requestFullscreen();
+        } catch {
+          expandPlayer(true);
+        }
+      } else {
+        expandPlayer(true);
       }
     }
+
+    document.addEventListener('fullscreenchange', updateFullscreenButton);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && fullTarget.hasAttribute('data-expanded')) {
+        expandPlayer(false);
+        fullButton.focus();
+      }
+    });
 
     function loadReaderScript(onSuccess) {
       const script = document.createElement('script');

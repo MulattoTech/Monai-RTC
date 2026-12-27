@@ -67,6 +67,7 @@ Python's windowless executable. The installer does not edit firewall rules.
 - **Listening volume** is a browser preference. The viewer starts muted even when a volume has been saved. Adjust the slider and use Unmute when ready to listen. Browser volume does not change the camera's speaker setting.
 - **Camera** offers bounded movement and camera resolution. Open **Camera settings** and select **Read camera** to query the active native session. The bridge reports which settings are present and editable. Edits include the last-read value, and the viewer confirms success only after the native bridge reads the requested value back. Privacy mode is shown when reported and remains read-only. An older bridge may need an upgrade before these controls work.
 - **AI & tracking** can center the browser crop on a single baby detection. Losing the box or seeing multiple targets restores the full view. Outline visibility is independent. Manual framing ends automatic centering. Physical tracking settings require a verified camera interface.
+- **Fullscreen** keeps the overlays with the video. When the browser cannot make the player element fullscreen, the player expands within the page. Use Exit fullscreen or Escape to close it.
 - Floating video and screen wake controls are conditional on the browser. A floating video window does not include web overlays.
 
 ## SD card information
