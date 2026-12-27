@@ -8,13 +8,13 @@ This preview includes a prebuilt Windows x64 bridge and the web viewer. Start ea
 
 Setup downloads pinned Windows builds of Python, MediaMTX and FFmpeg, verifies the ZIP checksums, and places the tools in this preview's `runtime` folder. It runs under your Windows account. The upstream builds and checksums come from [Python](https://www.python.org/downloads/release/python-31411/), [MediaMTX](https://github.com/bluenviron/mediamtx/releases/tag/v1.23.0), and [the FFmpeg publisher](https://github.com/GyanD/codexffmpeg/releases/tag/8.1.1).
 
-Obtain your paired camera's device ID, P2P skill, account UID, LAN key, and media password through the authorized provisioning method available to you. Enter the LAN key and media password at the hidden prompts. Replace the example device ID with your camera's ID.
+Obtain your paired camera's device ID, P2P skill, account UID, LAN key, and media password through the authorized provisioning method available to you. Replace the illustrative values below and enter the LAN key and media password at the hidden prompts.
 
 ```powershell
-.\setup_camera.ps1 -DeviceID 'camera-device-id'
+.\setup_camera.ps1 -CameraIP '192.0.2.10' -DeviceID 'camera-device-id' -AccountUID 'camera-account-uid' -P2PSkill 123
 ```
 
-Both credentials go to Windows Credential Manager for the current Windows user. If setup stops after saving the key, resume with `rtsp save-camera-password --prompt --device-id 'camera-device-id'` using `tuya-ipc-terminal.exe` in `bridge/tuya-ipc-terminal`.
+Both credentials go to Windows Credential Manager for the current Windows user. Setup saves the address, device ID, account UID and P2P skill in `camera-settings.json` alongside the extracted files. Keep that profile local. If setup stops during credential entry, run setup again to finish saving the profile.
 
 In the first PowerShell session, start the media server.
 
@@ -22,13 +22,13 @@ In the first PowerShell session, start the media server.
 .\start_runtime.ps1 -Service Media
 ```
 
-In the second session, set `MONAI_ACCOUNT_UID` for your account and replace the illustrative address, device ID, and P2P skill with your camera's settings.
+In the second session, start the camera bridge with the saved profile.
 
 ```powershell
-.\start_camera.ps1 -CameraIP '192.0.2.10' -DeviceID 'camera-device-id' -P2PSkill 123
+.\start_camera.ps1
 ```
 
-You can supply `-CameraMacAddress` instead if Windows already has the camera in its IPv4 neighbor cache. Check the router client list for its current address if the cache lookup fails.
+During setup, you can save `-CameraMacAddress` in place of `-CameraIP`. The launcher then looks up the MAC address in the Windows IPv4 neighbor cache. If the cache lookup fails or DHCP changes a saved IP, confirm the current address in your router and pass `-ProfileCameraIP '192.0.2.10'` for that launch. `-CheckOnly` verifies the profile and confirms both vault entries without opening a camera connection.
 
 In the third session, start the local viewer.
 
