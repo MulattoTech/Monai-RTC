@@ -29,6 +29,38 @@ accepts direct viewing requests from that subnet and rejects camera commands,
 settings requests and forwarded traffic. Keep port 8767 on the home LAN.
 The sign-in link leads to the separate Cloudflare Access viewer.
 
+## Windows sign-in startup
+
+Keep the existing bridge and MediaMTX startup entry enabled. The viewer tasks
+start independently of the feed and serve the player while the bridge connects.
+They run as the signed-in user and use the existing viewer Python environment.
+They do not install a service or start before sign-in.
+
+Set the following in %LOCALAPPDATA%/Monai-RTC/viewer-startup.json using the
+addresses for your network. Keep the existing web-access.json in the same folder.
+
+```
+{
+  "cameraAddress": "192.168.1.209",
+  "lanAddress": "192.168.1.243",
+  "lanNetwork": "192.168.1.0/24",
+  "remoteControls": false
+}
+```
+
+Set remoteControls to true only for the Access application approved for camera
+control. Run `./deploy/windows/register_viewer_tasks.ps1 -WhatIf` to validate
+configuration and inspect the planned tasks. Run the same script without
+`-WhatIf` to register them. At the next sign-in, Task Scheduler starts the
+Local, Remote and LAN viewers on ports 8765, 8766 and 8767. The tasks can also be
+started from Task Scheduler after stopping any existing foreground viewer on
+the same port. A failed task is configured to retry once a minute, up to ten
+times. Stop and disable a viewer task to turn off its sign-in startup.
+
+The LAN task runs the regular Python executable so existing firewall rules
+for that executable still apply. The local and remote loopback viewers use
+Python's windowless executable. The installer does not edit firewall rules.
+
 ## Viewer controls
 
 - **View** switches between the whole room and a digital close-up. Drag while zoomed and use Save current for up to six named crops held in local browser storage. These positions do not move the camera.
