@@ -35,20 +35,24 @@ def camera_detections(data):
     return green, blue
 
 
-def command(ffmpeg, stream, variant):
+def command(ffmpeg, stream, variant, encoder='h264_amf'):
     """No B-frames, duplicate frames or wall-clock offsets between metadata and MP4."""
     small = variant == 'MonaiBabyCamera480'
     rate = '1200k' if small else '6M'
     filters = 'settb=1/90000,showinfo=checksum=0'
     if small:
         filters += ',scale=-2:480:flags=fast_bilinear'
+    encoder_args = {
+        'h264_amf': ['-profile:v', 'constrained_baseline', '-usage', 'lowlatency', '-rc', 'cbr',
+                     '-forced_idr', '1', '-header_spacing', '1', '-async_depth', '1'],
+        'libx264': ['-profile:v', 'baseline', '-preset', 'veryfast', '-tune', 'zerolatency'],
+    }
     return [
         ffmpeg, '-nostdin', '-hide_banner', '-nostats', '-v', 'info',
         '-rtsp_transport', 'tcp', '-timeout', '10000000', '-analyzeduration', '500000',
         '-probesize', '262144', '-i', stream, '-map', '0:v:0', '-map', '0:a:0?',
-        '-vf', filters, '-c:v', 'h264_amf', '-pix_fmt', 'yuv420p',
-        '-profile:v', 'constrained_baseline', '-usage', 'lowlatency', '-rc', 'cbr',
-        '-forced_idr', '1', '-header_spacing', '1', '-async_depth', '1', '-g', '20',
+        '-vf', filters, '-c:v', encoder, '-pix_fmt', 'yuv420p',
+        *encoder_args[encoder], '-g', '20',
         # AMF can ignore the GOP length in low-latency mode. Chromium needs a
         # subsequent random access point to retain playable frames when pruning.
         '-force_key_frames', 'expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+1))',

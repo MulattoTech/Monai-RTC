@@ -11,6 +11,8 @@ Open [the player](http://127.0.0.1:8765/camera.html). Ctrl+C stops this viewer.
 The viewer uses the existing loopback RTSP server on 8554 and WebRTC server on 9889.
 The default process rejects forwarded requests. Never publish this port, the raw MediaMTX services, or the desktop control endpoint.
 
+For synchronized buffered playback on a PC without AMD AMF, use an FFmpeg build with `libx264` and start the viewer with `./start_viewer.ps1 -TimedEncoder libx264` (or pass `--timed-encoder libx264` to `src/web_portal.py`). Choose **Buffered HTTP** under **Connection** if that selector is visible. The CPU encoder preserves frame timestamps for detection overlays. Select 480p on hosts that cannot keep up at full resolution. The MediaMTX on-demand WebRTC relay has its own encoder configuration.
+
 For a Windows bridge running under your own Windows account, use the bridge binary to save the LAN key you obtained for the paired camera. The command prompts with input hidden.
 
 ```powershell

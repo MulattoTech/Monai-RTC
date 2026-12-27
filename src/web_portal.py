@@ -226,8 +226,9 @@ def prefix_units(pipe):
 
 
 class Metadata:
-    def __init__(self, ffmpeg):
+    def __init__(self, ffmpeg, encoder='h264_amf'):
         self.ffmpeg = ffmpeg
+        self.encoder = encoder
         self.views = timed_frames.Views()
         self.lock = threading.Lock()
         self.stopping = threading.Event()
@@ -370,7 +371,8 @@ class Portal(BaseHTTPRequestHandler):
                 if not timeline:
                     self.send_error(409)
                     return
-            args = timed_frames.command(self.server.metadata.ffmpeg, STREAM, variant) if view else [
+            metadata = self.server.metadata
+            args = timed_frames.command(metadata.ffmpeg, STREAM, variant, metadata.encoder) if view else [
                 self.server.metadata.ffmpeg, '-nostdin', '-v', 'error',
                 '-rtsp_transport', 'tcp', '-timeout', '12000000',
                 '-i', 'rtsp://127.0.0.1:8554/' + variant,
@@ -759,6 +761,8 @@ def main():
     parser.add_argument('--lan-hostname', type=str.lower)
     parser.add_argument('--lan-advertise', action='store_true')
     parser.add_argument('--lan-webrtc', action='store_true')
+    parser.add_argument('--timed-encoder', choices=('h264_amf', 'libx264'), default='h264_amf',
+                        help='Encoder for synchronized buffered playback and detection overlays')
     args = parser.parse_args()
     if args.access_controls and not (args.access_team and args.access_audience):
         parser.error('Remote controls require a Cloudflare Access application.')
@@ -792,7 +796,7 @@ def main():
                 parser.error('Controls require a private camera address.')
             server.camera_ip = args.camera_ip
             server.control_lock = threading.Lock()
-        server.metadata = Metadata(find_media_tool('ffmpeg'))
+        server.metadata = Metadata(find_media_tool('ffmpeg'), args.timed_encoder)
         print(f'http://{bind}:{server.server_port}/camera.html', flush=True)
         publisher = None
         try:

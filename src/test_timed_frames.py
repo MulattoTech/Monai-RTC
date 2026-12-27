@@ -52,23 +52,29 @@ class TimedFrames(unittest.TestCase):
         self.assertNotIn('scale', command('ffmpeg', 'loopback', 'MonaiBabyCameraBrowser')[args.index('-vf')+1])
 
     def test_timed_encoder_produces_random_access_points_after_startup(self):
+        for encoder in ('h264_amf', 'libx264'):
+            with self.subTest(encoder=encoder):
+                self.check_timed_encoder(encoder)
+
+    def check_timed_encoder(self, encoder):
         try:
             ffmpeg, ffprobe = (find_media_tool(tool) for tool in ('ffmpeg', 'ffprobe'))
         except FileNotFoundError:
             self.skipTest('Requires FFmpeg and FFprobe')
         source = [ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'color=s=320x180:r=20']
-        support = subprocess.run(source + ['-frames:v', '1', '-c:v', 'h264_amf', '-f', 'null', '-'],
+        support = subprocess.run(source + ['-frames:v', '1', '-c:v', encoder, '-f', 'null', '-'],
                                  capture_output=True, timeout=10)
         if support.returncode:
-            self.skipTest('Requires a working AMD AMF H.264 encoder')
+            self.skipTest(f'Requires a working {encoder} encoder')
 
-        args = command(ffmpeg, 'unused', 'MonaiBabyCameraBrowser')
+        args = command(ffmpeg, 'unused', 'MonaiBabyCameraBrowser', encoder)
         media = subprocess.check_output(source + ['-t', '4'] + args[args.index('-i') + 2:], timeout=15)
         result = subprocess.check_output([
             ffprobe, '-v', 'error', '-select_streams', 'v:0', '-show_packets',
             '-show_entries', 'packet=pts_time,flags', '-of', 'json', 'pipe:0',
         ], input=media, timeout=10)
         packets = json.loads(result)['packets']
+        self.assertEqual(len(packets), 80)
         key_times = [float(packet['pts_time']) for packet in packets if 'K' in packet['flags']]
         self.assertGreaterEqual(len(key_times), 4, key_times)
         self.assertLessEqual(max(right - left for left, right in zip(key_times, key_times[1:])), 1.1)
