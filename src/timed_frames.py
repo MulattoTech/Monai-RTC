@@ -5,22 +5,33 @@ import threading
 import time
 
 
-RECT = re.compile(rb'(0,3|3,4):(\d{1,5}),(\d{1,5});(\d{1,5}),(\d{1,5})(?:;\d{1,5},\d{1,5})*')
+DETECTION = re.compile(rb'(0,3|3,4):(\d{1,5},\d{1,5}(?:;\d{1,5},\d{1,5}){1,15})')
 FRAME = re.compile(rb'\bn:\s*(\d{1,12})\s+pts:\s*(-?\d{1,15})\s')
 USER_DATA = re.compile(rb'User Data=([a-fA-F0-9]{2,2048})\s*$')
 
 
 def camera_detections(data):
-    """Read the official player's green and blue rectangle palette indices."""
+    """Keep two-corner rectangles and preserve the app's closed point outlines."""
     green, blue = [], []
-    if data.endswith(bytes([0])) and len(data) <= 1024:
-        for record in data[:-1].split(b'|')[:32]:
-            match = RECT.fullmatch(record)
-            if match:
-                label, *coords = match.groups()
-                left, top, right, bottom = map(int, coords)
-                if 0 <= left < right <= 10000 and 0 <= top < bottom <= 10000:
-                    (green if label == b"0,3" else blue).append([left, top, right, bottom])
+    if not data.endswith(bytes([0])) or len(data) > 1024:
+        return green, blue
+    for record in data[:-1].split(b'|')[:32]:
+        match = DETECTION.fullmatch(record)
+        if not match:
+            continue
+        label, coordinates = match.groups()
+        points = [list(map(int, point.split(b','))) for point in coordinates.split(b';')]
+        if len(points) == 2:
+            (left, top), (right, bottom) = points
+        else:
+            xs, ys = zip(*points)
+            left, top, right, bottom = min(xs), min(ys), max(xs), max(ys)
+        if not (0 <= left < right <= 10000 and 0 <= top < bottom <= 10000):
+            continue
+        outline = [left, top, right, bottom]
+        if len(points) > 2:
+            outline.append(points)
+        (green if label == b'0,3' else blue).append(outline)
     return green, blue
 
 

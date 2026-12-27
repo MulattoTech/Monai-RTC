@@ -143,10 +143,13 @@ class WebViews(unittest.TestCase):
                     page.route('**/reader.js', lambda route: route.fulfill(body=READER, content_type='text/javascript'))
                     page.route('**/api/detections', lambda route: route.fulfill(json={
                         'online': True, 'ttl': 400, 'boxes': [[1000, 2000, 3000, 5000]],
-                        'people': [[6000, 2000, 8000, 8000]],
+                        'people': [[6000, 2000, 8000, 8000, [[6000, 2000], [8000, 6000], [6500, 8000]]]],
                     }))
                     page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
                     page.locator('.baby-outline').wait_for()
+                    polygon = page.locator('.person-outline polygon')
+                    polygon.wait_for()
+                    self.assertEqual(polygon.get_attribute('points'), '6000,2000 8000,6000 6500,8000')
                     page.get_by_role('button', name='Fullscreen', exact=True).click()
                     self.assertEqual(page.locator('#full-btn').get_attribute('aria-pressed'), 'true')
                     self.assertTrue(page.evaluate("document.querySelector('aside').inert"))

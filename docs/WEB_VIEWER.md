@@ -92,6 +92,10 @@ those fields as editable. Status and capacity are read-only. Clip search and
 playback require a separate camera playback session with a calendar and
 time-slice query. See [Tuya Memory Card Recording](https://developer.tuya.com/en/docs/app-development/ipc-key-sample-sd-playback?id=Kdmyzlv497uqo).
 
+The detection layer draws two-point records as rectangles. It preserves the
+closed outline when a recognized green or blue record has three or more
+points. Autoframing still uses the enclosing rectangle.
+
 ## Phone independence
 
 The player, detections and camera controls run without ADB or an open Monai app. Android is only a reference for comparing behavior during development. The monitor has no endpoint for reading or controlling a phone. A setting that has no verified camera or account interface remains unavailable.

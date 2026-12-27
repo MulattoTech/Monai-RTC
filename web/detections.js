@@ -73,18 +73,41 @@
     status.textContent = (data.boxes.length || people.length) ? '' : 'No detections reported';
     const valid = [];
     function render(box, blue) {
-      if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isInteger)) return;
-      const [x, y, right, bottom] = box;
+      if (!Array.isArray(box) || (box.length !== 4 && box.length !== 5)) return;
+      const bounds = box.slice(0, 4);
+      if (!bounds.every(Number.isInteger)) return;
+      const [x, y, right, bottom] = bounds;
       if (x < 0 || y < 0 || right > 10000 || bottom > 10000 || x >= right || y >= bottom) return;
-      if (!blue) valid.push(box);
+      const points = box[4];
+      if (box.length === 5 && (!Array.isArray(points) || points.length < 3 || points.length > 16 ||
+          !points.every(point => Array.isArray(point) && point.length === 2 &&
+            point.every(Number.isInteger) && point[0] >= x && point[0] <= right &&
+            point[1] >= y && point[1] <= bottom))) return;
+      if (!blue) valid.push(bounds);
       if (!(blue ? person.checked : toggle.checked)) return;
       const outline = document.createElement('div');
       outline.className = blue ? 'person-outline' : 'baby-outline';
+      const color = blue ? '#4387ff' : '#19ea72';
       Object.assign(outline.style, {
-        position: 'absolute', border: blue ? '2px solid #4387ff' : '2px solid #19ea72', boxSizing: 'border-box',
+        position: 'absolute', border: points ? 'none' : '2px solid ' + color, boxSizing: 'border-box',
         left: x / 100 + '%', top: y / 100 + '%',
         width: (right - x) / 100 + '%', height: (bottom - y) / 100 + '%'
       });
+      if (points) {
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.style.cssText = 'display:block;width:100%;height:100%;overflow:visible';
+        svg.setAttribute('viewBox', [x, y, right - x, bottom - y].join(' '));
+        svg.setAttribute('preserveAspectRatio', 'none');
+        const polygon = document.createElementNS(ns, 'polygon');
+        polygon.setAttribute('points', points.map(point => point.join(',')).join(' '));
+        polygon.setAttribute('fill', 'none');
+        polygon.setAttribute('stroke', color);
+        polygon.setAttribute('stroke-width', '2');
+        polygon.setAttribute('vector-effect', 'non-scaling-stroke');
+        svg.append(polygon);
+        outline.append(svg);
+      }
       layer.append(outline);
     }
     data.boxes.forEach(box => render(box, false));

@@ -211,7 +211,10 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(decode(b'3,4:1,4;0,10000'), ([], []))
         self.assertEqual(decode(b'3,4:1,4;10,10001'), ([], []))
         self.assertEqual(decode(b''), ([], []))
-        self.assertEqual(decode(b'0,3:100,200;400,500;300,400'), ([[100,200,400,500]], []))
+        self.assertEqual(decode(b'0,3:400,200;300,500;100,400'),
+                         ([[100,200,400,500,[[400,200],[300,500],[100,400]]]], []))
+        self.assertEqual(decode(b'3,4:100,200;400,500;300,10001'), ([], []))
+        self.assertEqual(decode(b'3,4:' + b';'.join([b'100,200'] * 17)), ([], []))
 
     def test_fragmented_annex_b_and_clear(self):
         class ShortReads(io.BytesIO):

@@ -20,14 +20,14 @@ class TimedFrames(unittest.TestCase):
             return b'[Parsed_showinfo_1 @ 1] User Data=' + data.hex().encode() + b'\n'
 
         green = entry(b'0,3:1100,700;7200,8100\0')
-        other = entry(b'3,4:100,30;500,800\0')
+        other = entry(b'3,4:500,30;400,800;100,400\0')
         unknown = entry(b'1,8:100,30;500,800\0')
         tracker = Timeline()
         # The first keyframe can carry a backlog from undecodable frames.
         tracker.consume(io.BytesIO(pts(0) + green * 3 + pts(1) + green + pts(2) + other +
                                   pts(3) + entry(b'\0') + pts(4) + green * 2 + pts(5) + unknown))
         self.assertEqual(tracker.at(0), [
-            [0, []], [100, [[1100, 700, 7200, 8100]]], [200, [], [[100, 30, 500, 800]]], [300, []],
+            [0, []], [100, [[1100, 700, 7200, 8100]]], [200, [], [[100, 30, 500, 800, [[500, 30], [400, 800], [100, 400]]]]], [300, []],
             [400, [[1100, 700, 7200, 8100]] * 2], [500, []]])
         with patch('timed_frames.time.monotonic', return_value=time.monotonic()+3):
             self.assertEqual(tracker.at(0), [])
