@@ -48,6 +48,12 @@ after an address change during an existing Windows session.
 
 ## Windows sign-in startup
 
+When the existing `MonaiCameraGuardian` task runs `start_gateway.vbs`,
+use the launcher beside the deployed `monai_guardian.pyw`. The launcher
+stays attached to the guardian and returns its exit code, allowing the
+task's configured restart policy to handle a failure. This path runs in the
+signed-in user's session and uses that user's existing camera credentials.
+
 Keep the existing bridge and MediaMTX startup entry enabled. The viewer tasks
 start independently of the feed and serve the player while the bridge connects.
 They run as the signed-in user and use the existing viewer Python environment.
