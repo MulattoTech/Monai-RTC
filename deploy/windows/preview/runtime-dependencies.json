@@ -1,0 +1,20 @@
+{
+  "python": {
+    "version": "3.14.11",
+    "url": "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip",
+    "sha256": "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964",
+    "executable": "python.exe"
+  },
+  "mediamtx": {
+    "version": "1.23.0",
+    "url": "https://github.com/bluenviron/mediamtx/releases/download/v1.23.0/mediamtx_v1.23.0_windows_amd64.zip",
+    "sha256": "4bd2a2d5347c9644faa1479aacfb6bd7d376870f4b27a60de829ac8d3c5a1534",
+    "executable": "mediamtx.exe"
+  },
+  "ffmpeg": {
+    "version": "8.1.1",
+    "url": "https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/ffmpeg-8.1.1-essentials_build.zip",
+    "sha256": "6f58ce889f59c311410f7d2b18895b33c03456463486f3b1ebc93d97a0f54541",
+    "executable": "ffmpeg-8.1.1-essentials_build/bin/ffmpeg.exe"
+  }
+}

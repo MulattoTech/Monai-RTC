@@ -18,7 +18,10 @@ FILES = (
     'web/icon-512.png', 'web/manifest.json', 'web/reader.js', 'web/recording.js', 'web/viewer-sw.js',
     'bridge/tuya-ipc-terminal/LICENSE',
 )
-PREVIEW_FILES = ('README.md', 'start_camera.ps1', 'mediamtx.yml', 'web/index.html')
+PREVIEW_FILES = (
+    'README.md', 'start_camera.ps1', 'mediamtx.yml', 'web/index.html',
+    'runtime-dependencies.json', 'runtime_paths.ps1', 'setup_runtime.ps1', 'start_runtime.ps1',
+)
 
 
 def main():
