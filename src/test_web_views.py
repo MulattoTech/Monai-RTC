@@ -562,8 +562,30 @@ class WebViews(unittest.TestCase):
                       const clip=document.querySelector('#clip');
                       return !clip.seeking && Math.abs(clip.currentTime - 0.65) < 0.15;
                     }""")
-                    page.get_by_role('button', name='Discard').click()
+                    save = page.get_by_role('link', name='Save clip')
+                    preview_url = save.get_attribute('href')
+                    page.evaluate("document.querySelector('#save-clip').addEventListener('click', "
+                                  "event => event.preventDefault(), {once:true})")
+                    save.click()
+                    page.get_by_role('button', name='Record', exact=True).click()
+                    self.assertEqual(page.locator('#save-clip').get_attribute('href'), preview_url)
+                    self.assertIn('before recording again', page.locator('#record-state').inner_text())
+                    with page.expect_download() as download:
+                        save.click()
+                    self.assertIsNone(download.value.failure())
+                    self.assertEqual(save.get_attribute('href'), preview_url)
+                    page.locator('#discard-clip').click()
                     self.assertFalse(page.locator('#save-clip').get_attribute('href'))
+
+                    page.get_by_role('button', name='Record', exact=True).click()
+                    page.get_by_role('button', name='Stop recording').wait_for()
+                    page.wait_for_timeout(900)
+                    page.evaluate("document.querySelector('#camera-video').dispatchEvent(new Event('monai-reset'))")
+                    page.wait_for_function("""()=>{
+                      const clip=document.querySelector('#clip');
+                      return clip.readyState >= 2 && Number.isFinite(clip.duration) && clip.duration > 0.3;
+                    }""")
+                    self.assertNotEqual(save.get_attribute('href'), preview_url)
             finally:
                 server.shutdown()
 

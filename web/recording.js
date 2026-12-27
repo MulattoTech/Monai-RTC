@@ -40,6 +40,10 @@
 
   button.addEventListener('click', () => {
     if (recorder) return stop();
+    if (clipURL) {
+      notice.textContent = 'Save a copy if needed, then discard this preview before recording again.';
+      return;
+    }
     if (video.paused || !video.videoWidth || !lastPaint || performance.now() - lastPaint > 1500) {
       notice.textContent = 'Wait for live video before recording.';
       return;
@@ -80,7 +84,7 @@
         save.href = clipURL;
         save.download = 'monai-' + new Date().toISOString().replace(/[:.]/g, '-') + '.' + extension;
         preview.parentElement.hidden = false;
-        notice.textContent = 'Save this clip before leaving or recording again.';
+        notice.textContent = 'Save this clip before leaving. Discard the preview when you’re done.';
       };
       // Finalize the clip in one chunk. Chromium's chunked WebM format can
       // omit the duration, making the preview and downloaded file harder to seek.
@@ -91,7 +95,6 @@
       notice.textContent = 'This browser could not start recording.';
       return;
     }
-    releaseClip();
     quality.disabled = true;
     button.textContent = 'Stop recording';
     notice.textContent = source.getAudioTracks().length
