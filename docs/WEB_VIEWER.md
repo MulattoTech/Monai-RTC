@@ -181,6 +181,9 @@ in a viewer with camera controls enabled. **Previous month** and **Next month**
 query the adjacent camera month directly. Select a returned date to see its clip
 ranges in the browser's time zone. Changing the month clears the previous
 results. An empty result and an unavailable camera return different messages.
+Use **Cancel read** to stop waiting in the browser. The camera may still finish
+the read it already received. Replies from canceled or timed-out reads do not
+replace the selected calendar or clip list.
 
 The Camera settings panel shows SD card status and capacity when the camera
 reports them. Recording and mode can be changed only when the bridge reports

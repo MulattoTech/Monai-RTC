@@ -236,6 +236,7 @@ body.player-expanded{overflow:hidden}
           <form id="recording-month-form" class="setting-form">
             <label class="time-field">Month<input id="recording-month" type="month" required min="0001-01" max="9999-12" pattern="[0-9]{4}-(0[1-9]|1[0-2])"></label>
             <button class="btn" type="submit">Read dates</button>
+            <button class="btn" type="button" id="recording-cancel" hidden>Cancel read</button>
           </form>
           <div class="row">
             <button class="btn" type="button" id="recording-previous">Previous month</button>
@@ -834,6 +835,7 @@ body.player-expanded{overflow:hidden}
       const dates = document.querySelector('#recording-dates');
       const monthStatus = document.querySelector('#recording-calendar-status');
       const monthButton = monthForm.querySelector('button[type="submit"]');
+      const cancelRead = document.querySelector('#recording-cancel');
       const previousMonth = document.querySelector('#recording-previous');
       const nextMonth = document.querySelector('#recording-next');
       const clipStatus = document.querySelector('#recording-clips-status');
@@ -841,8 +843,10 @@ body.player-expanded{overflow:hidden}
       const clipFormat = new Intl.DateTimeFormat(undefined, {
         month:'short', day:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit'
       });
+      let calendarRead = null;
       function calendarBusy(busy) {
         monthInput.disabled = busy;
+        cancelRead.hidden = !busy;
         monthButton.disabled = busy || !monthInput.checkValidity() || monthInput.value.startsWith('0000');
         previousMonth.disabled = monthButton.disabled || monthInput.value === '0001-01';
         nextMonth.disabled = monthButton.disabled || monthInput.value === '9999-12';
@@ -853,38 +857,69 @@ body.player-expanded{overflow:hidden}
         clipList.replaceChildren();
         clipStatus.textContent = '';
       }
-      async function readClips(day, label) {
-        if (monthButton.disabled) return;
+      function finishCalendarRead(request) {
+        if (calendarRead !== request) return;
+        clearTimeout(request.timer);
+        calendarRead = null;
+        calendarBusy(false);
+      }
+      function stopCalendarRead(message) {
+        const request = calendarRead;
+        if (!request) return;
+        request.controller.abort();
+        request.status.textContent = message;
+        finishCalendarRead(request);
+      }
+      cancelRead.addEventListener('click', () => stopCalendarRead('Stopped waiting for the camera reply.'));
+      window.addEventListener('pagehide', () => stopCalendarRead('Stopped waiting for the camera reply.'));
+      async function readCalendar(query, status, messages, render) {
+        const controller = new AbortController();
+        const request = {controller, status};
+        calendarRead = request;
+        request.timer = setTimeout(() => {
+          if (calendarRead === request) stopCalendarRead('The camera did not reply in time. Try again.');
+        }, 12000);
         calendarBusy(true);
-        clipList.replaceChildren();
-        clipStatus.textContent = 'Reading clips for ' + label + '…';
+        status.textContent = messages.waiting;
         try {
-          const response = await fetch('/api/recordings?day=' + encodeURIComponent(day), {cache:'no-store'});
+          const response = await fetch('/api/recordings?' + query, {cache:'no-store', signal: controller.signal});
+          if (calendarRead !== request) return;
           if (response.status === 409) {
-            clipStatus.textContent = 'Another camera command is running. Try again when it finishes.';
+            status.textContent = 'Another camera command is running. Try again when it finishes.';
             return;
           }
           if (!response.ok) throw new Error();
           const result = await response.json();
+          if (calendarRead === request) render(result);
+        } catch {
+          if (calendarRead === request) status.textContent = messages.unavailable;
+        } finally {
+          finishCalendarRead(request);
+        }
+      }
+      function readClips(day, label) {
+        if (calendarRead) return;
+        clipList.replaceChildren();
+        readCalendar('day=' + encodeURIComponent(day), clipStatus, {
+          waiting:'Reading clips for ' + label + '…',
+          unavailable:'The camera clip list is unavailable. Try again while the camera is connected.'
+        }, result => {
           if (result.day !== day || !Array.isArray(result.clips)) throw new Error();
+          const items = document.createDocumentFragment();
           for (const clip of result.clips) {
             const item = document.createElement('li');
             const start = new Date(clip.start * 1000), end = new Date(clip.end * 1000);
             item.textContent = clipFormat.formatRange
               ? clipFormat.formatRange(start, end)
               : clipFormat.format(start) + ' – ' + clipFormat.format(end);
-            clipList.append(item);
+            items.append(item);
           }
+          clipList.replaceChildren(items);
           const count = result.clips.length;
           clipStatus.textContent = count
             ? label + ' · ' + count + (count === 1 ? ' clip' : ' clips') + ' returned · ' + clipFormat.resolvedOptions().timeZone
             : 'No clips returned for ' + label + '.';
-        } catch {
-          clipList.replaceChildren();
-          clipStatus.textContent = 'The camera clip list is unavailable. Try again while the camera is connected.';
-        } finally {
-          calendarBusy(false);
-        }
+        });
       }
       const today = new Date();
       monthInput.value = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0');
@@ -895,22 +930,17 @@ body.player-expanded{overflow:hidden}
         monthStatus.textContent = '';
         calendarBusy(false);
       });
-      async function readMonth() {
+      function readMonth() {
         if (monthButton.disabled) return;
         const month = monthInput.value;
         clearCalendar();
-        calendarBusy(true);
-        monthStatus.textContent = 'Reading recording dates…';
-        try {
-          const response = await fetch('/api/recordings?month=' + encodeURIComponent(month), {cache:'no-store'});
-          if (response.status === 409) {
-            monthStatus.textContent = 'Another camera command is running. Try again when it finishes.';
-            return;
-          }
-          if (!response.ok) throw new Error();
-          const result = await response.json();
+        readCalendar('month=' + encodeURIComponent(month), monthStatus, {
+          waiting:'Reading recording dates…',
+          unavailable:'The camera calendar is unavailable. Try again while the camera is connected.'
+        }, result => {
           if (result.month !== month || !Array.isArray(result.days)) throw new Error();
           const format = new Intl.DateTimeFormat(undefined, {dateStyle:'medium'});
+          const items = document.createDocumentFragment();
           for (const day of result.days) {
             const date = month + '-' + String(day).padStart(2, '0');
             const label = format.format(new Date(date + 'T12:00:00'));
@@ -921,14 +951,11 @@ body.player-expanded{overflow:hidden}
             button.textContent = label;
             button.addEventListener('click', () => readClips(date, label));
             item.append(button);
-            dates.append(item);
+            items.append(item);
           }
+          dates.replaceChildren(items);
           monthStatus.textContent = result.days.length ? 'Dates with recordings' : 'No recordings this month.';
-        } catch {
-          monthStatus.textContent = 'The camera calendar is unavailable. Try again while the camera is connected.';
-        } finally {
-          calendarBusy(false);
-        }
+        });
       }
       monthForm.addEventListener('submit', event => {
         event.preventDefault();

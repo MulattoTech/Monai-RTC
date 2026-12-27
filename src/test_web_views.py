@@ -39,6 +39,53 @@ def serve_ready_camera(page):
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_calendar_cancel_and_timeout_ignore_obsolete_replies(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.camera_ip = '192.168.1.2'
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome') as browser:
+                    page = browser.new_page(locale='en-US', timezone_id='UTC')
+                    page.add_init_script("""(() => {
+                        const request = window.fetch;
+                        const timer = window.setTimeout;
+                        window.setTimeout = (fn, ms, ...args) => timer(fn, ms === 12000 && window.forceCalendarTimeout ? 100 : ms, ...args);
+                        window.fetch = (url, options) => {
+                            if (String(url) === '/api/recordings?day=2026-02-01') {
+                                return new Promise(resolve => {
+                                    window.lateCalendarReply = () => resolve(Response.json({day:'2026-02-01', clips:[]}));
+                                });
+                            }
+                            return request.call(window, url, options);
+                        };
+                    })();""")
+                    serve_ready_camera(page)
+                    page.route('**/api/recordings?month=2026-02', lambda route: route.fulfill(json={'month':'2026-02', 'days':[1, 2]}))
+                    page.route('**/api/recordings?day=2026-02-02', lambda route: route.fulfill(
+                        json={'day':'2026-02-02', 'clips':[{'start':1769990400, 'end':1769990460}]}))
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.locator('[data-panel="camera"]').click()
+                    page.get_by_text('SD card calendar', exact=True).click()
+                    page.locator('#recording-month').fill('2026-02')
+                    page.get_by_role('button', name='Read dates').click()
+                    page.get_by_role('button', name='Feb 1, 2026').click()
+                    page.get_by_role('button', name='Cancel read').click(timeout=3000)
+                    page.get_by_text('Stopped waiting for the camera reply.').wait_for()
+                    page.get_by_role('button', name='Feb 2, 2026').click()
+                    current = page.get_by_text('Feb 2, 2026 · 1 clip returned', exact=False)
+                    current.wait_for()
+                    page.evaluate('lateCalendarReply()')
+                    self.assertTrue(current.is_visible())
+                    self.assertEqual(page.locator('#recording-clips li').count(), 1)
+                    page.evaluate('window.forceCalendarTimeout = true')
+                    page.get_by_role('button', name='Feb 1, 2026').click()
+                    page.get_by_text('The camera did not reply in time. Try again.').wait_for()
+                    self.assertTrue(page.get_by_role('button', name='Read dates').is_enabled())
+                    self.assertEqual(page.locator('#recording-clips li').count(), 0)
+            finally:
+                server.shutdown()
+
     def test_touch_pinch_applies_a_fractional_crop_and_saves_it(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
