@@ -13,6 +13,8 @@ import threading
 import atexit
 import signal
 import re
+import logging
+from logging.handlers import RotatingFileHandler
 
 REPO_DIR = os.path.dirname(os.path.abspath(__file__))
 LOGS_DIR = os.path.join(REPO_DIR, "logs")
@@ -20,6 +22,8 @@ os.makedirs(LOGS_DIR, exist_ok=True)
 
 GUARDIAN_LOG = os.path.join(LOGS_DIR, "guardian.log")
 BRIDGE_LOG = os.path.join(LOGS_DIR, "bridge.log")
+BRIDGE_LOG_LIMIT = 5 * 1024 * 1024
+BRIDGE_LOG_BACKUPS = 2
 MEDIAMTX_LOG = os.path.join(LOGS_DIR, "mediamtx.log")
 
 MEDIAMTX_EXE = r"C:\Users\Dylan\AppData\Local\Microsoft\WinGet\Packages\bluenviron.mediamtx_Microsoft.Winget.Source_8wekyb3d8bbwe\mediamtx.exe"
@@ -48,6 +52,21 @@ def log(msg):
             f.write(entry)
     except Exception:
         pass
+
+def bridge_log_handler(path, limit=BRIDGE_LOG_LIMIT):
+    # Keep any oversized log from the pre-rotation guardian outside the backup
+    # chain. Its contents can still be used for post-outage troubleshooting.
+    if os.path.isfile(path) and os.path.getsize(path) > limit:
+        os.rename(path, f"{path}.archive-{time.time_ns()}")
+    return RotatingFileHandler(
+        path, maxBytes=limit, backupCount=BRIDGE_LOG_BACKUPS, encoding="utf-8", delay=True
+    )
+
+def drain_bridge_log(pipe, handler):
+    with pipe:
+        for chunk in iter(lambda: pipe.readline(16 * 1024), b""):
+            line = chunk.decode("utf-8", errors="replace").rstrip("\r\n")
+            handler.handle(logging.LogRecord("monai.bridge", logging.INFO, "", 0, line, (), None))
 
 def ensure_credentials():
     """Ensure required environment variables and Windows Credential Manager entries are populated."""
@@ -89,6 +108,7 @@ class CameraGuardian:
         self.restart_bridge_flag = False
         self.zc = None
         self._lock = threading.Lock()
+        self._bridge_log_handler = None
 
     def start_mdns_responder(self):
         """Broadcast mulattotechbox.local via mDNS/Zeroconf for iOS and Android phones."""
@@ -226,7 +246,11 @@ class CameraGuardian:
             return
         log(f"Starting Monai LAN Bridge targeting {self.camera_ip}...")
         try:
-            log_f = open(BRIDGE_LOG, "a", encoding="utf-8")
+            if self._bridge_log_handler is None:
+                try:
+                    self._bridge_log_handler = bridge_log_handler(BRIDGE_LOG)
+                except OSError as e:
+                    log(f"Bridge diagnostics unavailable: {e}")
             cmd = [
                 BRIDGE_EXE,
                 "rtsp", "lan-start",
@@ -239,10 +263,16 @@ class CameraGuardian:
             self.p_bridge = subprocess.Popen(
                 cmd,
                 cwd=REPO_DIR,
-                stdout=log_f,
+                stdout=subprocess.PIPE if self._bridge_log_handler else subprocess.DEVNULL,
                 stderr=subprocess.STDOUT,
                 creationflags=subprocess.CREATE_NO_WINDOW
             )
+            if self.p_bridge.stdout is not None:
+                threading.Thread(
+                    target=drain_bridge_log,
+                    args=(self.p_bridge.stdout, self._bridge_log_handler),
+                    daemon=True,
+                ).start()
             log(f"Monai Bridge started (PID {self.p_bridge.pid}).")
         except Exception as e:
             log(f"Failed to start Monai Bridge: {e}")
@@ -270,11 +300,18 @@ class CameraGuardian:
                     data = json.loads(resp.read().decode("utf-8"))
                     for item in data.get("items", []):
                         if item.get("name") == "MonaiBabyCamera":
-                            # online=True and bytesReceived > 0 indicate stream is active
-                            return item.get("online", False), item.get("bytesReceived", 0)
+                            # An online RTP listener can be idle. Older MediaMTX
+                            # versions only report online, without a ready flag.
+                            ready = item.get("ready", item.get("online"))
+                            count = item.get("bytesReceived", 0)
+                            if type(ready) is bool and type(count) is int and count >= 0:
+                                return ready, count
+                            return None
+                    return False, 0
         except Exception:
             pass
-        return False, 0
+        # An unavailable management API does not prove the feed has stopped.
+        return None
 
     def cleanup(self):
         self.running = False
@@ -301,7 +338,8 @@ class CameraGuardian:
         self.start_bridge()
 
         last_bytes = 0
-        stalled_cycles = 0
+        stalled_cycles = advancing_cycles = 0
+        restart_after = 6
 
         while self.running:
             try:
@@ -315,17 +353,21 @@ class CameraGuardian:
                         self.stop_bridge()
                         time.sleep(1)
                         self.start_bridge()
+                        last_bytes = stalled_cycles = advancing_cycles = 0
+                        restart_after = 6
                         continue
 
                 # 1. MediaMTX Health Check
                 if self.p_mediamtx is None or self.p_mediamtx.poll() is not None:
                     log("MediaMTX process not running! Resurrecting...")
                     self.start_mediamtx()
+                    last_bytes = stalled_cycles = advancing_cycles = 0
                 elif not self.is_port_open("127.0.0.1", 8554):
                     log("MediaMTX port 8554 unresponsive. Restarting MediaMTX...")
                     self.stop_mediamtx()
                     time.sleep(1)
                     self.start_mediamtx()
+                    last_bytes = stalled_cycles = advancing_cycles = 0
 
                 # 2. Bridge Process Health Check
                 if self.p_bridge is None or self.p_bridge.poll() is not None:
@@ -338,32 +380,36 @@ class CameraGuardian:
                         if new_ip:
                             self.camera_ip = new_ip
                     self.start_bridge()
-                    stalled_cycles = 0
+                    last_bytes = stalled_cycles = advancing_cycles = 0
                     continue
 
                 # 3. Stream Telemetry Check
-                online, current_bytes = self.check_stream_health()
-                if online:
-                    if current_bytes > last_bytes:
-                        # Active progress
-                        last_bytes = current_bytes
-                        stalled_cycles = 0
-                    else:
-                        stalled_cycles += 1
-                        if stalled_cycles >= 6:  # 30 seconds with 0 new bytes
-                            log("Stream stalled: 0 new bytes received in 30 seconds. Restarting bridge...")
-                            self.stop_bridge()
-                            time.sleep(2)
-                            self.start_bridge()
-                            stalled_cycles = 0
+                sample = self.check_stream_health()
+                if sample is None:
+                    stalled_cycles = advancing_cycles = 0
+                    continue
+                ready, current_bytes = sample
+                # MediaMTX resets its byte counter when a path is recreated.
+                # Compare adjacent observations, never a previous session's peak.
+                if ready and current_bytes > 0 and current_bytes != last_bytes:
+                    stalled_cycles = 0
+                    if advancing_cycles < 3:
+                        advancing_cycles += 1
+                    if advancing_cycles == 3:
+                        restart_after = 6
                 else:
+                    advancing_cycles = 0
                     stalled_cycles += 1
-                    if stalled_cycles >= 6:
-                        log("MonaiBabyCamera path offline in MediaMTX for 30s. Restarting bridge...")
-                        self.stop_bridge()
-                        time.sleep(2)
-                        self.start_bridge()
-                        stalled_cycles = 0
+                last_bytes = current_bytes if ready else 0
+                if stalled_cycles >= restart_after:
+                    log(f"No camera stream progress for {restart_after * 5}s. Restarting bridge...")
+                    # Let the native bridge's retry delays survive longer during a sustained outage.
+                    # Three advancing observations restore the usual 30-second watchdog.
+                    restart_after = min(24, restart_after * 2)
+                    self.stop_bridge()
+                    time.sleep(2)
+                    self.start_bridge()
+                    last_bytes = stalled_cycles = advancing_cycles = 0
 
             except Exception as e:
                 log(f"Exception in guardian main loop: {e}")
