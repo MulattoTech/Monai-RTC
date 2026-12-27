@@ -63,7 +63,7 @@ INTEGER_CHOICES = {
     'fenceSensitivity': ('Virtual fence sensitivity', {'1': 'Level 1', '2': 'Level 2', '3': 'Level 3'}),
     'faceMode': ('Face detection mode', {'0': 'After sleep', '1': 'All day'}),
 }
-CARD_STATES = {'1': 'Ready', '2': 'Card error', '3': 'Low space', '4': 'Formatting', '5': 'No card'}
+CARD_STATES = {'1': 'Ready', '2': 'Card error', '3': 'Low space', '4': 'Formatting', '5': 'No card', '7': 'Waiting for card'}
 CARD_CAPACITY = {'totalKB': 'SD card capacity', 'usedKB': 'SD card used', 'freeKB': 'SD card free'}
 POSITION_FIELDS = {'cameraPan': 'Reported pan position', 'cameraTilt': 'Reported tilt position'}
 READ_ONLY_SETTINGS = frozenset(('privacy', 'cardStatus', 'fenceEnabled', 'fencePolygon', 'sleepDetection', 'trackingActive', 'covered', 'missing', 'faceMode', *CARD_CAPACITY, *POSITION_FIELDS))

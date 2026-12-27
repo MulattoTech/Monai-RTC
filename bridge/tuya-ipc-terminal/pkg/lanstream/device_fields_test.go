@@ -66,7 +66,7 @@ func TestDeviceFieldsExcludeUnknownValuesAndKeepSiblings(t *testing.T) {
 			t.Fatal("invalid schedule accepted")
 		}
 	}
-	for _, bad := range []string{"0/0/0", "999/1200/200", "1234/private/1", "999/120/1200"} {
+	for _, bad := range []string{"0/0/0", "999/1200/200", "1234/private/1", "999/120/1200", "300|200/100", "300||100"} {
 		dp := devicePoints{}
 		dp["109"], _ = json.Marshal(bad)
 		if len(dp.values()) != 0 {
@@ -78,6 +78,35 @@ func TestDeviceFieldsExcludeUnknownValuesAndKeepSiblings(t *testing.T) {
 		if strings.Contains(string(encoded), "private") {
 			t.Fatal("a private value escaped")
 		}
+	}
+}
+
+func TestSDCardCapacityFollowsCurrentCardStatus(t *testing.T) {
+	device := &fakeLiveDevice{}
+	state := &cameraSettings{client: device}
+	state.update(json.RawMessage(`{"dps":{"109":"30000000 | 25000000 | 5000000","110":1}}`))
+	if state.values["totalKB"] != int64(30000000) || state.values["freeKB"] != int64(5000000) {
+		t.Fatalf("unexpected card capacity: %v", state.values)
+	}
+	state.mergeStatus(device, json.RawMessage(`{"dps":{"110":3}}`))
+	if state.values["freeKB"] != int64(5000000) {
+		t.Fatal("low space should retain readable card capacity")
+	}
+	state.mergeStatus(device, json.RawMessage(`{"dps":{"110":7}}`))
+	if len(state.values) != 1 || state.values["cardStatus"] != float64(7) {
+		t.Fatalf("loading card retained stale capacity: %v", state.values)
+	}
+	state.mergeStatus(device, json.RawMessage(`{"dps":{"109":"30000000|25000000|5000000"}}`))
+	if len(state.values) != 1 {
+		t.Fatal("standalone capacity update restored capacity while the card was unavailable")
+	}
+	state.update(json.RawMessage(`{"dps":{"109":"30000000|25000000|5000000","110":5}}`))
+	if len(state.values) != 1 || state.values["cardStatus"] != float64(5) {
+		t.Fatal("full device reply reported capacity from an unavailable card")
+	}
+	state.mergeStatus(device, json.RawMessage(`{"dps":{"109":"32000000|2000000|30000000","110":1}}`))
+	if state.values["totalKB"] != int64(32000000) || state.values["usedKB"] != int64(2000000) {
+		t.Fatalf("new card capacity unavailable: %v", state.values)
 	}
 }
 

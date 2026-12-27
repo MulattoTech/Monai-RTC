@@ -143,6 +143,7 @@ class PortalTests(unittest.TestCase):
             'values': fields | {'cardRecording': True, 'cardMode': 2},
         }))
         self.assertEqual(result['fields']['cardStatus']['choices']['1'], 'Ready')
+        self.assertEqual(result['fields']['cardStatus']['choices']['7'], 'Waiting for card')
         self.assertEqual(result['values'], fields | {'cardRecording': True})
         self.assertTrue(result['fields']['cardRecording']['editable'])
         for name, value in fields.items():

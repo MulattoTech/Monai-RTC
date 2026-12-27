@@ -92,6 +92,7 @@ func (s *cameraSettings) update(raw json.RawMessage) {
 
 func (s *cameraSettings) store(p devicePoints) {
 	s.values = p.values()
+	hideUnavailableCardCapacity(s.values)
 	s.fields = p.shape()
 	s.seen = time.Now().UTC()
 }
@@ -112,7 +113,17 @@ func (s *cameraSettings) mergeStatus(client liveDevice, raw json.RawMessage) {
 	for name, value := range values {
 		s.values[name] = value
 	}
+	hideUnavailableCardCapacity(s.values)
 	s.seen = time.Now().UTC()
+}
+
+func hideUnavailableCardCapacity(values map[string]any) {
+	status, reported := values["cardStatus"]
+	if reported && status != float64(1) && status != float64(3) {
+		delete(values, "totalKB")
+		delete(values, "usedKB")
+		delete(values, "freeKB")
+	}
 }
 
 func (s *cameraSettings) serve(w http.ResponseWriter) {

@@ -91,7 +91,7 @@ func (spec settingSpec) valid(value any) bool {
 			return false
 		}
 		if spec.kind == "card" {
-			return n >= 1 && n <= 5
+			return (n >= 1 && n <= 5) || n == 7
 		}
 		return n >= 0 && n <= 100
 	case "flag":
@@ -238,8 +238,18 @@ func (p devicePoints) values() map[string]any {
 		values["fencePolygon"] = polygon
 	}
 	var size string
-	if json.Unmarshal(p["109"], &size) == nil && storageSize.MatchString(size) {
-		parts := strings.Split(size, "/")
+	if json.Unmarshal(p["109"], &size) == nil {
+		delimiter := "/"
+		if strings.Contains(size, "|") {
+			delimiter = "|"
+		}
+		parts := strings.SplitN(size, delimiter, 4)
+		for i := range parts {
+			parts[i] = strings.TrimSpace(parts[i])
+		}
+		if len(parts) != 3 || !storageSize.MatchString(strings.Join(parts, "/")) {
+			return values
+		}
 		total, _ := strconv.ParseInt(parts[0], 10, 64)
 		used, _ := strconv.ParseInt(parts[1], 10, 64)
 		free, _ := strconv.ParseInt(parts[2], 10, 64)
