@@ -113,6 +113,10 @@ camera auto tracking, virtual fence enablement and face detection are shown
 when available. Their settings stay read-only here because Monai Baby updates
 several related fields together when changing those modes.
 
+If a camera command fails to return a reply, the bridge briefly waits for it
+before reconnecting. It does not repeat the command. Use **Read camera**
+after reconnecting to check the current value before trying another change.
+
 ## SD card information
 
 The portal can read card status through the bridge. The official app uses

@@ -211,7 +211,10 @@ func run(ctx context.Context, config Config, markStable func()) error {
 			return fmt.Errorf("camera signaling stopped during media: %w", err)
 		case <-ctx.Done():
 			return nil
-		case <-heartbeatTicker.C:
+		case now := <-heartbeatTicker.C:
+			if controls != nil && controls.ReplyOverdue(now) {
+				return errors.New("camera control reply did not arrive; reconnecting without replay")
+			}
 			log.Printf("LAN media counters: %+v", mediaBridge.Stats())
 			if err := session.SendHeartbeat(ctx, config.DeviceID); err != nil {
 				return fmt.Errorf("send camera heartbeat: %w", err)

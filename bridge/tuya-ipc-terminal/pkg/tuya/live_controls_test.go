@@ -75,6 +75,9 @@ func TestLiveControlLateReplyCannotCompleteNextRequest(t *testing.T) {
 	if _, err := controls.Query(ctx); err == nil {
 		t.Fatal("cancellation ignored")
 	}
+	if controls.ReplyOverdue(time.Now()) || !controls.ReplyOverdue(time.Now().Add(liveReplyDrainGrace)) {
+		t.Fatal("unanswered query did not receive a bounded drain period")
+	}
 	timeout, end := context.WithTimeout(context.Background(), time.Second)
 	defer end()
 	if _, err := controls.Query(timeout); err == nil || timeout.Err() != nil {
@@ -82,6 +85,9 @@ func TestLiveControlLateReplyCannotCompleteNextRequest(t *testing.T) {
 	}
 	if !controls.accept(lanFrame{Command: lanCmdDPQuery, Payload: []byte{0, 0, 0, 0, '{', '}'}}) {
 		t.Fatal("late response not consumed")
+	}
+	if controls.ReplyOverdue(time.Now().Add(liveReplyDrainGrace)) {
+		t.Fatal("drained late reply still triggers a reconnect")
 	}
 	stop()
 	if _, err := controls.Query(timeout); err == nil || timeout.Err() != nil {

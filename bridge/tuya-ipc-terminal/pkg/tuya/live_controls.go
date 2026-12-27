@@ -22,7 +22,10 @@ type liveReply struct {
 	command   uint32
 	remaining int
 	frames    chan lanFrame
+	drainBy   time.Time
 }
+
+const liveReplyDrainGrace = 4 * time.Second
 
 // LiveControls must be called once, after negotiation and before ReadIPC302 starts.
 func (s *Lan302Session) LiveControls(ctx context.Context) *LiveDeviceControls {
@@ -71,6 +74,22 @@ func (c *LiveDeviceControls) receive(ctx context.Context, op *liveReply) ([]byte
 	}
 }
 
+func (c *LiveDeviceControls) allowLateReply(op *liveReply) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pending == op {
+		op.drainBy = time.Now().Add(liveReplyDrainGrace)
+	}
+}
+
+// ReplyOverdue tells the bridge to replace this session instead of discarding
+// an outstanding reply, which could then be mistaken for a later command.
+func (c *LiveDeviceControls) ReplyOverdue(now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pending != nil && !c.pending.drainBy.IsZero() && !now.Before(c.pending.drainBy)
+}
+
 func (c *LiveDeviceControls) request(ctx context.Context, cmd uint32, data []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 1800*time.Millisecond)
 	defer cancel()
@@ -78,6 +97,7 @@ func (c *LiveDeviceControls) request(ctx context.Context, cmd uint32, data []byt
 	if err != nil {
 		return nil, err
 	}
+	defer c.allowLateReply(op)
 	if err = c.session.writeCommand(ctx, cmd, data); err != nil {
 		return nil, err
 	}
@@ -107,6 +127,7 @@ func (c *LiveDeviceControls) Nudge(ctx context.Context, direction string) error 
 	if err != nil {
 		return err
 	}
+	defer c.allowLateReply(op)
 	send := func(step context.Context, id string, v any) error {
 		data, e := BuildLanDPControl(id, v)
 		if e != nil {
