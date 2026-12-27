@@ -14,6 +14,22 @@ The default process rejects forwarded requests. Never publish this port, the raw
 For optional local controls, append `--camera-ip <private-camera-ip> --binary <path-to-tuya-ipc-terminal.exe>`.
 Use the 127.0.0.1 URL. A direction sends one 150 ms native PTZ nudge. Changing camera clarity affects all viewers. A successful request only means the bridge accepted it. Check the decoded resolution afterwards. The browser quality selector switches relays without changing camera configuration.
 
+## Home-network viewing
+
+Start a separate process bound to the host's Wi-Fi or Ethernet address. Supply
+the home subnet and use the address from a second device on that subnet.
+
+```powershell
+./start_viewer.ps1 -LanAddress <lan-ipv4> -LanNetwork <home-subnet-cidr>
+```
+
+The player is available at `http://<lan-ipv4>:8767/` without sign-in.
+Use a DHCP reservation or static address to keep the URL stable. The listener
+accepts direct viewing requests from that subnet and rejects camera commands,
+settings requests and forwarded traffic. Keep port 8767 on the home LAN.
+The sign-in link leads to the separate Cloudflare Access viewer. Remote camera
+controls are pending.
+
 ## Viewer controls
 
 - **View** switches between the whole room and a digital close-up. Drag while zoomed and use Save current for up to six named crops held in local browser storage. These positions do not move the camera.

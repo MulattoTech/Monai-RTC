@@ -24,6 +24,12 @@ FRAME_ROUTE = re.compile(r'/api/frames/([a-f0-9]{32})\?at=(\d{1,11})')
 MAX_AGE = 0.45
 WHEP_PATH = re.compile(r'/(MonaiBabyCameraBrowser|MonaiBabyCamera480)/whep(?:/([a-zA-Z0-9_-]{1,128}))?')
 REMOTE_HOST = 'babycam.m-techlabs.com'
+LAN_RANGES = tuple(map(ipaddress.IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
+VIEWER_PATHS = frozenset((
+    '/camera.html', '/icon-192.png', '/icon-512.png', '/manifest.json',
+    '/reader.js', '/detections.js', '/recording.js',
+    '/live/MonaiBabyCameraBrowser.mp4', '/live/MonaiBabyCamera480.mp4',
+))
 
 
 class Access:
@@ -193,6 +199,17 @@ class Portal(BaseHTTPRequestHandler):
             return False
         port = self.server.server_port
         self.expires = None
+        lan = getattr(self.server, 'lan_network', None)
+        if lan is not None:
+            expected = f'{self.server.server_address[0]}:{port}'
+            if (self.command == 'GET' and self.headers.get_all('Host') == [expected]
+                    and ipaddress.IPv4Address(self.client_address[0]) in lan
+                    and (self.headers.get('Sec-Fetch-Site') != 'cross-site'
+                         or self.headers.get('Sec-Fetch-Mode') == 'navigate')
+                    and not any(k.lower().startswith(('cf-', 'x-forwarded-', 'forwarded'))
+                                for k in self.headers)):
+                return True
+            return self.deny()
         access = getattr(self.server, 'access', None)
         if access:
             if (self.headers.get_all('Host') == [REMOTE_HOST] and self.command == 'GET'
@@ -368,12 +385,11 @@ class Portal(BaseHTTPRequestHandler):
     def do_GET(self):
         path, _, query = self.path.partition('?')
         frames = FRAME_ROUTE.fullmatch(self.path)
-        if self.expires:
+        lan_view = getattr(self.server, 'lan_network', None) is not None
+        if self.expires or lan_view:
             if path in ('/', '/index.html'):
                 path = '/camera.html'
-            if not frames and path not in ('/camera.html', '/icon-192.png', '/icon-512.png', '/manifest.json',
-                            '/reader.js', '/detections.js', '/recording.js',
-                            '/live/MonaiBabyCameraBrowser.mp4', '/live/MonaiBabyCamera480.mp4'):
+            if not frames and path not in VIEWER_PATHS:
                 self.send_error(404)
                 return
         stream = re.fullmatch(r'/live/(MonaiBabyCameraBrowser|MonaiBabyCamera480)\.mp4', path)
@@ -438,8 +454,10 @@ class Portal(BaseHTTPRequestHandler):
                     body = body.replace(b'<html lang="en" ', b'<html lang="en" data-timed ')
                 if self.local_controls():
                     body = body.replace(b'data-local-gateway>', b'data-local-gateway data-controls>')
-                if self.expires:
+                if self.expires or lan_view:
                     body = body.replace(b'data-local-gateway>', b'data-local-gateway data-buffered-only>')
+                if lan_view:
+                    body = body.replace(b'data-buffered-only>', b'data-buffered-only data-lan-view>')
         self.send_response(200)
         self.send_header('Content-Type', mime)
         self.send_header('Cache-Control', 'no-store')
@@ -457,8 +475,19 @@ def main():
     parser.add_argument('--camera-ip', type=ipaddress.IPv4Address,
                         help='Enable direct loopback-only camera controls for this LAN address')
     parser.add_argument('--binary', type=Path, default=WEB.parent / 'bridge/tuya-ipc-terminal/tuya-ipc-terminal.exe')
+    parser.add_argument('--lan-address', type=ipaddress.IPv4Address)
+    parser.add_argument('--lan-network', type=ipaddress.IPv4Network)
     args = parser.parse_args()
-    with ThreadingHTTPServer(('127.0.0.1', args.port), Portal) as server:
+    if args.lan_address is not None or args.lan_network is not None:
+        if (args.lan_address is None or args.lan_network is None
+                or not any(args.lan_network.subnet_of(block) for block in LAN_RANGES)
+                or args.lan_address not in args.lan_network
+                or args.access_team is not None or args.access_audience is not None
+                or args.camera_ip is not None):
+            parser.error('LAN viewing requires a private IPv4 address and its subnet, without controls or Access options.')
+    bind = str(args.lan_address) if args.lan_address is not None else '127.0.0.1'
+    with ThreadingHTTPServer((bind, args.port), Portal) as server:
+        server.lan_network = args.lan_network
         if args.access_team is not None or args.access_audience is not None:
             if not args.access_team or not args.access_audience or args.camera_ip:
                 parser.error('Use both Access arguments on a separate viewer without controls.')
@@ -470,7 +499,7 @@ def main():
             server.binary = str(args.binary.resolve())
             server.control_lock = threading.Lock()
         server.metadata = Metadata(find_media_tool('ffmpeg'))
-        print(f'http://127.0.0.1:{server.server_port}/camera.html', flush=True)
+        print(f'http://{bind}:{server.server_port}/camera.html', flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

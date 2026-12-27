@@ -1,4 +1,5 @@
 import http.client
+import ipaddress
 import threading
 import time
 import unittest
@@ -43,6 +44,37 @@ class OriginTests(unittest.TestCase):
                 for path in ('/api/detections', '/api/settings', '/qrcode.png', '/live/other.mp4'):
                     self.assertEqual(request(path, Host=REMOTE_HOST)[0], 404)
                 self.assertEqual(request('/api/control', 'POST', Host=REMOTE_HOST)[0], 403)
+            finally:
+                server.shutdown()
+
+    def test_lan_view_is_read_only_and_rejects_proxy_and_foreign_origin(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
+            server.lan_network = ipaddress.IPv4Network('127.0.0.0/8')
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+
+            def request(path='/', method='GET', **headers):
+                client = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=3)
+                try:
+                    client.request(method, path, headers=headers)
+                    response = client.getresponse()
+                    return response.status, response.read()
+                finally:
+                    client.close()
+
+            try:
+                status, body = request()
+                self.assertEqual(status, 200)
+                self.assertIn(b'data-lan-view', body)
+                self.assertNotIn(b'data-controls', next(line for line in body.splitlines() if line.startswith(b'<html ')))
+                self.assertEqual(request('/api/settings')[0], 404)
+                self.assertEqual(request('/api/detections')[0], 404)
+                self.assertEqual(request('/api/control', 'POST')[0], 403)
+                self.assertEqual(request('/MonaiBabyCameraBrowser/whep', 'OPTIONS')[0], 403)
+                self.assertEqual(request(Host=REMOTE_HOST)[0], 403)
+                self.assertEqual(request(Forwarded='for=127.0.0.1')[0], 403)
+                self.assertEqual(request(**{'Sec-Fetch-Site': 'cross-site'})[0], 403)
+                server.lan_network = ipaddress.IPv4Network('192.168.1.0/24')
+                self.assertEqual(request()[0], 403)
             finally:
                 server.shutdown()
 

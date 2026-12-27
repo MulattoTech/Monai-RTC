@@ -395,6 +395,12 @@ section[aria-label]{padding:12px}
     if (document.documentElement.hasAttribute('data-buffered-only')) {
       transport.value = 'http';
       document.querySelector('.back-btn').hidden = true;
+      if (document.documentElement.hasAttribute('data-lan-view')) {
+        const link = document.querySelector('.back-btn');
+        link.href = 'https://babycam.m-techlabs.com/';
+        link.textContent = 'Sign in';
+        link.hidden = false;
+      }
     } else if (sameOrigin) {
       transport.hidden = false;
       if (localStorage.getItem('monai-delivery') === 'http') transport.value = 'http';
