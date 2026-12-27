@@ -1,11 +1,11 @@
 {
-  "name": "Satele's Baby Monitor",
+  "name": "Monai Monitor",
   "short_name": "BabyCam",
-  "description": "Live Monai Baby Camera LAN WebRTC Stream",
+  "description": "Private Monai camera viewer",
   "start_url": "/camera.html",
   "scope": "/",
   "display": "standalone",
-  "orientation": "landscape-primary",
+  "orientation": "any",
   "background_color": "#090d16",
   "theme_color": "#090d16",
   "icons": [

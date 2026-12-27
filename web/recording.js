@@ -1,0 +1,104 @@
+(() => {
+  const video = document.querySelector('#camera-video');
+  const button = document.querySelector('#record-btn');
+  const notice = document.querySelector('#record-state');
+  const preview = document.querySelector('#clip');
+  const save = document.querySelector('#save-clip');
+  const quality = document.querySelector('#quality');
+  let recorder;
+  let clipURL;
+  let limit;
+  let lastPaint = 0;
+
+  if (!window.MediaRecorder) {
+    button.disabled = true;
+    notice.textContent = 'Recording is unavailable in this browser.';
+    return;
+  }
+
+  function stop() {
+    if (recorder?.state === 'recording') {
+      recorder.stop();
+      button.disabled = true;
+      notice.textContent = 'Preparing clip…';
+    }
+  }
+
+  function releaseClip() {
+    preview.pause();
+    preview.removeAttribute('src');
+    preview.load();
+    save.removeAttribute('href');
+    preview.parentElement.hidden = true;
+    if (clipURL) URL.revokeObjectURL(clipURL);
+    clipURL = null;
+  }
+
+  function paint() {
+    lastPaint = performance.now();
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(paint);
+  }
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(paint);
+  else video.addEventListener('timeupdate', paint);
+
+  button.addEventListener('click', () => {
+    if (recorder) return stop();
+    const source = video.srcObject;
+    if (!source?.active || video.paused || !video.videoWidth || !lastPaint ||
+        performance.now() - lastPaint > 1500) {
+      notice.textContent = 'Wait for live video before recording.';
+      return;
+    }
+    const chunks = [];
+    let failed = false;
+    try {
+      recorder = new MediaRecorder(source);
+      recorder.ondataavailable = event => {
+        if (event.data.size) chunks.push(event.data);
+      };
+      recorder.onerror = () => { failed = true; };
+      recorder.onstop = () => {
+        clearTimeout(limit);
+        quality.disabled = false;
+        button.disabled = false;
+        button.textContent = 'Record';
+        recorder = null;
+        if (failed || !chunks.length) {
+          notice.textContent = 'The browser could not finish this clip.';
+          return;
+        }
+        const type = chunks[0].type;
+        const extension = type.includes('mp4') ? 'mp4' : 'webm';
+        clipURL = URL.createObjectURL(new Blob(chunks, {type}));
+        preview.src = clipURL;
+        save.href = clipURL;
+        save.download = 'monai-' + new Date().toISOString().replace(/[:.]/g, '-') + '.' + extension;
+        preview.parentElement.hidden = false;
+        notice.textContent = 'Save this clip before leaving or recording again.';
+      };
+      recorder.start(1000);
+    } catch {
+      recorder = null;
+      notice.textContent = 'This browser could not start recording.';
+      return;
+    }
+    releaseClip();
+    quality.disabled = true;
+    button.textContent = 'Stop recording';
+    notice.textContent = source.getAudioTracks().length
+      ? 'Recording video and camera audio locally · 5 min limit'
+      : 'Recording silent video locally · 5 min limit';
+    limit = setTimeout(stop, 300000);
+  });
+  document.querySelector('#discard-clip').addEventListener('click', () => {
+    releaseClip();
+    notice.textContent = '';
+  });
+  for (const event of ['monai-reset', 'emptied', 'ended', 'error', 'pause']) {
+    video.addEventListener(event, () => {
+      lastPaint = 0;
+      stop();
+    });
+  }
+  window.addEventListener('pagehide', stop);
+})();

@@ -1,0 +1,87 @@
+import io
+import http.client
+import threading
+import unittest
+from unittest.mock import patch
+
+from web_portal import Metadata, Portal, ThreadingHTTPServer, parse_boxes, prefix_units
+
+
+def user_data(text):
+    payload = bytes(range(16)) + text + b'\0'
+    return bytes([5, len(payload)]) + payload
+
+
+class PortalTests(unittest.TestCase):
+    def test_local_controls(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            server.binary = 'bridge.exe'
+            server.control_lock = threading.Lock()
+            headers = {'X-Monai-Control': 'local', 'Content-Type': 'application/json',
+                       'Origin': f'http://127.0.0.1:{server.server_port}'}
+
+            def post(body, **extra):
+                client = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=3)
+                try:
+                    client.request('POST', '/api/control', body, headers | extra)
+                    return client.getresponse().status
+                finally:
+                    client.close()
+
+            try:
+                with patch('web_portal.subprocess.run') as invoke, patch('web_portal.camera_environment', return_value={}):
+                    self.assertEqual(post('"left"'), 403)
+                    server.camera_ip = '192.168.1.2'
+                    self.assertEqual(post('"left"', Origin='https://example.org'), 403)
+                    self.assertEqual(post('"left"', **{'CF-Ray': 'fixture'}), 403)
+                    self.assertEqual(post('"invalid"'), 400)
+                    with server.control_lock:
+                        self.assertEqual(post('"up"'), 409)
+                    invoke.assert_not_called()
+                    invoke.return_value.returncode = 0
+                    self.assertEqual(post('"left"'), 204)
+                    self.assertEqual(invoke.call_args.args[0][-4:], ['--value', '6', '--duration', '150ms'])
+                    invoke.return_value.returncode = 1
+                    self.assertEqual(post('"up"'), 502)
+                with patch('web_portal.urllib.request.urlopen') as send:
+                    send.return_value.__enter__.return_value.status = 202
+                    self.assertEqual(post('"8"'), 202)
+                    self.assertEqual(send.call_args.args[0].data, b'{"clarity": 8}')
+            finally:
+                server.shutdown()
+
+    def test_sei_format_and_class_boundary(self):
+        header = b'\x4e\x01'
+        green = user_data(b'0,3:120,350;7000,6900')
+        second = user_data(b'0,3:400,650;7200,8900')
+        self.assertEqual(parse_boxes(header + green + second + b'\x80'),
+                         [[120, 350, 7000, 6900], [400, 650, 7200, 8900]])
+        for payload in (b'', b'1,3:120,350;7000,6900', b'0,3:400,350;200,500',
+                        b'0,3:400,350;7500,10001', b'0,3:400,350;7500,'):
+            self.assertEqual(parse_boxes(header + user_data(payload) + b'\x80'), [])
+        self.assertEqual(parse_boxes(header + green[:-3] + b'\x80'), [])
+
+    def test_fragmented_annex_b_and_clear(self):
+        class ShortReads(io.BytesIO):
+            def read1(self, size):
+                return self.read(3)
+
+        frame = b'\x4e\x01' + user_data(b'0,3:400,350;7500,8000') + b'\x80'
+        clear = b'\x4e\x01' + user_data(b'') + b'\x80'
+        pipe = ShortReads(b'\0\0\0\1' + frame + b'\0\0\1' + clear + b'\0\0\0\1')
+        self.assertEqual([parse_boxes(nal) for nal in prefix_units(pipe)],
+                         [[[400, 350, 7500, 8000]], []])
+
+    def test_expiry(self):
+        state = Metadata('unused')
+        state.stopping.set()
+        state.frame = (100, [[400, 350, 7500, 8000]])
+        with patch('web_portal.time.monotonic', return_value=100.1):
+            self.assertTrue(state.read()['boxes'])
+        with patch('web_portal.time.monotonic', return_value=100.5):
+            self.assertEqual(state.read()['boxes'], [])
+
+
+if __name__ == '__main__':
+    unittest.main()

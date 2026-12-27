@@ -11,6 +11,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#090d16">
   <script src="/reader.js"></script>
+  <script src="/detections.js" defer></script>
   <style>
     :root {
       --bg: #090d16;
@@ -101,6 +102,16 @@
       padding-top: 56.25%; /* 16:9 Aspect Ratio */
       background: #000;
     }
+    .video-wrapper { overflow: hidden; }
+    .camera-plane { position: absolute; inset: 0; }
+    .control-actions select { color-scheme: dark; }
+    #box-state:empty { display: none; }
+    #status:not([data-live]), #status-badge:not([data-live]) {
+      background: #202b3c; color: #cbd5e1; border-color: #475569;
+    }
+    #status-badge:not([data-live]) .dot { background: currentColor; animation: none; }
+    body:has(:fullscreen) { padding: 0; }
+    .control-actions input { accent-color: var(--primary); width: 1.15rem; height: 1.15rem; }
     .video-wrapper video {
       position: absolute;
       top: 0;
@@ -219,6 +230,12 @@
       border-radius: 0;
     }
     .player-card:fullscreen .video-wrapper { flex: 1; padding: 0; }
+    @media (orientation: landscape) and (max-height: 500px) {
+      :fullscreen .controls { padding: .35rem; gap: .25rem; }
+      :fullscreen .controls-left { display: none; }
+      :fullscreen .control-actions { flex-wrap: nowrap; overflow-x: auto; width: 100%; }
+      :fullscreen .control-actions > * { flex-shrink: 0; white-space: nowrap; }
+    }
     @media (max-width: 640px) {
       body {
         padding: max(0.75rem, env(safe-area-inset-top))
@@ -256,7 +273,9 @@
     <!-- Live Video Player -->
     <div class="player-card">
       <div class="video-wrapper">
-        <video id="camera-video" autoplay muted playsinline controls style="object-fit:contain"></video>
+        <div class="camera-plane">
+          <video id="camera-video" autoplay muted playsinline controls style="object-fit:contain"></video>
+        </div>
       </div>
       <div class="controls">
         <div class="controls-left">
@@ -264,7 +283,10 @@
           <span>&bull;</span>
           <span id="detail-msg">WebRTC · Low Latency</span>
         </div>
+        <span id="box-state" role="status" style="font-size: .85rem; color: var(--muted)"></span>
         <div class="control-actions">
+          <label class="btn"><input type="checkbox" id="show-baby" checked> Baby box</label>
+          <button type="button" class="btn" id="zoom-btn" aria-label="Digital zoom">Zoom 1×</button>
           <select id="quality" class="btn" aria-label="Stream quality">
             <option value="MonaiBabyCameraBrowser">Full Resolution (HD/4K)</option>
             <option value="MonaiBabyCamera480">480p · Low Bandwidth</option>
@@ -329,11 +351,20 @@
     const statusText = document.getElementById('status-text');
     const resolution = document.getElementById('resolution');
     const quality = document.getElementById('quality');
+    const zoomButton = document.getElementById('zoom-btn');
+    let zoom = 1;
+    zoomButton.addEventListener('click', () => {
+      zoom = zoom === 4 ? 1 : zoom * 2;
+      video.parentElement.style.transform = 'scale(' + zoom + ')';
+      zoomButton.textContent = 'Zoom ' + zoom + '×';
+    });
     const muteBtn = document.getElementById('mute-btn');
     const detailMsg = document.getElementById('detail-msg');
 
     const host = window.location.hostname || '192.168.1.243';
-    let base = `${window.location.protocol}//${host}:9889`;
+    const sameOrigin = document.documentElement.hasAttribute('data-local-gateway');
+    if (sameOrigin) document.querySelector('.cards-container')?.remove();
+    let base = sameOrigin ? window.location.origin : `${window.location.protocol}//${host}:9889`;
     let reader, lastFrameAt = 0, generation = 0;
 
     const savedQuality = localStorage.getItem('monai-view-quality');
@@ -342,6 +373,7 @@
     }
 
     function setStatus(text, detail = '') {
+      document.querySelector('#status, #status-badge').toggleAttribute('data-live', text === 'LIVE');
       statusText.textContent = text;
       if (detail) detailMsg.textContent = detail;
     }
@@ -354,11 +386,18 @@
       }
     }
 
+    video.addEventListener('volumechange', () => {
+      muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
+    });
+    video.addEventListener('pause', () => {
+      if (video.srcObject) setStatus('PAUSED', 'Tap play to resume.');
+    });
     function frameSeen() {
+      if (video.paused || !video.srcObject || video.readyState < 2) return;
       lastFrameAt = Date.now();
       if (video.videoWidth) {
         resolution.textContent = `${video.videoWidth} × ${video.videoHeight}`;
-        setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? '480p low bandwidth' : 'Full HD · Ultra-low latency');
+        setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? '480p low bandwidth' : 'Full camera feed');
       }
     }
 
@@ -373,17 +412,22 @@
     video.addEventListener('error', () => setStatus('ERROR', 'Playback failed. Trying reconnect…'));
 
     setInterval(() => {
-      if (lastFrameAt && Date.now() - lastFrameAt > 9000) reloadStream();
+      if (!video.paused && lastFrameAt && Date.now() - lastFrameAt > 9000) reloadStream();
     }, 1500);
 
     function reloadStream() {
       const current = ++generation;
       if (reader) reader.close();
+      video.dispatchEvent(new Event('monai-reset'));
       video.srcObject = null;
       lastFrameAt = 0;
       resolution.textContent = 'Negotiating…';
       setStatus('CONNECTING', 'Establishing WebRTC session…');
 
+      if (!window.MediaMTXWebRTCReader && sameOrigin) {
+        setStatus('OFFLINE', 'Player unavailable. Reload the page.');
+        return;
+      }
       if (!window.MediaMTXWebRTCReader) {
         loadReaderScript(() => reloadStream());
         return;
@@ -392,13 +436,15 @@
       reader = new MediaMTXWebRTCReader({
         url: `${base}/${quality.value}/whep`,
         onError: error => {
-          if (current === generation) setStatus('RECONNECTING', error);
+          if (current !== generation) return;
+          video.dispatchEvent(new Event('monai-reset'));
+          setStatus('RECONNECTING', error);
         },
         onTrack: event => {
           if (current !== generation) return;
           video.srcObject = event.streams[0] || new MediaStream([event.track]);
           video.play().catch(error => {
-            if (current === generation) setStatus('LIVE (MUTED)', 'Tap Unmute for audio');
+            if (current === generation) setStatus('PAUSED', 'Tap play to start video');
           });
         },
       });
@@ -441,7 +487,7 @@
       script.onload = onSuccess;
       script.onerror = () => {
         // Fallback to IP address if hostname lookup failed on mobile
-        if (!base.includes('192.168.1.243')) {
+        if (!sameOrigin && !base.includes('192.168.1.243')) {
           base = `${window.location.protocol}//192.168.1.243:9889`;
           const fallbackScript = document.createElement('script');
           fallbackScript.src = `${base}/reader.js`;
@@ -457,6 +503,9 @@
 
     reloadStream();
     window.addEventListener('pagehide', () => reader?.close());
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) reloadStream();
+    });
   </script>
 
 </body>

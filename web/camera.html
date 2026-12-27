@@ -13,7 +13,10 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#090d16">
   <script src="/reader.js"></script>
+  <script src="/detections.js" defer></script>
+  <script src="/recording.js" defer></script>
   <style>
+    [hidden] { display: none !important; }
     :root {
       --bg: #090d16;
       --card: #111827;
@@ -109,6 +112,16 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
       padding-top: 56.25%; /* 16:9 Aspect Ratio */
       background: #000;
     }
+    .video-wrapper { overflow: hidden; }
+    .camera-plane { position: absolute; inset: 0; }
+    .control-actions select { color-scheme: dark; }
+    #box-state:empty { display: none; }
+    #status:not([data-live]), #status-badge:not([data-live]) {
+      background: #202b3c; color: #cbd5e1; border-color: #475569;
+    }
+    #status-badge:not([data-live]) .dot { background: currentColor; animation: none; }
+    body:has(:fullscreen) { padding: 0; }
+    .control-actions input { accent-color: var(--primary); width: 1.15rem; height: 1.15rem; }
     .video-wrapper video {
       position: absolute;
       top: 0;
@@ -187,6 +200,12 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
       border-radius: 0;
     }
     .player-container:fullscreen .video-wrapper { flex: 1; padding: 0; }
+    @media (orientation: landscape) and (max-height: 500px) {
+      :fullscreen .controls { padding: .35rem; gap: .25rem; }
+      :fullscreen .controls-left { display: none; }
+      :fullscreen .control-actions { flex-wrap: nowrap; overflow-x: auto; width: 100%; }
+      :fullscreen .control-actions > * { flex-shrink: 0; white-space: nowrap; }
+    }
     @media (max-width: 640px) {
       body {
         padding-left: env(safe-area-inset-left);
@@ -215,7 +234,7 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
   <header>
     <div class="brand">
       <a href="/" class="back-btn">&#8592; Portal</a>
-      <span>👶 Satele's Monai Monitor</span>
+      <span>Monai Monitor</span>
       <span class="status-pill" id="status">CONNECTING</span>
     </div>
     <div>
@@ -226,7 +245,9 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
   <main>
     <div class="player-container">
       <div class="video-wrapper">
-        <video id="camera-video" autoplay muted playsinline controls style="object-fit:contain"></video>
+        <div class="camera-plane">
+          <video id="camera-video" autoplay muted playsinline controls style="object-fit:contain"></video>
+        </div>
       </div>
       <div class="controls">
         <div class="controls-left">
@@ -234,19 +255,52 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
           <span>&bull;</span>
           <span id="message" role="status">Connecting to the camera…</span>
         </div>
+        <span id="box-state" role="status" style="font-size: .85rem; color: var(--muted)"></span>
         <div class="control-actions">
+          <label class="btn"><input type="checkbox" id="show-baby" checked> Baby box</label>
+          <button type="button" class="btn" id="zoom-btn" aria-label="Digital zoom">Zoom 1×</button>
+          <select hidden id="transport" class="btn" aria-label="Video delivery">
+            <option value="rtc">WebRTC · Low delay</option>
+            <option value="http">HTTP · Buffered</option>
+          </select>
           <select id="quality" class="btn" aria-label="Stream quality">
             <option value="MonaiBabyCameraBrowser">Full Resolution (HD/4K)</option>
             <option value="MonaiBabyCamera480">480p · Low Bandwidth</option>
           </select>
           <button class="btn" onclick="toggleMute()" id="mute-btn">🔊 Unmute</button>
           <button class="btn" type="button" id="snapshot-btn">Snapshot</button>
+          <button class="btn" id="record-btn" type="button" title="Includes camera audio when available">Record</button>
           <button class="btn" onclick="toggleFullScreen()">⛶ Fullscreen</button>
           <button class="btn" onclick="reloadStream()">↻ Reconnect</button>
         </div>
+        <p class="capture-message" id="record-state" role="status"></p>
         <p class="capture-message" id="capture-message" role="status"></p>
       </div>
     </div>
+
+    <section hidden aria-label="Local recording" style="width:min(100%, 720px)">
+      <video id="clip" playsinline controls style="width:100%;max-height:45vh"></video>
+      <a class="btn" id="save-clip">Save clip</a>
+      <button type="button" class="btn" id="discard-clip">Discard</button>
+    </section>
+    <details id="camera-controls" hidden style="width:min(100%, 720px)">
+      <summary style="padding: .85rem; cursor: pointer">Camera controls</summary>
+      <div class="controls">
+        <div class="control-actions">
+          <button class="btn" data-action="left">Left</button>
+          <button class="btn" data-action="up">Up</button>
+          <button class="btn" data-action="down">Down</button>
+          <button class="btn" data-action="right">Right</button>
+        </div>
+        <p>Changing camera quality reconnects all viewers.</p>
+        <div class="control-actions">
+          <button class="btn" data-action="2">480p</button>
+          <button class="btn" data-action="4">1080p</button>
+          <button class="btn" data-action="8">4K</button>
+        </div>
+        <p id="control-result" role="status"></p>
+      </div>
+    </details>
 
     <div class="network-bar">
       📱 Phone / Tablet Access: <a href="http://192.168.1.243/camera.html">http://192.168.1.243/camera.html</a> or <a href="http://mulattotechbox/camera.html">http://mulattotechbox/camera.html</a>
@@ -259,11 +313,58 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
     const message = document.getElementById('message');
     const resolution = document.getElementById('resolution');
     const quality = document.getElementById('quality');
+    const zoomButton = document.getElementById('zoom-btn');
+    let zoom = 1;
+    zoomButton.addEventListener('click', () => {
+      zoom = zoom === 4 ? 1 : zoom * 2;
+      video.parentElement.style.transform = 'scale(' + zoom + ')';
+      zoomButton.textContent = 'Zoom ' + zoom + '×';
+    });
     const muteBtn = document.getElementById('mute-btn');
     const captureMessage = document.getElementById('capture-message');
 
     const host = window.location.hostname || '192.168.1.243';
-    let base = `${window.location.protocol}//${host}:9889`;
+    const sameOrigin = document.documentElement.hasAttribute('data-local-gateway');
+    const transport = document.getElementById('transport');
+    if (document.documentElement.hasAttribute('data-buffered-only')) {
+      transport.value = 'http';
+      document.querySelector('.back-btn').hidden = true;
+    } else if (sameOrigin) {
+      transport.hidden = false;
+      if (localStorage.getItem('monai-delivery') === 'http') transport.value = 'http';
+      transport.addEventListener('change', () => {
+        localStorage.setItem('monai-delivery', transport.value);
+        reloadStream();
+      });
+    }
+    if (sameOrigin) document.querySelector('.network-bar').hidden = true;
+    if (document.documentElement.hasAttribute('data-controls')) {
+      const controls = document.querySelector('#camera-controls');
+      const feedback = document.querySelector('#control-result');
+      const buttons = controls.querySelectorAll('[data-action]');
+      controls.hidden = false;
+      controls.addEventListener('click', async event => {
+        const action = event.target.dataset.action;
+        if (!action || event.target.disabled) return;
+        buttons.forEach(button => button.disabled = true);
+        feedback.textContent = 'Waiting for the camera…';
+        try {
+          const response = await fetch('/api/control', {
+            method: 'POST', headers: {'Content-Type': 'application/json', 'X-Monai-Control': 'local'},
+            body: JSON.stringify(action)
+          });
+          if (!response.ok) throw new Error();
+          feedback.textContent = response.status === 202
+            ? 'Quality requested. Check the resolution after reconnect.'
+            : 'Camera acknowledged movement and stop.';
+        } catch {
+          feedback.textContent = 'Camera control unconfirmed. Check the live view.';
+        } finally {
+          buttons.forEach(button => button.disabled = false);
+        }
+      });
+    }
+    let base = sameOrigin ? window.location.origin : `${window.location.protocol}//${host}:9889`;
     let reader, lastFrameAt = 0, generation = 0;
 
     const savedQuality = localStorage.getItem('monai-view-quality');
@@ -272,6 +373,7 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
     }
 
     function setStatus(text, detail = '') {
+      document.querySelector('#status, #status-badge').toggleAttribute('data-live', text === 'LIVE');
       status.textContent = text;
       if (detail && message.textContent !== detail) message.textContent = detail;
     }
@@ -284,11 +386,19 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
       }
     }
 
+    video.addEventListener('volumechange', () => {
+      muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
+    });
+    video.addEventListener('pause', () => {
+      if (video.srcObject || video.src) setStatus('PAUSED', 'Tap play to resume.');
+    });
     function frameSeen() {
+      if (video.paused || (!video.srcObject && !video.src) || video.readyState < 2) return;
       lastFrameAt = Date.now();
       if (video.videoWidth) {
         resolution.textContent = `${video.videoWidth} × ${video.videoHeight}`;
-        setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? '480p browser feed' : 'Full camera resolution · H.264 browser feed');
+        if (transport.value === 'http') setStatus('BUFFERED', 'HTTP video has extra delay. Use WebRTC for live boxes.');
+        else setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? '480p browser feed' : 'Full camera resolution · H.264 browser feed');
       }
     }
 
@@ -340,20 +450,43 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
 
     video.addEventListener('waiting', () => setStatus('BUFFERING', 'Waiting for camera frames…'));
     video.addEventListener('error', () => setStatus('ERROR', 'Playback failed. Try 480p or reconnect.'));
+    video.addEventListener('ended', () => {
+      if (transport.value === 'http') setStatus('OFFLINE', 'Stream ended. Reconnect or sign in again.');
+    });
 
     setInterval(() => {
-      if (lastFrameAt && Date.now() - lastFrameAt > 9000) reloadStream();
+      if (!video.paused && lastFrameAt && Date.now() - lastFrameAt > 9000) reloadStream();
     }, 1500);
 
     function reloadStream() {
       const current = ++generation;
       if (reader) reader.close();
+      reader = null;
+      video.dispatchEvent(new Event('monai-reset'));
       video.srcObject = null;
+      if (video.hasAttribute('src')) {
+        video.removeAttribute('src');
+        video.load();
+      }
       lastFrameAt = 0;
       captureMessage.textContent = '';
       resolution.textContent = 'Negotiating…';
       setStatus('CONNECTING', 'Connecting to camera…');
 
+      const buffered = transport.value === 'http';
+      document.getElementById('show-baby').disabled = buffered;
+      document.getElementById('record-btn').hidden = buffered;
+      if (buffered) {
+        video.src = '/live/' + quality.value + '.mp4';
+        video.play().catch(() => {
+          if (current === generation) setStatus('PAUSED', 'Tap play or reconnect to retry.');
+        });
+        return;
+      }
+      if (!window.MediaMTXWebRTCReader && sameOrigin) {
+        setStatus('OFFLINE', 'Player unavailable. Reload the page.');
+        return;
+      }
       if (!window.MediaMTXWebRTCReader) {
         loadReaderScript(() => reloadStream());
         return;
@@ -362,13 +495,15 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
       reader = new MediaMTXWebRTCReader({
         url: `${base}/${quality.value}/whep`,
         onError: error => {
-          if (current === generation) setStatus('RECONNECTING', error);
+          if (current !== generation) return;
+          video.dispatchEvent(new Event('monai-reset'));
+          setStatus('RECONNECTING', error);
         },
         onTrack: event => {
           if (current !== generation) return;
           video.srcObject = event.streams[0] || new MediaStream([event.track]);
           video.play().catch(error => {
-            if (current === generation) setStatus('LIVE (MUTED)', 'Tap Unmute for audio');
+            if (current === generation) setStatus('PAUSED', 'Tap play to start video');
           });
         },
       });
@@ -397,7 +532,7 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
       script.src = `${base}/reader.js`;
       script.onload = onSuccess;
       script.onerror = () => {
-        if (!base.includes('192.168.1.243')) {
+        if (!sameOrigin && !base.includes('192.168.1.243')) {
           base = `${window.location.protocol}//192.168.1.243:9889`;
           const fallbackScript = document.createElement('script');
           fallbackScript.src = `${base}/reader.js`;
@@ -412,7 +547,16 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
     }
 
     reloadStream();
-    window.addEventListener('pagehide', () => reader?.close());
+    window.addEventListener('pagehide', () => {
+      reader?.close();
+      if (video.hasAttribute('src')) {
+        video.removeAttribute('src');
+        video.load();
+      }
+    });
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) reloadStream();
+    });
   </script>
 
 </body>
