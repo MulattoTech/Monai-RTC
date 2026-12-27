@@ -1,16 +1,42 @@
 """Guardian regressions without opening ports, viewing footage, or starting processes."""
+import io
 import json
 from pathlib import Path
 import runpy
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 
 with patch("os.makedirs"):
-    Guardian = runpy.run_path(str(Path(__file__).resolve().parents[1] / "monai_guardian.pyw"))["CameraGuardian"]
+    guardian_module = runpy.run_path(str(Path(__file__).resolve().parents[1] / "monai_guardian.pyw"))
+    Guardian = guardian_module["CameraGuardian"]
 
 
 class GuardianTest(unittest.TestCase):
+    def test_bridge_logs_preserve_legacy_file_and_rotate_recent_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bridge.log"
+            legacy = b"previous outage\n" * 25
+            path.write_bytes(legacy)
+            handler = guardian_module["bridge_log_handler"](path, limit=90)
+            try:
+                pipe = io.BytesIO(b"".join(
+                    f"line {i:03} from the bridge\r\n".encode() for i in range(32)
+                ))
+                guardian_module["drain_bridge_log"](pipe, handler)
+                self.assertTrue(pipe.closed)
+            finally:
+                handler.close()
+            archives = list(path.parent.glob("bridge.log.archive-*"))
+            self.assertEqual(len(archives), 1)
+            self.assertEqual(archives[0].read_bytes(), legacy)
+            self.assertEqual(sorted(item.name for item in path.parent.iterdir() if item not in archives),
+                             ["bridge.log", "bridge.log.1", "bridge.log.2"])
+            self.assertTrue(all(item.stat().st_size <= 90 for item in path.parent.iterdir()
+                                if item not in archives))
+            self.assertIn("line 031 from the bridge", path.read_text(encoding="utf-8"))
+
     def supervise(self, samples):
         return len(self.supervisor_restart_samples(samples))
 

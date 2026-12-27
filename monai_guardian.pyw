@@ -13,6 +13,8 @@ import threading
 import atexit
 import signal
 import re
+import logging
+from logging.handlers import RotatingFileHandler
 
 REPO_DIR = os.path.dirname(os.path.abspath(__file__))
 LOGS_DIR = os.path.join(REPO_DIR, "logs")
@@ -20,6 +22,8 @@ os.makedirs(LOGS_DIR, exist_ok=True)
 
 GUARDIAN_LOG = os.path.join(LOGS_DIR, "guardian.log")
 BRIDGE_LOG = os.path.join(LOGS_DIR, "bridge.log")
+BRIDGE_LOG_LIMIT = 5 * 1024 * 1024
+BRIDGE_LOG_BACKUPS = 2
 MEDIAMTX_LOG = os.path.join(LOGS_DIR, "mediamtx.log")
 
 MEDIAMTX_EXE = r"C:\Users\Dylan\AppData\Local\Microsoft\WinGet\Packages\bluenviron.mediamtx_Microsoft.Winget.Source_8wekyb3d8bbwe\mediamtx.exe"
@@ -48,6 +52,21 @@ def log(msg):
             f.write(entry)
     except Exception:
         pass
+
+def bridge_log_handler(path, limit=BRIDGE_LOG_LIMIT):
+    # Keep any oversized log from the pre-rotation guardian outside the backup
+    # chain. Its contents can still be used for post-outage troubleshooting.
+    if os.path.isfile(path) and os.path.getsize(path) > limit:
+        os.rename(path, f"{path}.archive-{time.time_ns()}")
+    return RotatingFileHandler(
+        path, maxBytes=limit, backupCount=BRIDGE_LOG_BACKUPS, encoding="utf-8", delay=True
+    )
+
+def drain_bridge_log(pipe, handler):
+    with pipe:
+        for chunk in iter(lambda: pipe.readline(16 * 1024), b""):
+            line = chunk.decode("utf-8", errors="replace").rstrip("\r\n")
+            handler.handle(logging.LogRecord("monai.bridge", logging.INFO, "", 0, line, (), None))
 
 def ensure_credentials():
     """Ensure required environment variables and Windows Credential Manager entries are populated."""
@@ -89,6 +108,7 @@ class CameraGuardian:
         self.restart_bridge_flag = False
         self.zc = None
         self._lock = threading.Lock()
+        self._bridge_log_handler = None
 
     def start_mdns_responder(self):
         """Broadcast mulattotechbox.local via mDNS/Zeroconf for iOS and Android phones."""
@@ -226,7 +246,11 @@ class CameraGuardian:
             return
         log(f"Starting Monai LAN Bridge targeting {self.camera_ip}...")
         try:
-            log_f = open(BRIDGE_LOG, "a", encoding="utf-8")
+            if self._bridge_log_handler is None:
+                try:
+                    self._bridge_log_handler = bridge_log_handler(BRIDGE_LOG)
+                except OSError as e:
+                    log(f"Bridge diagnostics unavailable: {e}")
             cmd = [
                 BRIDGE_EXE,
                 "rtsp", "lan-start",
@@ -239,10 +263,16 @@ class CameraGuardian:
             self.p_bridge = subprocess.Popen(
                 cmd,
                 cwd=REPO_DIR,
-                stdout=log_f,
+                stdout=subprocess.PIPE if self._bridge_log_handler else subprocess.DEVNULL,
                 stderr=subprocess.STDOUT,
                 creationflags=subprocess.CREATE_NO_WINDOW
             )
+            if self.p_bridge.stdout is not None:
+                threading.Thread(
+                    target=drain_bridge_log,
+                    args=(self.p_bridge.stdout, self._bridge_log_handler),
+                    daemon=True,
+                ).start()
             log(f"Monai Bridge started (PID {self.p_bridge.pid}).")
         except Exception as e:
             log(f"Failed to start Monai Bridge: {e}")
