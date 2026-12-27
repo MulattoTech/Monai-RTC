@@ -97,7 +97,7 @@ class WebViews(unittest.TestCase):
                             reported = change['value']
                         route.fulfill(json={
                             'at': '2026-12-27T00:00:00Z',
-                            'values': {'watermark': reported, 'privacy': False, 'cardStatus': 1, 'freeKB': 2000000},
+                            'values': {'watermark': reported, 'privacy': False, 'cardStatus': 1, 'freeKB': 2000000, 'cameraPan': 12.5, 'cameraTilt': -8.75},
                             'fields': {
                                 'watermark': {'label': 'Timestamp watermark', 'type': 'boolean', 'editable': True},
                                 'privacy': {'label': 'Privacy mode', 'type': 'boolean', 'editable': False},
@@ -129,7 +129,7 @@ class WebViews(unittest.TestCase):
                     watermark.uncheck()
                     page.get_by_role('button', name='Save', exact=True).click()
                     page.get_by_text('The camera setting changed', exact=False).wait_for()
-                    page.get_by_role('button', name='Read camera').click()
+                    page.get_by_role('button', name='Read camera', exact=True).click()
                     watermark.wait_for()
                     self.assertTrue(watermark.is_checked())
             finally:

@@ -104,6 +104,26 @@ func TestMonaiAIFieldsKeepCoupledSettingsReadOnly(t *testing.T) {
 	}
 }
 
+func TestReportedPTZPositionIsAtomicAndReadOnly(t *testing.T) {
+	p := devicePoints{}
+	p["232"], _ = json.Marshal("12.5, -8.75")
+	values := p.values()
+	if values["cameraPan"] != 12.5 || values["cameraTilt"] != -8.75 {
+		t.Fatal("position was not decoded from the pair")
+	}
+	for _, field := range []string{"cameraPan", "cameraTilt"} {
+		if _, _, err := p.mutation(field, 12.5, 13.0); err == nil {
+			t.Fatal("reported position accepted as a movement command")
+		}
+	}
+	for _, value := range []string{"5,", "1,2,3", "NaN,0", "0,Inf", "10001,0", "bad"} {
+		p["232"], _ = json.Marshal(value)
+		if len(p.values()) != 0 {
+			t.Fatalf("discard malformed position as a pair: %s", value)
+		}
+	}
+}
+
 func TestLiveSettingsReadCompareAndVerify(t *testing.T) {
 	s := &cameraSettings{}
 	const body = `{"field":"watermark","expected":true,"value":false}`

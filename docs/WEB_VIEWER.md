@@ -75,6 +75,14 @@ Python's windowless executable. The installer does not edit firewall rules.
 - **Fullscreen** keeps the overlays with the video. When the browser cannot make the player element fullscreen, the player expands within the page. Use Exit fullscreen or Escape to close it.
 - Floating video and screen wake controls are conditional on the browser. A floating video window does not include web overlays.
 
+## Physical camera position
+
+Use **Read camera position** to request the current pan and tilt coordinates
+when the camera reports them. After a nudge, the viewer checks the position
+again. The numbers are camera coordinates with no verified physical units.
+Saved views on the View tab are digital crops. Native preset commands need
+separate confirmation on this camera.
+
 ## Camera AI settings
 
 Supported cameras report a device AI overlay switch and cry sensitivity. These

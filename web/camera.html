@@ -201,6 +201,8 @@ body.player-expanded{overflow:hidden}
             <button data-action="right" aria-label="Pan right">›</button>
           </div>
           <p>Each tap moves the camera one short step.</p>
+          <p id="reported-position" role="status"></p>
+          <button class="btn" type="button" id="read-position">Read camera position</button>
           <h3>Camera resolution</h3>
           <div class="row"><button data-action="2">480p</button><button data-action="4">1080p</button><button data-action="8">4K</button></div>
           <p id="requested-quality" role="status">Reading camera resolution…</p>
@@ -446,6 +448,7 @@ body.player-expanded{overflow:hidden}
         list.replaceChildren();
         label.textContent = 'Camera read at ' + new Date(at).toLocaleTimeString();
         for (const [key, spec] of Object.entries(fields)) {
+          if (spec.type === 'position') continue;
           const original = values[key];
           const term = document.createElement('dt');
           term.textContent = spec.label;
@@ -536,6 +539,35 @@ body.player-expanded{overflow:hidden}
       const buttons = controls.querySelectorAll('[data-action]');
       const qualityButtons = controls.querySelectorAll('.row [data-action]');
       const requestedQuality = document.querySelector('#requested-quality');
+      const position = document.querySelector('#reported-position');
+      const positionButton = document.querySelector('#read-position');
+
+      async function readCameraPosition() {
+        if (positionButton.disabled) return;
+        positionButton.disabled = true;
+        position.textContent = 'Reading camera position…';
+        try {
+          const reply = await fetch('/api/settings', {
+            method:'POST', headers:{'Content-Type':'application/json', 'X-Monai-Control':'local'},
+            body:'{}', cache:'no-store'
+          });
+          if (!reply.ok || reply.status === 204) throw new Error();
+          const {values} = await reply.json();
+          if (!Number.isFinite(values.cameraPan) || !Number.isFinite(values.cameraTilt)) {
+            position.textContent = 'The camera did not report its position.';
+          } else {
+            const format = new Intl.NumberFormat(undefined, {maximumFractionDigits:2});
+            position.textContent = 'Reported pan ' + format.format(values.cameraPan) +
+              ' · Tilt ' + format.format(values.cameraTilt);
+          }
+        } catch {
+          position.textContent = 'Camera position unavailable. Try reading it again.';
+        } finally {
+          positionButton.disabled = false;
+        }
+      }
+      positionButton.addEventListener('click', readCameraPosition);
+
       let qualitySequence = 0;
 
       async function readCameraQuality() {
@@ -583,6 +615,7 @@ body.player-expanded{overflow:hidden}
             await readCameraQuality();
           } else {
             feedback.textContent = 'Camera acknowledged movement and stop.';
+            await readCameraPosition();
           }
         } catch {
           feedback.textContent = 'Camera control unconfirmed. Check the live view.';

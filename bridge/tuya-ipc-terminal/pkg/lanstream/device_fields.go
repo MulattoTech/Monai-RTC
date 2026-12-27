@@ -3,6 +3,7 @@ package lanstream
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -107,6 +108,26 @@ func (spec settingSpec) valid(value any) bool {
 	return false
 }
 
+// The app consumes DP 232 as two signed decimal coordinates. Read the pair
+// together and do not infer physical units or an absolute movement command.
+func (p devicePoints) position() (float64, float64, bool) {
+	var wire string
+	if json.Unmarshal(p["232"], &wire) != nil || len(wire) > 64 {
+		return 0, 0, false
+	}
+	parts := strings.Split(wire, ",")
+	if len(parts) != 2 {
+		return 0, 0, false
+	}
+	pan, panErr := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
+	tilt, tiltErr := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
+	if panErr != nil || tiltErr != nil || math.IsNaN(pan) || math.IsNaN(tilt) ||
+		math.Abs(pan) > 10000 || math.Abs(tilt) > 10000 {
+		return 0, 0, false
+	}
+	return pan, tilt, true
+}
+
 func (p devicePoints) values() map[string]any {
 	values := map[string]any{}
 	for name, spec := range deviceFields {
@@ -121,6 +142,10 @@ func (p devicePoints) values() map[string]any {
 			}
 			values[name] = value
 		}
+	}
+	if pan, tilt, ok := p.position(); ok {
+		values["cameraPan"] = pan
+		values["cameraTilt"] = tilt
 	}
 	var size string
 	if json.Unmarshal(p["109"], &size) == nil && storageSize.MatchString(size) {
