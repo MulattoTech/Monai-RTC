@@ -134,6 +134,12 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
       color: var(--muted);
       font-size: 0.9rem;
     }
+    .capture-message {
+      flex-basis: 100%;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    .capture-message:empty { display: none; }
     .control-actions {
       display: flex;
       gap: 0.5rem;
@@ -234,9 +240,11 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
             <option value="MonaiBabyCamera480">480p · Low Bandwidth</option>
           </select>
           <button class="btn" onclick="toggleMute()" id="mute-btn">🔊 Unmute</button>
+          <button class="btn" type="button" id="snapshot-btn">Snapshot</button>
           <button class="btn" onclick="toggleFullScreen()">⛶ Fullscreen</button>
           <button class="btn" onclick="reloadStream()">↻ Reconnect</button>
         </div>
+        <p class="capture-message" id="capture-message" role="status"></p>
       </div>
     </div>
 
@@ -252,6 +260,7 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
     const resolution = document.getElementById('resolution');
     const quality = document.getElementById('quality');
     const muteBtn = document.getElementById('mute-btn');
+    const captureMessage = document.getElementById('capture-message');
 
     const host = window.location.hostname || '192.168.1.243';
     let base = `${window.location.protocol}//${host}:9889`;
@@ -283,6 +292,45 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
       }
     }
 
+    document.getElementById('snapshot-btn').addEventListener('click', () => {
+      captureMessage.textContent = '';
+      if (video.paused || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+          !lastFrameAt || Date.now() - lastFrameAt > 2000 ||
+          !video.videoWidth || !video.videoHeight) {
+        captureMessage.textContent = 'Wait for live video before taking a snapshot.';
+        return;
+      }
+
+      const snapshot = document.createElement('canvas');
+      snapshot.width = video.videoWidth;
+      snapshot.height = video.videoHeight;
+      const context = snapshot.getContext('2d');
+      if (!context) {
+        captureMessage.textContent = 'This browser could not create a snapshot.';
+        return;
+      }
+
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const captureGeneration = generation;
+      context.drawImage(video, 0, 0);
+      snapshot.toBlob(blob => {
+        if (captureGeneration !== generation) return;
+        if (!blob) {
+          captureMessage.textContent = 'This browser could not create a snapshot.';
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const download = document.createElement('a');
+        download.href = url;
+        download.download = `monai-snapshot-${timestamp}.png`;
+        document.body.appendChild(download);
+        download.click();
+        download.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        captureMessage.textContent = 'Snapshot sent to your browser’s downloads.';
+      }, 'image/png');
+    });
+
     if ('requestVideoFrameCallback' in video) {
       const onFrame = () => { frameSeen(); video.requestVideoFrameCallback(onFrame); };
       video.requestVideoFrameCallback(onFrame);
@@ -302,6 +350,7 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
       if (reader) reader.close();
       video.srcObject = null;
       lastFrameAt = 0;
+      captureMessage.textContent = '';
       resolution.textContent = 'Negotiating…';
       setStatus('CONNECTING', 'Connecting to camera…');
 
