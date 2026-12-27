@@ -1,0 +1,260 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+func main() {
+	address := flag.String("camera-ip", "", "use this camera IPv4 address for this launch only")
+	flag.Parse()
+	if ip, err := netip.ParseAddr(*address); *address != "" && (err != nil || !ip.Is4()) {
+		fmt.Fprintln(os.Stderr, "The camera IP override must be an IPv4 address.")
+		os.Exit(2)
+	}
+	if err := run(*address); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(address string) error {
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	root := filepath.Dir(executable)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	instance, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(`Local\Monai-RTC-Preview`))
+	if instance != 0 {
+		defer windows.CloseHandle(instance)
+	}
+	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		return errors.New("a Monai-RTC preview launcher is already running in this Windows session")
+	}
+	if err != nil {
+		return err
+	}
+	if err := checkPorts(ctx); err != nil {
+		return err
+	}
+	job, err := createJob()
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(job)
+
+	start := func(script string, args ...string) (windows.Handle, error) {
+		powershell := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+		return startInJob(job, root, powershell, append([]string{"-NoProfile", "-NonInteractive", "-File", filepath.Join(root, script)}, args...)...)
+	}
+	var cameraArgs []string
+	if address != "" {
+		cameraArgs = []string{"-ProfileCameraIP", address}
+	}
+	preflight, err := start("start_camera.ps1", append([]string{"-CheckOnly"}, cameraArgs...)...)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(preflight)
+	if err := waitForPreflight(ctx, preflight); err != nil {
+		return err
+	}
+	media, err := start("start_runtime.ps1", "-Service", "Media")
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(media)
+	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{}}
+	defer client.CloseIdleConnections()
+	if err := waitForHTTP(ctx, client, media, "MediaMTX", "http://127.0.0.1:9997/v3/config/global/get"); err != nil {
+		return err
+	}
+	bridge, err := start("start_camera.ps1", cameraArgs...)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(bridge)
+	viewer, err := start("start_runtime.ps1", "-Service", "Viewer")
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(viewer)
+	if err := waitForHTTP(ctx, client, viewer, "viewer", "http://127.0.0.1:8765/api/stream-state"); err != nil {
+		return err
+	}
+	fmt.Println("Preview listening at http://127.0.0.1:8765/camera.html. Press Ctrl+C to stop.")
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			for _, service := range []struct {
+				name string
+				h    windows.Handle
+			}{{"MediaMTX", media}, {"camera bridge", bridge}, {"viewer", viewer}} {
+				if done, err := processExited(service.h); err != nil || done {
+					return fmt.Errorf("%s stopped; the preview is shutting down", service.name)
+				}
+			}
+		}
+	}
+}
+
+func checkPorts(ctx context.Context) error {
+	config := exclusiveListenConfig()
+	for _, port := range []int{8554, 8765, 9889, 9997, 10001} {
+		listener, err := config.Listen(ctx, "tcp", ":"+strconv.Itoa(port))
+		if err != nil {
+			return fmt.Errorf("preview TCP port %d is unavailable; close the service using it before starting this preview: %w", port, err)
+		}
+		listener.Close()
+	}
+	for _, port := range []int{8189, 10000} {
+		listener, err := config.ListenPacket(ctx, "udp", ":"+strconv.Itoa(port))
+		if err != nil {
+			return fmt.Errorf("preview UDP port %d is unavailable; close the service using it before starting this preview: %w", port, err)
+		}
+		listener.Close()
+	}
+	return nil
+}
+
+func exclusiveListenConfig() net.ListenConfig {
+	// A default loopback bind can overlap an existing Windows wildcard socket.
+	// Probe both address families exclusively, then release the test sockets.
+	const exclusiveAddrUse = ^windows.SO_REUSEADDR // Winsock SO_EXCLUSIVEADDRUSE.
+	return net.ListenConfig{Control: func(_, _ string, socket syscall.RawConn) error {
+		var optionErr error
+		if err := socket.Control(func(fd uintptr) {
+			optionErr = windows.SetsockoptInt(windows.Handle(fd), windows.SOL_SOCKET, exclusiveAddrUse, 1)
+		}); err != nil {
+			return err
+		}
+		return optionErr
+	}}
+}
+
+func createJob() (windows.Handle, error) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return 0, err
+	}
+	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
+		windows.CloseHandle(job)
+		return 0, err
+	}
+	return job, nil
+}
+
+func startInJob(job windows.Handle, root, executable string, args ...string) (windows.Handle, error) {
+	app, err := windows.UTF16PtrFromString(executable)
+	if err != nil {
+		return 0, err
+	}
+	quoted := []string{windows.EscapeArg(executable)}
+	for _, arg := range args {
+		quoted = append(quoted, windows.EscapeArg(arg))
+	}
+	command, err := windows.UTF16PtrFromString(strings.Join(quoted, " "))
+	if err != nil {
+		return 0, err
+	}
+	dir, err := windows.UTF16PtrFromString(root)
+	if err != nil {
+		return 0, err
+	}
+	var info windows.ProcessInformation
+	startup := windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfo{}))}
+	if err := windows.CreateProcess(app, command, nil, nil, false, windows.CREATE_SUSPENDED, nil, dir, &startup, &info); err != nil {
+		return 0, err
+	}
+	defer windows.CloseHandle(info.Thread)
+	if err := windows.AssignProcessToJobObject(job, info.Process); err != nil {
+		windows.TerminateProcess(info.Process, 1)
+		windows.CloseHandle(info.Process)
+		return 0, err
+	}
+	if _, err := windows.ResumeThread(info.Thread); err != nil {
+		windows.TerminateProcess(info.Process, 1)
+		windows.CloseHandle(info.Process)
+		return 0, err
+	}
+	return info.Process, nil
+}
+
+func processExited(process windows.Handle) (bool, error) {
+	status, err := windows.WaitForSingleObject(process, 0)
+	return status == windows.WAIT_OBJECT_0, err
+}
+
+func waitForPreflight(ctx context.Context, process windows.Handle) error {
+	return waitFor(ctx, "camera profile check", func() (bool, error) {
+		done, err := processExited(process)
+		if err != nil || !done {
+			return false, err
+		}
+		var code uint32
+		if err := windows.GetExitCodeProcess(process, &code); err != nil {
+			return false, err
+		}
+		if code != 0 {
+			return false, errors.New("camera profile check failed; run camera setup and check the Windows credential store")
+		}
+		return true, nil
+	})
+}
+
+func waitForHTTP(ctx context.Context, client *http.Client, process windows.Handle, name, url string) error {
+	return waitFor(ctx, name, func() (bool, error) {
+		done, err := processExited(process)
+		if err != nil || done {
+			return false, fmt.Errorf("%s stopped before becoming ready", name)
+		}
+		response, err := client.Get(url)
+		if err != nil {
+			return false, nil
+		}
+		response.Body.Close()
+		return response.StatusCode == http.StatusOK, nil
+	})
+}
+
+func waitFor(ctx context.Context, name string, ready func() (bool, error)) error {
+	ctx, stop := context.WithTimeout(ctx, 20*time.Second)
+	defer stop()
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if ok, err := ready(); ok || err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s did not start: %w", name, ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}

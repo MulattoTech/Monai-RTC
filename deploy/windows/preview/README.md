@@ -16,24 +16,25 @@ Obtain your paired camera's device ID, P2P skill, account UID, LAN key, and medi
 
 Both credentials go to Windows Credential Manager for the current Windows user. Setup saves the address, device ID, account UID and P2P skill in `camera-settings.json` alongside the extracted files. Keep that profile local. If setup stops during credential entry, run setup again to finish saving the profile.
 
-In the first PowerShell session, start the media server.
+Start the saved camera profile, media server and viewer together.
 
 ```powershell
+.\monai-preview.exe
+```
+
+Open [the camera viewer](http://127.0.0.1:8765/camera.html) once the launcher reports it is listening. Select **Buffered HTTP** under **Connection** to use frame-synchronized detection data. Use 480p if the PC cannot encode full resolution in real time. Ctrl+C in the launcher stops the services it started. The preview binds its media and viewer ports to loopback. If the launcher reports a port conflict, leave the existing deployment running unless you intend to replace it.
+
+During setup, you can save `-CameraMacAddress` in place of `-CameraIP`. The camera launcher then looks up the MAC address in the Windows IPv4 neighbor cache. If the lookup fails or DHCP changes a saved IP, check the current address in the router client list. Use `./monai-preview.exe -camera-ip 192.0.2.10` for a one-time override, replacing the example with the camera's current address.
+
+To troubleshoot individual components, start each service in a separate PowerShell session.
+
+```powershell
+# First session
 .\start_runtime.ps1 -Service Media
-```
-
-In the second session, start the camera bridge with the saved profile.
-
-```powershell
-.\start_camera.ps1
-```
-
-During setup, you can save `-CameraMacAddress` in place of `-CameraIP`. The launcher then looks up the MAC address in the Windows IPv4 neighbor cache. If the cache lookup fails or DHCP changes a saved IP, confirm the current address in your router and pass `-ProfileCameraIP '192.0.2.10'` for that launch. `-CheckOnly` verifies the profile and confirms both vault entries without opening a camera connection.
-
-In the third session, start the local viewer.
-
-```powershell
+# Second session
+.\start_camera.ps1 -ProfileCameraIP '192.0.2.10'
+# Third session
 .\start_runtime.ps1 -Service Viewer
 ```
 
-Open [the camera viewer](http://127.0.0.1:8765/camera.html). Select **Buffered HTTP** under **Connection** to use frame-synchronized detection data. Use 480p if the PC cannot encode full resolution in real time. Ctrl+C stops each process in its own session. This preview binds its media and viewer ports to loopback.
+`start_camera.ps1 -CheckOnly` verifies the profile and confirms both vault entries without opening a camera connection.

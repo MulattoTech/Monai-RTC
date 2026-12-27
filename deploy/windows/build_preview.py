@@ -33,15 +33,18 @@ def main():
         parser.error('Choose a new .zip output path.')
     with TemporaryDirectory(prefix='monai-preview-build-') as staging:
         binary = Path(staging) / 'tuya-ipc-terminal.exe'
-        subprocess.run([args.go, 'build', '-trimpath', '-buildvcs=false', '-o', str(binary), '.'],
-                       cwd=ROOT / BRIDGE, check=True,
-                       env={**os.environ, 'GOOS': 'windows', 'GOARCH': 'amd64', 'CGO_ENABLED': '0'})
+        launcher = Path(staging) / 'monai-preview.exe'
+        env = {**os.environ, 'GOOS': 'windows', 'GOARCH': 'amd64', 'CGO_ENABLED': '0'}
+        for program, package_dir in ((binary, '.'), (launcher, './cmd/preview-stack')):
+            subprocess.run([args.go, 'build', '-trimpath', '-buildvcs=false', '-o', str(program), package_dir],
+                           cwd=ROOT / BRIDGE, check=True, env=env)
         with ZipFile(args.output, 'x', compression=ZIP_DEFLATED) as package:
             for name in FILES:
                 package.write(ROOT / name, name)
             for name in PREVIEW_FILES:
                 package.write(ROOT / 'deploy/windows/preview' / name, name)
             package.write(binary, (BRIDGE / binary.name).as_posix())
+            package.write(launcher, launcher.name)
 
 
 if __name__ == '__main__':
