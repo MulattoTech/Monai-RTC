@@ -210,6 +210,17 @@ class WebViews(unittest.TestCase):
                     page.set_default_timeout(6000)
                     ready, drift, requests = False, False, []
                     fail_mse = False
+                    page.add_init_script("""(() => {
+                      Object.defineProperty(document, 'pictureInPictureEnabled', {value:false});
+                      const video = HTMLVideoElement.prototype;
+                      video.webkitSupportsPresentationMode = function (mode) {
+                        return this.readyState > 0 && mode === 'picture-in-picture';
+                      };
+                      video.webkitSetPresentationMode = function (mode) {
+                        this.webkitPresentationMode = mode;
+                        this.dispatchEvent(new Event('webkitpresentationmodechanged'));
+                      };
+                    })();""")
                     page.route('**/api/stream-state', lambda route: route.fulfill(json={'ready': ready}))
 
                     def detections(route):
@@ -230,11 +241,40 @@ class WebViews(unittest.TestCase):
                     page.goto(f'http://127.0.0.1:{server.server_port}/')
                     page.get_by_text('The bridge is waiting for the camera.', exact=False).wait_for()
                     self.assertEqual(requests, [])
+                    self.assertFalse(page.locator('#float-btn').is_visible())
                     ready = True
                     page.wait_for_function("document.querySelector('video').currentTime > 0.2")
                     self.assertTrue(page.locator('#camera-video').evaluate("video => video.src.startsWith('blob:')"))
                     self.assertIn('?view=', requests[0])
                     self.assertTrue(page.locator('#show-person').is_enabled())
+                    page.get_by_role('button', name='Float video').click()
+                    self.assertTrue(page.get_by_role('button', name='Return video').is_visible())
+                    stayed_floating = page.evaluate("""() => {
+                      const video = document.querySelector('#camera-video');
+                      const previous = video.dataset.view, clock = Date.now;
+                      const started = clock(), mediaStart = video.currentTime;
+                      let hidden = true, current = mediaStart;
+                      Object.defineProperty(document, 'hidden', {configurable:true, get:() => hidden});
+                      Object.defineProperty(video, 'currentTime', {configurable:true, get:() => current});
+                      Object.defineProperty(video, 'buffered', {configurable:true,
+                        get:() => ({length:1, start:() => 0, end:() => current + 0.5})});
+                      try {
+                        document.dispatchEvent(new Event('visibilitychange'));
+                        hidden = false;
+                        current += 9;
+                        Date.now = () => started + 9000;
+                        document.dispatchEvent(new Event('visibilitychange'));
+                        return video.dataset.view === previous;
+                      } finally {
+                        Date.now = clock;
+                        delete document.hidden;
+                        delete video.currentTime;
+                        delete video.buffered;
+                      }
+                    }""")
+                    self.assertTrue(stayed_floating)
+                    page.get_by_role('button', name='Return video').click()
+                    self.assertTrue(page.get_by_role('button', name='Float video').is_visible())
                     baseline = page.locator('#listen-level-row').bounding_box()['y']
                     shifted = page.evaluate("""() => {
                       const status = document.querySelector('#box-state');

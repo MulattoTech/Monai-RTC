@@ -396,17 +396,28 @@ body.player-expanded{overflow:hidden}
     showViews();
 
     const floating = document.getElementById('float-btn');
-    if (document.pictureInPictureEnabled && video.requestPictureInPicture) {
-      floating.hidden = false;
-      floating.addEventListener('click', async () => {
-        try {
-          if (document.pictureInPictureElement) await document.exitPictureInPicture();
-          else await video.requestPictureInPicture();
-        } catch { captureMessage.textContent = 'Floating playback is unavailable. Check video and browser permissions.'; }
-      });
-      video.addEventListener('enterpictureinpicture', () => { floating.textContent = 'Return video'; });
-      video.addEventListener('leavepictureinpicture', () => { floating.textContent = 'Float video'; });
+    const pip = 'picture-in-picture';
+    const standardFloating = () => document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function';
+    const webkitFloating = () => typeof video.webkitSetPresentationMode === 'function' &&
+      video.webkitSupportsPresentationMode?.(pip);
+    const isFloating = () => document.pictureInPictureElement === video || video.webkitPresentationMode === pip;
+    function refreshFloating() {
+      floating.hidden = !isFloating() && !standardFloating() && !webkitFloating();
+      const label = isFloating() ? 'Return video' : 'Float video';
+      if (floating.textContent !== label) floating.textContent = label;
     }
+    floating.addEventListener('click', async () => {
+      try {
+        if (document.pictureInPictureElement === video) await document.exitPictureInPicture();
+        else if (video.webkitPresentationMode === pip) video.webkitSetPresentationMode('inline');
+        else if (webkitFloating()) video.webkitSetPresentationMode(pip);
+        else if (standardFloating()) await video.requestPictureInPicture();
+      } catch { captureMessage.textContent = 'Floating playback is unavailable. Check video and browser permissions.'; }
+    });
+    for (const event of ['loadedmetadata', 'emptied', 'enterpictureinpicture', 'leavepictureinpicture', 'webkitpresentationmodechanged']) {
+      video.addEventListener(event, refreshFloating);
+    }
+    refreshFloating();
     const awake = document.getElementById('awake-btn');
     if (navigator.wakeLock) {
       awake.hidden = false;
@@ -849,7 +860,7 @@ body.player-expanded{overflow:hidden}
     let timedFailures = 0;
     let leaving = false;
     let waitForCamera = false;
-    let playClock, pausedAt, hiddenAt;
+    let playClock, pausedAt, hiddenAt, hiddenPosition;
     let playingWhenHidden = false;
     const liveLagLimit = 8000;
     function retryStream(reason) {
@@ -1006,15 +1017,24 @@ body.player-expanded{overflow:hidden}
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         hiddenAt = Date.now();
+        hiddenPosition = video.currentTime;
         playingWhenHidden = !video.paused && Boolean(lastFrameAt);
         return;
       }
-      const staleBackground = playingWhenHidden && Date.now() - hiddenAt > liveLagLimit;
+      const timeHidden = Date.now() - hiddenAt;
+      const staleBackground = playingWhenHidden && timeHidden > liveLagLimit;
       playingWhenHidden = false;
       if (leaving || retryTimer || (transport.value !== 'http' && !waitForCamera)) return;
       if (transport.value === 'http' && staleBackground) {
-        reloadStream(true, 'Returning to live video…');
-        return;
+        const ranges = video.buffered;
+        const liveFloating = isFloating() && !video.paused && !video.ended && ranges.length &&
+          video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+          timeHidden - (video.currentTime - hiddenPosition) * 1000 <= 2000 &&
+          ranges.end(ranges.length - 1) - video.currentTime <= 2;
+        if (!liveFloating) {
+          reloadStream(true, 'Returning to live video…');
+          return;
+        }
       }
       if (video.ended || video.error || (lastFrameAt === 0 && !video.hasAttribute('src'))) {
         reloadStream(true);
