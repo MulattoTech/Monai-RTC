@@ -74,7 +74,7 @@
           return;
         }
         const type = chunks[0].type;
-        const extension = type.includes('mp4') ? 'mp4' : 'webm';
+        const extension = type.includes('mp4') ? 'mp4' : type.includes('matroska') ? 'mkv' : 'webm';
         clipURL = URL.createObjectURL(new Blob(chunks, {type}));
         preview.src = clipURL;
         save.href = clipURL;
@@ -82,7 +82,9 @@
         preview.parentElement.hidden = false;
         notice.textContent = 'Save this clip before leaving or recording again.';
       };
-      recorder.start(1000);
+      // Finalize the clip in one chunk. Chromium's chunked WebM format can
+      // omit the duration, making the preview and downloaded file harder to seek.
+      recorder.start();
     } catch {
       captured?.getTracks().forEach(track => track.stop());
       recorder = null;

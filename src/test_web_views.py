@@ -135,6 +135,35 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_finalized_clip_has_duration_and_can_seek(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page()
+                    page.set_default_timeout(6000)
+                    page.route('**/reader.js', lambda route: route.fulfill(body=READER, content_type='text/javascript'))
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.5")
+                    page.get_by_role('button', name='Record', exact=True).click()
+                    page.get_by_role('button', name='Stop recording').wait_for()
+                    page.wait_for_timeout(1400)
+                    page.get_by_role('button', name='Stop recording').click()
+                    page.wait_for_function("""()=>{
+                      const clip=document.querySelector('#clip');
+                      return clip.readyState >= 2 && Number.isFinite(clip.duration) && clip.duration > 0.8;
+                    }""")
+                    page.evaluate("document.querySelector('#clip').currentTime = 0.65")
+                    page.wait_for_function("""()=>{
+                      const clip=document.querySelector('#clip');
+                      return !clip.seeking && Math.abs(clip.currentTime - 0.65) < 0.15;
+                    }""")
+                    page.get_by_role('button', name='Discard').click()
+                    self.assertFalse(page.locator('#save-clip').get_attribute('href'))
+            finally:
+                server.shutdown()
+
     def test_in_page_fullscreen_keeps_both_overlays_inside_contained_video(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
