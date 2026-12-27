@@ -39,6 +39,35 @@ def serve_ready_camera(page):
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_playback_preferences_work_without_browser_storage(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome') as browser:
+                    page = browser.new_page()
+                    page.add_init_script("""Object.defineProperty(window, 'localStorage', {get() {
+                        throw new DOMException('Storage disabled', 'SecurityError');
+                    }});""")
+                    serve_ready_camera(page)
+                    page.route('**/reader.js', lambda route: route.fulfill(
+                        content_type='text/javascript', body=READER + """
+                        window.readerURLs = [];
+                        const Reader = window.MediaMTXWebRTCReader;
+                        window.MediaMTXWebRTCReader = class extends Reader {
+                            constructor(options) { super(options); readerURLs.push(options.url); }
+                        };
+                        """))
+                    page.route('**/live/**', lambda route: route.abort())
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.2", timeout=5000)
+                    page.select_option('#quality', 'MonaiBabyCamera480')
+                    page.wait_for_function("readerURLs.at(-1)?.endsWith('/MonaiBabyCamera480/whep')", timeout=5000)
+                    with page.expect_request('**/live/MonaiBabyCamera480.mp4*', timeout=5000):
+                        page.select_option('#transport', 'http')
+            finally:
+                server.shutdown()
+
     def test_webrtc_releases_a_session_created_after_reader_closed(self):
         with sync_playwright() as pw, pw.chromium.launch(channel='chrome') as browser:
             page = browser.new_page()

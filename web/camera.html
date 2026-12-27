@@ -454,6 +454,13 @@ body.player-expanded{overflow:hidden}
     const muteBtn = document.getElementById('mute-btn');
     const captureMessage = document.getElementById('capture-message');
 
+    function readPlaybackPreference(key) {
+      try { return localStorage.getItem(key); } catch { return null; }
+    }
+    function savePlaybackPreference(key, value) {
+      try { localStorage.setItem(key, value); } catch {}
+    }
+
     const host = window.location.hostname || '192.168.1.243';
     const sameOrigin = document.documentElement.hasAttribute('data-local-gateway');
     const transport = document.getElementById('transport');
@@ -468,10 +475,10 @@ body.player-expanded{overflow:hidden}
       document.querySelector('.back-btn').hidden = !lanView;
     } else if (sameOrigin) {
       transport.hidden = false;
-      const saved = localStorage.getItem('monai-delivery');
+      const saved = readPlaybackPreference('monai-delivery');
       if (saved === 'http' || (lanView && saved !== 'rtc')) transport.value = 'http';
       transport.addEventListener('change', () => {
-        localStorage.setItem('monai-delivery', transport.value);
+        savePlaybackPreference('monai-delivery', transport.value);
         reloadStream();
       });
     }
@@ -952,7 +959,7 @@ body.player-expanded{overflow:hidden}
       retryDelay = Math.min(20000, retryDelay * 2);
     }
 
-    const savedQuality = localStorage.getItem('monai-view-quality');
+    const savedQuality = readPlaybackPreference('monai-view-quality');
     if (['MonaiBabyCameraBrowser', 'MonaiBabyCamera480'].includes(savedQuality)) {
       quality.value = savedQuality;
     }
@@ -1259,7 +1266,7 @@ body.player-expanded{overflow:hidden}
     }
 
     quality.addEventListener('change', () => {
-      localStorage.setItem('monai-view-quality', quality.value);
+      savePlaybackPreference('monai-view-quality', quality.value);
       reloadStream();
     });
 
