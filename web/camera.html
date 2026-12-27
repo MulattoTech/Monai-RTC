@@ -186,7 +186,7 @@ body.player-expanded{overflow:hidden}
           <option value="MonaiBabyCamera480">480p</option>
         </select></label>
         <label class="line">Connection<select hidden id="transport" aria-label="Video delivery">
-          <option value="rtc">WebRTC</option>
+          <option value="rtc">Low latency (WebRTC)</option>
           <option value="http">Buffered HTTP</option>
         </select></label>
         <button hidden class="btn" type="button" id="float-btn" title="Video only, without overlays">Float video</button>
@@ -420,25 +420,26 @@ body.player-expanded{overflow:hidden}
     const host = window.location.hostname || '192.168.1.243';
     const sameOrigin = document.documentElement.hasAttribute('data-local-gateway');
     const transport = document.getElementById('transport');
+    const lanView = document.documentElement.hasAttribute('data-lan-view');
+    if (lanView) {
+      const link = document.querySelector('.back-btn');
+      link.href = 'https://babycam.m-techlabs.com/';
+      link.textContent = 'Sign in';
+    }
     if (document.documentElement.hasAttribute('data-buffered-only')) {
       transport.value = 'http';
-      document.querySelector('.back-btn').hidden = true;
-      if (document.documentElement.hasAttribute('data-lan-view')) {
-        const link = document.querySelector('.back-btn');
-        link.href = 'https://babycam.m-techlabs.com/';
-        link.textContent = 'Sign in';
-        link.hidden = false;
-      }
+      document.querySelector('.back-btn').hidden = !lanView;
     } else if (sameOrigin) {
       transport.hidden = false;
-      if (localStorage.getItem('monai-delivery') === 'http') transport.value = 'http';
+      const saved = localStorage.getItem('monai-delivery');
+      if (saved === 'http' || (lanView && saved !== 'rtc')) transport.value = 'http';
       transport.addEventListener('change', () => {
         localStorage.setItem('monai-delivery', transport.value);
         reloadStream();
       });
     }
     if (sameOrigin) document.querySelector('.network-bar').hidden = true;
-    if (sameOrigin && (!document.documentElement.hasAttribute('data-buffered-only') ||
+    if (sameOrigin && !lanView && (!document.documentElement.hasAttribute('data-buffered-only') ||
         document.documentElement.hasAttribute('data-controls'))) {
       const canEdit = document.documentElement.hasAttribute('data-controls');
       const cameraFields = document.querySelector('#reported-values');

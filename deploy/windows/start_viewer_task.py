@@ -43,6 +43,11 @@ def viewer_args(mode, root):
             if not (name and name.lower().endswith('.local')):
                 raise ValueError('LAN advertisement requires a .local hostname.')
             args.append('--lan-advertise')
+        webrtc = config.get('lanWebRTC', False)
+        if type(webrtc) is not bool:
+            raise ValueError('lanWebRTC must be a boolean.')
+        if webrtc:
+            args.append('--lan-webrtc')
         return args
     access = json.loads((root / 'web-access.json').read_text(encoding='utf-8-sig'))
     if type(config['remoteControls']) is not bool:

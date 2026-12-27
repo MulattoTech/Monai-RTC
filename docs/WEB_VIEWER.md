@@ -33,6 +33,12 @@ accepts direct viewing requests from that subnet and rejects camera commands,
 settings requests and forwarded traffic. Keep port 8767 on the home LAN.
 The sign-in link leads to the separate Cloudflare Access viewer.
 
+For a lower-delay viewing option, enable `lanWebRTC` in `viewer-startup.json`
+and restart the LAN viewer. Choose **Low latency (WebRTC)** under **View →
+Connection**. This requires the browser to reach the media transport on the
+LAN. **Buffered HTTP** remains the initial selection and matches boxes to
+the displayed frame. WebRTC boxes use a separate metadata reader.
+
 On Windows, the sign-in task can select the current address automatically
 within the configured home subnet. It refuses to start if zero or more than
 one address matches. Set lanAutoAddress to true in viewer-startup.json.

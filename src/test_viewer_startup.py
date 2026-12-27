@@ -1,4 +1,5 @@
 import ipaddress
+import json
 from pathlib import Path
 import runpy
 import socket
@@ -10,6 +11,17 @@ startup = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'deploy/windo
 
 
 class LanStartup(unittest.TestCase):
+    def test_lan_webrtc_requires_boolean_opt_in(self):
+        args = startup['viewer_args']
+        conf = {'lanNetwork': '192.168.1.0/24', 'lanAddress': '192.168.1.243'}
+        with patch.object(Path, 'read_text', return_value=json.dumps(conf)) as read:
+            self.assertNotIn('--lan-webrtc', args('lan', Path('.')))
+            read.return_value = json.dumps(conf | {'lanWebRTC': True})
+            self.assertIn('--lan-webrtc', args('lan', Path('.')))
+            read.return_value = json.dumps(conf | {'lanWebRTC': 'true'})
+            with self.assertRaises(ValueError):
+                args('lan', Path('.'))
+
     def test_auto_binding_selects_only_unique_home_address(self):
         select = startup['select_lan_address']
         network = ipaddress.IPv4Network('192.168.1.0/24')

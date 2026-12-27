@@ -312,7 +312,10 @@ class Portal(BaseHTTPRequestHandler):
             if name:
                 accepted_hosts.add(f'{name}:{port}')
             hosts = self.headers.get_all('Host', [])
-            if (self.command == 'GET' and len(hosts) == 1 and hosts[0].lower() in accepted_hosts
+            whep = WHEP_PATH.fullmatch(self.path) if getattr(self.server, 'lan_webrtc', False) else None
+            media_request = whep is not None and self.command in (
+                ('PATCH', 'DELETE') if whep[2] else ('OPTIONS', 'POST'))
+            if ((self.command == 'GET' or media_request) and len(hosts) == 1 and hosts[0].lower() in accepted_hosts
                     and ipaddress.IPv4Address(self.client_address[0]) in lan
                     and (self.headers.get('Sec-Fetch-Site') != 'cross-site'
                          or self.headers.get('Sec-Fetch-Mode') == 'navigate')
@@ -579,10 +582,12 @@ class Portal(BaseHTTPRequestHandler):
         path, _, query = self.path.partition('?')
         frames = FRAME_ROUTE.fullmatch(self.path)
         lan_view = getattr(self.server, 'lan_network', None) is not None
+        lan_webrtc = lan_view and getattr(self.server, 'lan_webrtc', False)
         if self.expires or lan_view:
             if path in ('/', '/index.html'):
                 path = '/camera.html'
-            if not frames and path not in VIEWER_PATHS and not (path in ('/api/settings', '/api/quality') and self.control_origin()):
+            if (not frames and path not in VIEWER_PATHS and not (path == '/api/detections' and lan_webrtc)
+                    and not (path in ('/api/settings', '/api/quality') and self.control_origin())):
                 self.send_error(404)
                 return
         stream = re.fullmatch(r'/live/(MonaiBabyCameraBrowser|MonaiBabyCamera480)\.mp4', path)
@@ -633,10 +638,10 @@ class Portal(BaseHTTPRequestHandler):
                     body = body.replace(b'<html lang="en" ', b'<html lang="en" data-timed ')
                 if self.control_origin():
                     body = body.replace(b'data-local-gateway>', b'data-local-gateway data-controls>')
-                if self.expires or lan_view:
+                if self.expires or (lan_view and not lan_webrtc):
                     body = body.replace(b'data-local-gateway', b'data-local-gateway data-buffered-only', 1)
                 if lan_view:
-                    body = body.replace(b'data-buffered-only>', b'data-buffered-only data-lan-view>')
+                    body = body.replace(b'data-local-gateway', b'data-local-gateway data-lan-view', 1)
         self.send_response(200)
         self.send_header('Content-Type', mime)
         self.send_header('Cache-Control', 'no-store')
@@ -677,11 +682,14 @@ def main():
     parser.add_argument('--lan-network', type=ipaddress.IPv4Network)
     parser.add_argument('--lan-hostname', type=str.lower)
     parser.add_argument('--lan-advertise', action='store_true')
+    parser.add_argument('--lan-webrtc', action='store_true')
     args = parser.parse_args()
     if args.access_controls and not (args.access_team and args.access_audience):
         parser.error('Remote controls require a Cloudflare Access application.')
     if args.lan_advertise and not (args.lan_hostname and args.lan_hostname.endswith('.local')):
         parser.error('LAN advertisement requires an explicit .local hostname.')
+    if args.lan_webrtc and args.lan_address is None:
+        parser.error('LAN WebRTC requires a dedicated LAN viewer.')
     if args.lan_hostname is not None and not LAN_HOSTNAME.fullmatch(args.lan_hostname):
         parser.error('LAN hostname must be a local computer name or a single .local name.')
     if args.lan_address is not None or args.lan_network is not None or args.lan_hostname is not None:
@@ -695,6 +703,7 @@ def main():
     with ThreadingHTTPServer((bind, args.port), Portal) as server:
         server.lan_network = args.lan_network
         server.lan_hostname = args.lan_hostname
+        server.lan_webrtc = args.lan_webrtc
         if args.access_team is not None or args.access_audience is not None:
             if not args.access_team or not args.access_audience or args.camera_ip:
                 parser.error('Use both Access arguments on a separate viewer without controls.')
