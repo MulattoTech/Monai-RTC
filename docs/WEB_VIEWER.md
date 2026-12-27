@@ -19,6 +19,14 @@ For a Windows bridge running under your own Windows account, use the bridge bina
 
 Start the bridge using that same device ID and Windows account. An existing `MONAI_CAMERA_LOCAL_KEY` environment variable still takes precedence. The LAN key and the camera media password occupy separate entries in Windows Credential Manager. Camera discovery and provisioning through vendor sign-in require separate setup.
 
+If you know the camera's MAC address from its label or the router client list, the Windows launcher can look up its current IPv4 address at startup. Replace the example address, device ID, and P2P skill with the values for your paired camera.
+
+```powershell
+./start_bridge.ps1 -CameraMacAddress '02:00:00:00:00:01' -DeviceID 'camera-device-id' -P2PSkill 123
+```
+
+The lookup uses the Windows IPv4 neighbor cache. If the cache has no entry or more than one distinct address for that MAC, confirm the current IPv4 address in the router and supply `-CameraIP`, `-DeviceID`, and `-P2PSkill`. An explicitly supplied `-CameraIP` takes precedence. Checking the cache only uses `./scripts/find_camera_address.ps1 -MacAddress '02:00:00:00:00:01'`.
+
 For optional local controls, append `--camera-ip <private-camera-ip>` with an updated native bridge already running.
 Use the 127.0.0.1 URL. A direction sends one 150 ms native PTZ nudge. Changing camera clarity affects all viewers. A successful request only means the bridge accepted it. Check the decoded resolution afterwards. The camera panel shows the requested source setting. The player reports the decoded dimensions. The playback quality selector switches relays without changing camera configuration.
 
