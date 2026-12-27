@@ -96,9 +96,15 @@ class WebViews(unittest.TestCase):
                 page.route('**/reader.js', lambda route: route.fulfill(body=READER, content_type='text/javascript'))
                 boxes = [[1000, 2000, 3000, 5000]]
                 page.route('**/api/detections', lambda route: route.fulfill(
-                    json={'online': True, 'ttl': 450, 'boxes': boxes}))
+                    json={'online': True, 'ttl': 450, 'boxes': boxes, 'people': [[2000, 2400, 4200, 5800]]}))
                 page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
                 page.locator('.baby-outline').first.wait_for()
+                page.locator('.person-outline').first.wait_for()
+                page.locator('#show-person').uncheck()
+                self.assertEqual(page.locator('.person-outline').count(), 0)
+                self.assertEqual(page.locator('.baby-outline').count(), 1)
+                page.locator('#show-person').check()
+                page.locator('.person-outline').first.wait_for()
                 for width, height in [(320, 640), (411, 900), (900, 411), (1440, 900)]:
                     page.set_viewport_size({'width': width, 'height': height})
                     self.assertTrue(page.evaluate('document.documentElement.scrollWidth === innerWidth'))
@@ -110,6 +116,7 @@ class WebViews(unittest.TestCase):
                 page.locator('#show-baby').uncheck()
                 page.wait_for_timeout(600)
                 self.assertEqual(page.locator('.baby-outline').count(), 0)
+                self.assertEqual(page.locator('.person-outline').count(), 1)
                 self.assertEqual(page.evaluate(zoom), 'Zoom 2×')
                 boxes.append([6000, 1000, 8000, 4000])
                 page.wait_for_function(zoom + ".includes('1×')")

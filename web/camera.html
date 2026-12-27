@@ -155,6 +155,7 @@ section[aria-label]{padding:12px}
         <div class="line"><strong>Saved views</strong><button id="save-view" class="text-action">Save current</button></div>
         <div id="presets"></div><p id="preset-msg" role="status">Saved on this browser only.</p>
         <label class="line switch"><span>Baby box</span><input type="checkbox" id="show-baby" checked></label>
+        <label class="line switch"><span>Blue detection box</span><input type="checkbox" id="show-person" checked></label>
         <span id="box-state" role="status"></span>
         <label class="line">Playback quality<select id="quality" aria-label="Stream quality">
           <option value="MonaiBabyCameraBrowser">Full resolution</option>
@@ -252,6 +253,7 @@ section[aria-label]{padding:12px}
     const follow = document.querySelector('#follow');
     const followStatus = document.querySelector('#follow-status');
     const boxToggle = document.querySelector('#show-baby');
+    const personToggle = document.querySelector('#show-person');
     const wide = document.querySelector('#wide');
     const closeup = document.querySelector('#closeup');
     function frameView(factor, x = 0, y = 0) {
@@ -605,13 +607,13 @@ section[aria-label]{padding:12px}
       const buffered = transport.value === 'http';
       const timed = buffered && !plainHttp && document.documentElement.hasAttribute('data-timed');
       const withoutBoxes = buffered && !timed;
-      boxToggle.disabled = withoutBoxes;
+      boxToggle.disabled = personToggle.disabled = withoutBoxes;
       follow.disabled = withoutBoxes;
       follow.parentElement.hidden = withoutBoxes;
       if (withoutBoxes && follow.checked) frameView(1);
       if (withoutBoxes || !follow.checked) manual();
       document.getElementById('record-btn').hidden = buffered && !video.captureStream;
-      boxToggle.parentElement.hidden = withoutBoxes;
+      boxToggle.parentElement.hidden = personToggle.parentElement.hidden = withoutBoxes;
       if (buffered) {
         if (timed) {
           const bytes = crypto.getRandomValues(new Uint8Array(16));

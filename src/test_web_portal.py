@@ -96,6 +96,22 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(parse_boxes(header + user_data(payload) + b'\x80'), [])
         self.assertEqual(parse_boxes(header + green[:-3] + b'\x80'), [])
 
+    def test_multiple_people_and_palette_indices(self):
+        from web_portal import parse_detections
+        header = b'\x4e\x01'
+        def decode(data):
+            return parse_detections(header + user_data(data) + b'\x80')
+        first = b'0,3:150,245;3150,4088'
+        second = b'3,4:3300,200;8050,7850'
+        self.assertEqual(decode(first + b'|' + second), ([[150,245,3150,4088]], [[3300,200,8050,7850]]))
+        self.assertEqual(decode(second + b'|' + second)[0], [])
+        self.assertEqual(len(decode(second + b'|' + second)[1]), 2)
+        self.assertEqual(decode(first + b'|3,9:0,1;2,3'), ([[150,245,3150,4088]], []))
+        self.assertEqual(decode(b'3,4:1,4;0,10000'), ([], []))
+        self.assertEqual(decode(b'3,4:1,4;10,10001'), ([], []))
+        self.assertEqual(decode(b''), ([], []))
+        self.assertEqual(decode(b'0,3:100,200;400,500;300,400'), ([[100,200,400,500]], []))
+
     def test_fragmented_annex_b_and_clear(self):
         class ShortReads(io.BytesIO):
             def read1(self, size):
@@ -110,7 +126,7 @@ class PortalTests(unittest.TestCase):
     def test_expiry(self):
         state = Metadata('unused')
         state.stopping.set()
-        state.frame = (100, [[400, 350, 7500, 8000]])
+        state.frame = (100, ([[400, 350, 7500, 8000]], []))
         with patch('web_portal.time.monotonic', return_value=100.1):
             self.assertTrue(state.read()['boxes'])
         with patch('web_portal.time.monotonic', return_value=100.5):

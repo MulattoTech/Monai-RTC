@@ -50,16 +50,16 @@ class Access:
             return 0
 
 
-def parse_boxes(nal):
-    """Return only the observed camera format. Ignore all other classes."""
+def parse_detections(nal):
+    """Return only the observed camera format. Ignore other palette indices."""
     if len(nal) < 3 or nal[0] >> 1 & 63 != 39:
-        return []
+        return [], []
     payload = nal[2:].replace(b'\x00\x00\x03', b'\x00\x00')
-    boxes = []
+    boxes, people = [], []
     pos = 0
     while pos < len(payload):
         if payload[pos:] == b'\x80':
-            return boxes
+            return boxes, people
         fields = []
         for _ in range(2):
             value = 0
@@ -67,16 +67,22 @@ def parse_boxes(nal):
                 value += 255
                 pos += 1
             if pos >= len(payload):
-                return []
+                return [], []
             fields.append(value + payload[pos])
             pos += 1
         kind, size = fields
         if pos + size > len(payload):
-            return []
+            return [], []
         if kind == 5 and size > 16:
-            boxes.extend(timed_frames.camera_boxes(payload[pos + 16:pos + size]))
+            green, blue = timed_frames.camera_detections(payload[pos + 16:pos + size])
+            boxes.extend(green)
+            people.extend(blue)
         pos += size
-    return []
+    return [], []
+
+
+def parse_boxes(nal):
+    return parse_detections(nal)[0]
 
 
 def prefix_units(pipe):
@@ -98,7 +104,7 @@ class Metadata:
         self.views = timed_frames.Views()
         self.lock = threading.Lock()
         self.stopping = threading.Event()
-        self.frame = (0, [])
+        self.frame = (0, ([], []))
         self.viewer_until = 0
         self.worker = None
         self.process = None
@@ -110,11 +116,12 @@ class Metadata:
             if not self.stopping.is_set() and not self.worker:
                 self.worker = threading.Thread(target=self.run, daemon=True)
                 self.worker.start()
-            seen, boxes = self.frame
+            seen, rectangles = self.frame
             age = now - seen
             if not seen or age >= MAX_AGE:
                 return {'online': False, 'boxes': [], 'ttl': 0}
-            return {'online': True, 'boxes': boxes, 'ttl': int((MAX_AGE - age) * 1000)}
+            boxes, people = rectangles
+            return {'online': True, 'boxes': boxes, 'people': people, 'ttl': int((MAX_AGE - age) * 1000)}
 
     def run(self):
         command = [
@@ -138,13 +145,13 @@ class Metadata:
                         with self.lock:
                             if self.stopping.is_set() or time.monotonic() >= self.viewer_until:
                                 return
-                            self.frame = (time.monotonic(), parse_boxes(nal))
+                            self.frame = (time.monotonic(), parse_detections(nal))
                 finally:
                     child.terminate()
                     child.wait()
                     child.stdout.close()
                     with self.lock:
-                        self.frame = (0, [])
+                        self.frame = (0, ([], []))
                         self.process = None
                 self.stopping.wait(1)
         finally:

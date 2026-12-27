@@ -5,19 +5,23 @@ import threading
 import time
 
 
-RECT = re.compile(rb'0,3:(\d{1,5}),(\d{1,5});(\d{1,5}),(\d{1,5})\x00')
+RECT = re.compile(rb'(0,3|3,4):(\d{1,5}),(\d{1,5});(\d{1,5}),(\d{1,5})(?:;\d{1,5},\d{1,5})*')
 FRAME = re.compile(rb'\bn:\s*(\d{1,12})\s+pts:\s*(-?\d{1,15})\s')
 USER_DATA = re.compile(rb'User Data=([a-fA-F0-9]{2,2048})\s*$')
 
 
-def camera_boxes(data):
-    """Interpret only camera records already correlated with the app."""
-    match = RECT.fullmatch(data)
-    if match:
-        left, top, right, bottom = map(int, match.groups())
-        if 0 <= left < right <= 10000 and 0 <= top < bottom <= 10000:
-            return [[left, top, right, bottom]]
-    return []
+def camera_detections(data):
+    """Read the official player's green and blue rectangle palette indices."""
+    green, blue = [], []
+    if data.endswith(bytes([0])) and len(data) <= 1024:
+        for record in data[:-1].split(b'|')[:32]:
+            match = RECT.fullmatch(record)
+            if match:
+                label, *coords = match.groups()
+                left, top, right, bottom = map(int, coords)
+                if 0 <= left < right <= 10000 and 0 <= top < bottom <= 10000:
+                    (green if label == b"0,3" else blue).append([left, top, right, bottom])
+    return green, blue
 
 
 def command(ffmpeg, stream, variant):
@@ -51,7 +55,7 @@ class Timeline:
 
     def consume(self, pipe):
         current = None
-        boxes = []
+        boxes, people = [], []
         records = 0
 
         def finish():
@@ -60,13 +64,14 @@ class Timeline:
             index, ticks = current
             moment = round(ticks / 90)
             # FFmpeg can attach SEIs preceding the first keyframe in a single group.
-            safe = [] if (not index and records > 1) or records > 16 else boxes
+            suppress = (not index and records > 1) or records > 16
+            safe = [] if suppress else boxes
             with self._lock:
                 if self._frames and moment <= self._frames[-1][0]:
                     self._frames.clear()
                 while self._frames and self._frames[0][0] < moment - 30000:
                     self._frames.popleft()
-                self._frames.append([moment, safe])
+                self._frames.append([moment, safe, people] if people and not suppress else [moment, safe])
                 self._updated = time.monotonic()
 
         while line := pipe.readline(8192):
@@ -76,13 +81,15 @@ class Timeline:
                 finish()
                 header = FRAME.search(line)
                 current = tuple(map(int, header.groups())) if header else None
-                boxes = []
+                boxes, people = [], []
                 records = 0
             elif current and b'User Data=' in line:
                 records += 1
                 encoded = USER_DATA.search(line)
                 if encoded and records <= 16 and len(encoded[1]) % 2 == 0:
-                    boxes.extend(camera_boxes(bytes.fromhex(encoded[1].decode('ascii'))))
+                    green, blue = camera_detections(bytes.fromhex(encoded[1].decode('ascii')))
+                    boxes.extend(green)
+                    people.extend(blue)
         finish()
 
     def at(self, moment):
