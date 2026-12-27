@@ -800,7 +800,10 @@ class WebViews(unittest.TestCase):
                             if lost_reply == 'timeout':
                                 route.fulfill(status=504)
                                 return
-                            reported[change['field']] = change['value']
+                            if lost_reply == 'mismatched':
+                                reported[change['field']] = {**change['expected'], 'start': change['value']['start']}
+                            else:
+                                reported[change['field']] = change['value']
                             if lost_reply == 'disconnect':
                                 route.abort('connectionreset')
                                 return
@@ -893,6 +896,15 @@ class WebViews(unittest.TestCase):
                     page.locator('#ai-reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
                     self.assertEqual(writes[-1], {'field': 'sootheWindow', 'expected': {'start':'19:00', 'end':'07:00'},
                                                   'value': {'start':'20:00', 'end':'08:00'}})
+                    lost_reply = 'mismatched'
+                    before = (len(writes), reads)
+                    schedule.get_by_label('Start', exact=True).fill('21:00')
+                    schedule.get_by_label('End', exact=True).fill('09:00')
+                    schedule.get_by_role('button', name='Save', exact=True).click()
+                    page.locator('#ai-reported-at').get_by_text('Save unconfirmed. Current camera settings are shown.').wait_for()
+                    self.assertEqual(schedule.get_by_label('Start', exact=True).input_value(), '21:00')
+                    self.assertEqual(schedule.get_by_label('End', exact=True).input_value(), '08:00')
+                    self.assertEqual((len(writes), reads), (before[0] + 1, before[1] + 1))
                     page.get_by_role('checkbox', name='Show saved boundary').check()
                     boundary = page.locator('.fence-outline polygon')
                     boundary.wait_for()

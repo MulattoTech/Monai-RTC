@@ -786,6 +786,17 @@ body.player-expanded{overflow:hidden}
             return;
           }
           if (!snapshot) throw new Error();
+          if (edit) {
+            const reported = snapshot.values?.[edit.field];
+            const requested = edit.value;
+            const confirmed = typeof requested === 'object'
+              ? reported?.start === requested.start && reported?.end === requested.end
+              : reported === requested;
+            if (!confirmed) {
+              await recoverSettings(edit, revision);
+              return;
+            }
+          }
           renderSettings(snapshot);
           haveSettings = true;
           if (edit) settingsMessage('Saved and confirmed by the camera.');
