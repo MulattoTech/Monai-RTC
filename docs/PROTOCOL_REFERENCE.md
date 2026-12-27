@@ -204,9 +204,14 @@ this does not require pretending a custom file is a vendor catalog entry.
 
 ### Talk transport recovered from native SDK (not yet accepted live)
 
-`QueryAudioInfo` uses command2/body4bytes zero. `IOCtrlAudioSpeaker` uses command8
-with two uint32 values `{0, operation}`. Start/callback details still need live
-verification before advertising successful talk.
+`QueryAudioInfo` uses command 2 and four zero body bytes.
+`ThingCameraSimple::StartAudioTalk` sends command 8 with `{channel, 0}` and
+requests an asynchronous reply. `StopAudioTalk` sends command 8 with
+`{channel, 1}`. The reply header carries a request ID and separate 16-bit
+command and result fields. The bridge uses these fields to verify the known
+audio format reply. A live speaker start and stop, the returned format and
+request ID used for uplink, and delivery of microphone audio still need
+target verification.
 
 `ThingNetProtocolManager::SendAudioData` builds this little-endian header:
 

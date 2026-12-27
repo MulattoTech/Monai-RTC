@@ -28,13 +28,17 @@ func sealNativeDatagram(conversation, sequence uint32, pdu, key []byte) ([]byte,
 	return appendHMACSHA1(packet, key), nil
 }
 
-func buildNativeControl(sequence, requestID, command uint32, body []uint32, key []byte) ([]byte, error) {
+func nativeControlPDU(requestID, command uint32, body []uint32) []byte {
 	p := make([]byte, 20+4*len(body))
 	fields := append([]uint32{mediaStartMagic, requestID, 0, command, uint32(len(body) * 4)}, body...)
 	for i, v := range fields {
 		binary.LittleEndian.PutUint32(p[i*4:], v)
 	}
-	return sealNativeDatagram(0, sequence, p, key)
+	return p
+}
+
+func buildNativeControl(sequence, requestID, command uint32, body []uint32, key []byte) ([]byte, error) {
+	return sealNativeDatagram(MediaControlConversation, sequence, nativeControlPDU(requestID, command, body), key)
 }
 
 func buildTalkPCM(requestID uint32, format [4]uint32, timestamp uint32, pcm []byte) []byte {

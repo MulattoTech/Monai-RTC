@@ -39,6 +39,13 @@ func TestMonaiAudioDescriptionRequiresExactVerifiedProfile(t *testing.T) {
 	if !isMonaiPCM16Description(p) {
 		t.Fatal("verified camera response rejected")
 	}
+	for offset, corrupt := range map[int]byte{4: 7, 8: 0, 12: 8, 14: 1, 16: 25} {
+		wrong := append([]byte(nil), p...)
+		wrong[offset] = corrupt
+		if isMonaiPCM16Description(wrong) {
+			t.Fatalf("invalid reply accepted after changing byte %d", offset)
+		}
+	}
 	p[32] = 8
 	if isMonaiPCM16Description(p) {
 		t.Fatal("unknown sample rate accepted")

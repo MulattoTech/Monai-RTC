@@ -4,8 +4,20 @@ package lanmedia
 
 import (
 	"encoding/binary"
+
 	"github.com/pion/rtp"
 )
+
+func nativeReplyPayload(p []byte, requestID uint32, command uint16) ([]byte, bool) {
+	const header = 20
+	if len(p) < header || binary.LittleEndian.Uint32(p[:4]) != mediaStartMagic ||
+		binary.LittleEndian.Uint32(p[4:8]) != requestID || binary.LittleEndian.Uint32(p[8:12]) != 1 ||
+		binary.LittleEndian.Uint16(p[12:14]) != command || binary.LittleEndian.Uint16(p[14:16]) != 0 ||
+		uint64(binary.LittleEndian.Uint32(p[16:20])) != uint64(len(p)-header) {
+		return nil, false
+	}
+	return p[header:], true
+}
 
 // QueryAudioInfo returned [channel0, enabled1, codec0x81, rateIndex3,
 // bitIndex1, channelIndex0]. The SDK rate table maps3 to16000Hz.
@@ -13,11 +25,12 @@ import (
 // Restrict this adapter to that measured profile; other cameras need their
 // own capability negotiation, never a universal assumption about PT99.
 func isMonaiPCM16Description(p []byte) bool {
-	if len(p) != 44 || binary.LittleEndian.Uint32(p[:4]) != mediaStartMagic || binary.LittleEndian.Uint32(p[8:12]) != 1 || binary.LittleEndian.Uint32(p[12:16]) != 2 || binary.LittleEndian.Uint32(p[16:20]) != 24 {
+	payload, ok := nativeReplyPayload(p, mediaAudioInfoRequest, mediaAudioInfoCommand)
+	if !ok || len(payload) != 24 {
 		return false
 	}
 	for i, want := range []uint32{0, 1, 129, 3, 1, 0} {
-		if binary.LittleEndian.Uint32(p[20+i*4:]) != want {
+		if binary.LittleEndian.Uint32(payload[i*4:]) != want {
 			return false
 		}
 	}

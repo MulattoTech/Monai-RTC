@@ -9,8 +9,15 @@ import (
 )
 
 func TestNativeSpeakerControlFraming(t *testing.T) {
+	for _, operation := range []uint32{0, 1} {
+		testNativeSpeakerControl(t, operation)
+	}
+}
+
+func testNativeSpeakerControl(t *testing.T, operation uint32) {
+	t.Helper()
 	key := []byte("0123456789abcdef")
-	wire, err := buildNativeControl(6, 0x10007, 8, []uint32{0, 1}, key)
+	wire, err := buildNativeControl(6, 0x10007, 8, []uint32{0, operation}, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +32,7 @@ func TestNativeSpeakerControlFraming(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []uint32{0x12345678, 0x10007, 0, 8, 8, 0, 1} {
+	for i, want := range []uint32{0x12345678, 0x10007, 0, 8, 8, 0, operation} {
 		if binary.LittleEndian.Uint32(plain[i*4:]) != want {
 			t.Fatalf("field %d", i)
 		}
