@@ -147,18 +147,11 @@ in a viewer with camera controls enabled. It queries the active bridge without
 starting recorded playback. An empty month and an unavailable camera return
 different messages.
 
-The portal can read card status through the bridge. The official app uses
-Tuya's authenticated P2P camera SDK for the recording calendar, daily clips
-and playback. The native LAN bridge still needs verified date queries and
-replies, timestamp semantics, and a playback stream lifecycle before it can
-offer those workflows. A ready card alone gives no information about dates
-with recordings. [Tuya memory card recording](https://developer.tuya.com/en/docs/app-development/ipc-key-sample-sd-playback?id=Kdmyzlv497uqo)
-
 The Camera settings panel shows SD card status and capacity when the camera
 reports them. Recording and mode can be changed only when the bridge reports
-those fields as editable. Status and capacity are read-only. Clip search and
-playback require a separate camera playback session with a calendar and
-time-slice query. See [Tuya Memory Card Recording](https://developer.tuya.com/en/docs/app-development/ipc-key-sample-sd-playback?id=Kdmyzlv497uqo).
+those fields as editable. Status and capacity are read-only. Listing individual
+clips and playing them still require verified time-slice queries and a camera
+playback session. See [Tuya memory card recording](https://developer.tuya.com/en/docs/app-development/ipc-key-sample-sd-playback?id=Kdmyzlv497uqo).
 
 The detection layer draws two-point records as rectangles. It preserves the
 closed outline when a recognized green or blue record has three or more
