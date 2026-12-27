@@ -62,6 +62,15 @@ class MediaMTXWebRTCReader {
     if (this.#restartTimeout !== null) {
       clearTimeout(this.#restartTimeout);
     }
+
+    this.#releaseSession();
+  }
+
+  #releaseSession() {
+    if (this.#sessionUrl === null) return;
+    const url = this.#sessionUrl;
+    this.#sessionUrl = null;
+    fetch(url, { method: "DELETE", keepalive: true, headers: this.#authHeader() }).catch(() => {});
   }
 
   static #supportsNonAdvertisedCodec(codec, fmtp) {
@@ -416,12 +425,7 @@ class MediaMTXWebRTCReader {
 
       this.#offerData = null;
 
-      if (this.#sessionUrl !== null) {
-        fetch(this.#sessionUrl, {
-          method: "DELETE",
-        });
-        this.#sessionUrl = null;
-      }
+      this.#releaseSession();
 
       this.#queuedCandidates = [];
       this.#state = "restarting";
@@ -569,10 +573,17 @@ class MediaMTXWebRTCReader {
           throw new Error(`bad status code ${res.status}`);
       }
 
-      this.#sessionUrl = new URL(
-        res.headers.get("location"),
-        this.#conf.url,
-      ).toString();
+      const location = res.headers.get("location");
+      if (!location) throw new Error("missing WHEP session location");
+      const session = new URL(location, this.#conf.url);
+      if (session.origin !== new URL(this.#conf.url).origin) {
+        throw new Error("invalid WHEP session origin");
+      }
+      this.#sessionUrl = session.toString();
+      if (this.#state !== "running") {
+        this.#releaseSession();
+        throw new Error("closed");
+      }
 
       return res.text();
     });

@@ -39,6 +39,31 @@ def serve_ready_camera(page):
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_webrtc_releases_a_session_created_after_reader_closed(self):
+        with sync_playwright() as pw, pw.chromium.launch(channel='chrome') as browser:
+            page = browser.new_page()
+            page.route('http://127.0.0.1:9/test', lambda route: route.fulfill(body='<html></html>'))
+            page.goto('http://127.0.0.1:9/test')
+            page.add_script_tag(path=str(Path(__file__).resolve().parents[1] / 'web' / 'reader.js'))
+            page.evaluate("""() => {
+                window.releases = [];
+                window.fetch = (url, init) => {
+                    if (init.method === 'OPTIONS') return Promise.resolve(new Response(null));
+                    if (init.method === 'POST') return new Promise(resolve => { window.answer = resolve; });
+                    if (init.method === 'DELETE') releases.push([new URL(url).pathname, init.keepalive]);
+                    return Promise.resolve(new Response(null, {status: 204}));
+                };
+                window.reader = new MediaMTXWebRTCReader({url: location.origin + '/camera/whep'});
+            }""")
+            page.wait_for_function('typeof window.answer === "function"')
+            page.evaluate("""() => {
+                reader.close();
+                answer(new Response('', {status:201, headers:{Location:'/camera/whep/late-session'}}));
+            }""")
+            page.wait_for_function('releases.length === 1', timeout=4000)
+            page.evaluate('reader.close()')
+            self.assertEqual(page.evaluate('releases'), [['/camera/whep/late-session', True]])
+
     def test_recording_calendar_switches_months_and_clears_stale_clips(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.camera_ip = '192.168.1.2'
