@@ -2,6 +2,7 @@ import http.client
 import ipaddress
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -15,6 +16,62 @@ except ImportError:
 
 
 class OriginTests(unittest.TestCase):
+    def test_expired_stream_stops_sending_and_releases_the_media_slot(self):
+        class OneStreamPortal(Portal):
+            media_slots = threading.BoundedSemaphore(1)
+
+        with ThreadingHTTPServer(('127.0.0.1', 0), OneStreamPortal) as server:
+            server.access = Mock()
+            server.access.expiry.return_value = 150
+            server.metadata = SimpleNamespace(ffmpeg='fixture')
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            path = '/live/MonaiBabyCameraBrowser.mp4'
+            headers = {'Host': REMOTE_HOST, 'Cf-Access-Jwt-Assertion': 'fixture'}
+            clock = Mock()
+
+            def read(expire_when):
+                # Fast-forward independently of the OS and the test runner.
+                now = 100
+                clock.time.side_effect = lambda: now
+                fragments = iter([b'first fragment', b'after expiry'])
+                reads = 0
+
+                def next_fragment(_):
+                    nonlocal now, reads
+                    reads += 1
+                    if reads == expire_when:
+                        now = 150
+                    return next(fragments, b'')
+
+                child = Mock()
+                closed = threading.Event()
+                child.stdout.read1.side_effect = next_fragment
+                child.stdout.close.side_effect = closed.set
+                with patch('web_portal.subprocess.Popen', return_value=child):
+                    client = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=3)
+                    try:
+                        client.request('GET', path, headers=headers)
+                        response = client.getresponse()
+                        result = response.status, response.read()
+                    finally:
+                        client.close()
+                    self.assertTrue(closed.wait(timeout=2), 'Media worker did not close its output')
+                    self.assertTrue(OneStreamPortal.media_slots.acquire(timeout=2), 'Media slot was not released')
+                    OneStreamPortal.media_slots.release()
+                    child.terminate.assert_called_once()
+                    child.wait.assert_called_once()
+                    child.stdout.close.assert_called_once()
+                return result
+
+            try:
+                with patch('web_portal.time', clock):
+                    self.assertEqual(read(2), (200, b'first fragment'))
+                    status, body = read(1)
+                    self.assertEqual(status, 403)
+                    self.assertNotIn(b'first fragment', body)
+            finally:
+                server.shutdown()
+
     def test_gateway_separation(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()

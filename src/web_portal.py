@@ -367,7 +367,10 @@ class Portal(BaseHTTPRequestHandler):
                 worker.start()
             self.connection.settimeout(12)
             first = child.stdout.read1(65536)
-            if not first or (self.expires and self.expires <= time.time()):
+            if self.expires and self.expires <= time.time():
+                self.deny()
+                return
+            if not first:
                 self.send_error(503)
                 return
             self.send_response(200)
