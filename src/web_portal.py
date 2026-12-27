@@ -57,7 +57,7 @@ INTEGER_CHOICES = {
 CARD_STATES = {'1': 'Ready', '2': 'Card error', '3': 'Low space', '4': 'Formatting', '5': 'No card'}
 CARD_CAPACITY = {'totalKB': 'SD card capacity', 'usedKB': 'SD card used', 'freeKB': 'SD card free'}
 POSITION_FIELDS = {'cameraPan': 'Reported pan position', 'cameraTilt': 'Reported tilt position'}
-READ_ONLY_SETTINGS = frozenset(('privacy', 'cardStatus', 'fenceEnabled', 'sleepDetection', 'trackingActive', 'covered', 'missing', 'faceMode', *CARD_CAPACITY, *POSITION_FIELDS))
+READ_ONLY_SETTINGS = frozenset(('privacy', 'cardStatus', 'fenceEnabled', 'fencePolygon', 'sleepDetection', 'trackingActive', 'covered', 'missing', 'faceMode', *CARD_CAPACITY, *POSITION_FIELDS))
 
 
 def camera_ready():
@@ -100,6 +100,9 @@ def setting_field(name, value):
         return {'label': CARD_CAPACITY[name], 'type': 'capacity'}
     if name in POSITION_FIELDS and type(value) in (int, float) and -10000 <= value <= 10000:
         return {'label': POSITION_FIELDS[name], 'type': 'position'}
+    if (name == 'fencePolygon' and isinstance(value, list) and len(value) in range(6, 17, 2)
+            and all(type(coord) is int and 0 <= coord <= 10000 for coord in value)):
+        return {'label': 'Saved virtual fence', 'type': 'fence'}
     if name == 'volume' and type(value) is int and 0 <= value <= 100:
         return {'label': 'Camera speaker volume', 'type': 'number', 'min': 1, 'max': 100}
     return None

@@ -180,6 +180,18 @@ class PortalTests(unittest.TestCase):
         payload['values']['fenceSensitivity'] = '2'
         self.assertNotIn('fenceSensitivity', filter_snapshot(json.dumps(payload))['fields'])
 
+    def test_fence_polygon_filters_invalid_coordinates_and_rejects_writes(self):
+        polygon = [1200, 1000, 7700, 3000, 10000, 9200, 800, 8000]
+        payload = {'at': '2026-12-27T00:00:00Z', 'connected': True,
+                   'editable': ['fencePolygon'], 'values': {'fencePolygon': polygon, 'fenceEnabled': False}}
+        view = filter_snapshot(json.dumps(payload))
+        self.assertEqual(view['values']['fencePolygon'], polygon)
+        self.assertFalse(view['fields']['fencePolygon']['editable'])
+        self.assertFalse(valid_setting_request({'field': 'fencePolygon', 'expected': polygon, 'value': polygon}))
+        for coords in ([0, 1]*2, [0, True]*3, [0, 10001]*3, [0, 1]*9):
+            payload['values']['fencePolygon'] = coords
+            self.assertNotIn('fencePolygon', filter_snapshot(json.dumps(payload))['values'])
+
     def test_writes_settings_only_after_camera_readback(self):
         client_class = http.client.HTTPConnection
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:

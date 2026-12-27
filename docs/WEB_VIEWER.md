@@ -119,6 +119,11 @@ camera auto tracking, virtual fence enablement and face detection are shown
 when available. Their settings stay read-only here because Monai Baby updates
 several related fields together when changing those modes.
 
+If the camera reports a saved virtual fence, **Show saved boundary** previews
+it on the visible video. It can show a saved region while fence detection is
+off. This control only changes the browser view. The preview clears when
+playback pauses or a fresh settings read begins.
+
 If a camera command fails to return a reply, the bridge briefly waits for it
 before reconnecting. It does not repeat the command. Use **Read camera**
 after reconnecting to check the current value before trying another change.

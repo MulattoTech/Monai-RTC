@@ -132,6 +132,33 @@ func (p devicePoints) position() (float64, float64, bool) {
 	return pan, tilt, true
 }
 
+// DP 237 stores alternating normalized x and y values in a JSON-array string.
+func (p devicePoints) fencePolygon() []int {
+	var wire string
+	var coords []*float64
+	if json.Unmarshal(p["237"], &wire) != nil || len(wire) > 512 ||
+		json.Unmarshal([]byte(wire), &coords) != nil || len(coords) < 6 ||
+		len(coords) > 16 || len(coords)%2 != 0 {
+		return nil
+	}
+	points := make([]int, len(coords))
+	for i, value := range coords {
+		if value == nil || *value < 0 || *value > 1 {
+			return nil
+		}
+		points[i] = int(math.Round(*value * 10000))
+	}
+	area := 0
+	for i := 0; i < len(points); i += 2 {
+		j := (i + 2) % len(points)
+		area += points[i]*points[j+1] - points[j]*points[i+1]
+	}
+	if area == 0 {
+		return nil
+	}
+	return points
+}
+
 func (p devicePoints) values() map[string]any {
 	values := map[string]any{}
 	for name, spec := range deviceFields {
@@ -150,6 +177,9 @@ func (p devicePoints) values() map[string]any {
 	if pan, tilt, ok := p.position(); ok {
 		values["cameraPan"] = pan
 		values["cameraTilt"] = tilt
+	}
+	if polygon := p.fencePolygon(); polygon != nil {
+		values["fencePolygon"] = polygon
 	}
 	var size string
 	if json.Unmarshal(p["109"], &size) == nil && storageSize.MatchString(size) {

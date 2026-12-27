@@ -12,6 +12,22 @@
   layer.style.cssText = 'position:absolute;pointer-events:none;overflow:hidden;z-index:1;left:50%;top:50%;transform:translate(-50%,-50%)';
   const responsive = CSS.supports('container-type:size') && CSS.supports('width:1cqw');
   if (responsive) wrapper.style.containerType = 'size';
+  const svgNamespace = 'http://www.w3.org/2000/svg';
+  const fence = document.createElementNS(svgNamespace, 'svg');
+  const boundary = document.createElementNS(svgNamespace, 'polygon');
+  fence.style.cssText = 'display:none;width:100%;height:100%;position:absolute;inset:0';
+  fence.classList.add('fence-outline');
+  fence.setAttribute('viewBox', '0 0 10000 10000');
+  fence.setAttribute('preserveAspectRatio', 'none');
+  boundary.setAttribute('fill', 'none');
+  boundary.setAttribute('stroke', '#ffd183');
+  boundary.setAttribute('stroke-width', '2');
+  boundary.setAttribute('stroke-dasharray', '6 4');
+  boundary.setAttribute('vector-effect', 'non-scaling-stroke');
+  fence.append(boundary);
+  const detections = document.createElement('div');
+  detections.style.cssText = 'position:absolute;inset:0';
+  layer.append(fence, detections);
   wrapper.append(layer);
 
   let sequence = 0;
@@ -43,13 +59,14 @@
 
   function clear(notify = true) {
     clearTimeout(expiry);
-    layer.replaceChildren();
+    detections.replaceChildren();
     if (notify) publish([]);
   }
 
   function reset() {
     sequence++;
     clear();
+    fence.style.display = 'none';
     clearTimeout(nextPoll);
     nextPoll = null;
     pending?.abort();
@@ -108,7 +125,7 @@
         svg.append(polygon);
         outline.append(svg);
       }
-      layer.append(outline);
+      detections.append(outline);
     }
     data.boxes.forEach(box => render(box, false));
     people.forEach(box => render(box, true));
@@ -187,6 +204,7 @@
     lastPresented = presented;
     lastPosition = player.currentTime;
     lastFrame = performance.now();
+    if (boundary.hasAttribute('points')) fence.style.display = 'block';
     player.dispatchEvent(new Event('monai-frame'));
     if (player.dataset.view) {
       exact = fromCompositor && Number.isFinite(mediaTime);
@@ -195,6 +213,20 @@
     }
     if (wanted() && !pending && !nextPoll && !document.hidden) poll();
   }
+
+  player.addEventListener('monai-fence', event => {
+    const coords = event.detail;
+    if (!Array.isArray(coords) || coords.length < 6 || coords.length > 16 || coords.length % 2 ||
+        !coords.every(value => Number.isInteger(value) && value >= 0 && value <= 10000)) {
+      boundary.removeAttribute('points');
+      fence.style.display = 'none';
+      return;
+    }
+    const points = [];
+    for (let i = 0; i < coords.length; i += 2) points.push(coords[i] + ',' + coords[i+1]);
+    boundary.setAttribute('points', points.join(' '));
+    if (!player.paused && performance.now() - lastFrame <= 450) fence.style.display = 'block';
+  });
 
   for (const [control, key] of [[toggle, 'monai-baby-box'], [person, 'monai-person-box']]) {
     try { control.checked = localStorage.getItem(key) !== 'off'; } catch {}
@@ -220,6 +252,7 @@
   window.addEventListener('pageshow', reflow);
   player.addEventListener('timeupdate', () => frame(false));
   setInterval(() => {
+    if (performance.now() - lastFrame > 450) fence.style.display = 'none';
     if (!document.hidden && !player.paused && performance.now() - lastFrame >= 125) frame(false);
   }, 125);
   align();

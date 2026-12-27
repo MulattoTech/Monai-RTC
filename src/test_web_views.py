@@ -140,7 +140,8 @@ class WebViews(unittest.TestCase):
                         route.fulfill(json={
                             'at': '2026-12-27T00:00:00Z',
                             'values': {**reported, 'privacy': False, 'cardStatus': 1, 'freeKB': 2000000,
-                                       'cameraPan': 12.5, 'cameraTilt': -8.75, 'fenceEnabled': True},
+                                       'cameraPan': 12.5, 'cameraTilt': -8.75, 'fenceEnabled': True,
+                                       'fencePolygon': [1200, 1000, 7700, 3000, 10000, 9200, 800, 8000]},
                             'fields': {
                                 'watermark': {'label': 'Timestamp watermark', 'type': 'boolean', 'editable': True},
                                 'privacy': {'label': 'Privacy mode', 'type': 'boolean', 'editable': False},
@@ -148,6 +149,7 @@ class WebViews(unittest.TestCase):
                                                'choices': {'1': 'Ready'}, 'editable': False},
                                 'freeKB': {'label': 'SD card free', 'type': 'capacity', 'editable': False},
                                 'fenceEnabled': {'label': 'Virtual fence detection', 'type': 'boolean', 'editable': False},
+                                'fencePolygon': {'label': 'Saved virtual fence', 'type': 'fence', 'editable': False},
                                 'fenceSensitivity': {'label': 'Virtual fence sensitivity', 'type': 'choice',
                                                      'choices': {'1':'Level 1', '2':'Level 2', '3':'Level 3'},
                                                      'editable': True, 'numeric': True},
@@ -190,6 +192,22 @@ class WebViews(unittest.TestCase):
                     page.locator('#ai-reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
                     self.assertEqual(sensitivity.input_value(), '3')
                     self.assertEqual(writes[-1], {'field': 'fenceSensitivity', 'expected': 2, 'value': 3})
+                    page.get_by_role('checkbox', name='Show saved boundary').check()
+                    boundary = page.locator('.fence-outline polygon')
+                    boundary.wait_for()
+                    self.assertEqual(boundary.get_attribute('points'), '1200,1000 7700,3000 10000,9200 800,8000')
+                    for width, height in ((390, 844), (844, 390)):
+                        page.set_viewport_size({'width': width, 'height': height})
+                        page.wait_for_function("""() => {
+                          const video = document.querySelector('#camera-video');
+                          const box = video.getBoundingClientRect();
+                          const fence = document.querySelector('.fence-outline').getBoundingClientRect();
+                          const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight);
+                          return Math.abs(fence.width - scale * video.videoWidth) < 2
+                            && Math.abs(fence.height - scale * video.videoHeight) < 2;
+                        }""")
+                    page.evaluate("document.querySelector('#camera-video').pause()")
+                    boundary.wait_for(state='hidden')
             finally:
                 server.shutdown()
 

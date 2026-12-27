@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -101,6 +102,24 @@ func TestMonaiAIFieldsKeepCoupledSettingsReadOnly(t *testing.T) {
 		if deviceFields[name].writable {
 			t.Errorf("coupled setting %s advertised writable", name)
 		}
+	}
+}
+
+func TestFencePolygonUsesNormalizedCoordinatesAndIsReadOnly(t *testing.T) {
+	points := parsePoints(json.RawMessage(`{"dps":{"237":"[0.12,0.1,0.77,0.3,1,0.92,0.08,0.8]"}}`))
+	got, _ := points.values()["fencePolygon"].([]int)
+	if !slices.Equal(got, []int{1200, 1000, 7700, 3000, 10000, 9200, 800, 8000}) {
+		t.Fatalf("unexpected boundary: %v", got)
+	}
+	for _, invalid := range []string{"[]", "[0,0,1,0,1]", "[null,0,1,0,1,1]",
+		"[-0.01,0,1,0,1,1]", "[0,0,1,0,1.01,1]", "[0,0,0.5,0.5,1,1]"} {
+		wire, _ := json.Marshal(invalid)
+		if (devicePoints{"237": wire}).fencePolygon() != nil {
+			t.Fatalf("accepted invalid boundary: %s", invalid)
+		}
+	}
+	if _, _, err := points.mutation("fencePolygon", got, got); err == nil {
+		t.Fatal("accepted a region preview as a settings write")
 	}
 }
 

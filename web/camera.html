@@ -447,10 +447,11 @@ body.player-expanded{overflow:hidden}
       const readButtons = document.querySelectorAll('#reload-settings, #reload-ai-settings');
       const messages = document.querySelectorAll('#reported-at, #ai-reported-at');
       let haveSettings = false;
+      let showFence = false;
       const aiNames = new Set([
         'detectionOverlay', 'cry', 'coo', 'soothing', 'crySensitivity', 'sootheStart', 'sootheEnd',
         'trackingActive', 'motionTracking', 'covered', 'missing', 'faceMode', 'fenceEnabled',
-        'fenceSensitivity', 'sleepDetection'
+        'fenceSensitivity', 'fencePolygon', 'sleepDetection'
       ]);
 
       function settingsMessage(text) {
@@ -466,7 +467,21 @@ body.player-expanded{overflow:hidden}
           term.textContent = spec.label;
           const item = document.createElement('dd');
           term.id = 'setting-' + key;
-          if (!canEdit || !spec.editable) {
+          if (spec.type === 'fence') {
+            const switchLabel = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.checked = showFence;
+            switchLabel.className = 'line switch';
+            switchLabel.append('Show saved boundary', input);
+            item.append(switchLabel);
+            function show() {
+              showFence = input.checked;
+              video.dispatchEvent(new CustomEvent('monai-fence', {detail: showFence ? original : null}));
+            }
+            input.addEventListener('change', show);
+            show();
+          } else if (!canEdit || !spec.editable) {
             if (spec.type === 'capacity') {
               const scale = original >= 1000000 ? 1000000 : original >= 1000 ? 1000 : 1;
               const unit = scale === 1000000 ? 'gigabyte' : scale === 1000 ? 'megabyte' : 'kilobyte';
@@ -516,6 +531,7 @@ body.player-expanded{overflow:hidden}
       async function readSettings(edit) {
         if (readButtons[0].disabled) return;
         haveSettings = false;
+        video.dispatchEvent(new CustomEvent('monai-fence', {detail:null}));
         cameraFields.replaceChildren();
         aiFields.replaceChildren();
         for (const button of readButtons) button.disabled = true;
