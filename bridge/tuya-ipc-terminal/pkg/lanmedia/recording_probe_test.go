@@ -71,6 +71,12 @@ func TestRecordingCalendarRejectsMalformedResponse(t *testing.T) {
 	if _, err := recordingDays(month, make([]byte, 15)); err == nil {
 		t.Fatal("accepted truncated response")
 	}
+	target := make([]byte, 20)
+	binary.LittleEndian.PutUint32(target[12:], 1<<3|1<<17)
+	binary.LittleEndian.PutUint32(target[16:], 99)
+	if days, err := recordingDays(month, target); err != nil || !slices.Equal(days, []int{3, 17}) {
+		t.Fatalf("target-sized calendar did not decode recording days: %v, %v", days, err)
+	}
 	payload := make([]byte, 80)
 	binary.LittleEndian.PutUint32(payload[76:], 1<<28)
 	days, err := recordingDays(month, payload)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -66,12 +67,12 @@ func (p *recordingMonthProbe) run(ctx context.Context, startupDone <-chan struct
 func recordingDays(month time.Time, payload []byte) ([]int, error) {
 	var mask uint32
 	switch len(payload) {
-	case 16:
+	case 16, 20:
 		mask = binary.LittleEndian.Uint32(payload[12:16])
 	case 80:
 		mask = binary.LittleEndian.Uint32(payload[76:80])
 	default:
-		return nil, errors.New("unrecognized camera recording calendar response size")
+		return nil, fmt.Errorf("unrecognized camera recording calendar response size: %d bytes", len(payload))
 	}
 	maxDay := time.Date(month.Year(), month.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
 	// Day zero is reserved in the SDK bitmap.

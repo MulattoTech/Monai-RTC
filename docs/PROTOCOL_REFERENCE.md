@@ -244,7 +244,9 @@ The installed camera SDK requests a month with command 3 and little-endian
 words `{channel, year, month, 0}`. Its calendar callback reads a day bitmap
 from byte offset 12 in the shorter reply or 76 in the extended reply. Day 1
 maps to bit 1. The one-shot bridge check uses `--once --probe-recordings YYYY-MM`
-with the existing paired LAN credentials. It only asks for recorded dates.
+with the existing paired LAN credentials. The target uses a 20-byte reply
+with the shorter layout. The camera returned three recorded days for
+December 2026 without starting playback.
 Daily clip queries and recorded-media playback are separate operations.
 [Tuya Memory Card Recording](https://developer.tuya.com/en/docs/app-development/ipc-key-sample-sd-playback?id=Kdmyzlv497uqo)
 
