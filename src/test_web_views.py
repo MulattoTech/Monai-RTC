@@ -299,6 +299,20 @@ class WebViews(unittest.TestCase):
                     page.get_by_role('button', name='Staying awake').click()
                     self.assertTrue(page.evaluate('wakeRequests[5].lock.released'))
                     self.assertEqual(button.get_attribute('aria-pressed'), 'false')
+
+                    button.click()
+                    self.assertTrue(button.is_enabled())
+                    page.get_by_role('button', name='Cancel wake request').click()
+                    page.evaluate('wakeRequests[6].grant()')
+                    page.wait_for_function('wakeRequests[6].lock.released', timeout=3000)
+                    self.assertEqual(page.evaluate('wakeRequests.length'), 7)
+                    self.assertEqual(button.get_attribute('aria-pressed'), 'false')
+
+                    button.click()
+                    page.evaluate('wakeRequests[7].grant()')
+                    page.get_by_role('button', name='Staying awake').wait_for()
+                    button.click()
+                    self.assertTrue(page.evaluate('wakeRequests[7].lock.released'))
             finally:
                 server.shutdown()
 

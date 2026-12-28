@@ -495,19 +495,22 @@ body.player-expanded{overflow:hidden}
     const awake = document.getElementById('awake-btn');
     if (navigator.wakeLock) {
       awake.hidden = false;
-      let screenLock, requested = false;
+      let screenLock, requested = false, wakePending = false;
       let wakeGeneration = 0, pagePresent = true;
+      function renderWakeLock() {
+        awake.setAttribute('aria-pressed', String(Boolean(screenLock)));
+        awake.textContent = screenLock ? 'Staying awake' : requested ? 'Cancel wake request' : 'Keep awake';
+      }
       function releaseScreenLock() {
         const lock = screenLock;
         screenLock = null;
-        awake.setAttribute('aria-pressed', 'false');
-        awake.textContent = 'Keep awake';
+        renderWakeLock();
         if (lock && !lock.released) lock.release().catch(() => {});
       }
       async function keepAwake() {
-        if (!pagePresent || document.hidden || !requested || screenLock || awake.disabled) return;
+        if (!pagePresent || document.hidden || !requested || screenLock || wakePending) return;
         const attempt = wakeGeneration;
-        awake.disabled = true;
+        wakePending = true;
         try {
           const lock = await navigator.wakeLock.request('screen');
           if (attempt !== wakeGeneration || document.hidden || !pagePresent) {
@@ -519,12 +522,10 @@ body.player-expanded{overflow:hidden}
             return;
           }
           screenLock = lock;
-          awake.setAttribute('aria-pressed', 'true');
-          awake.textContent = 'Staying awake';
           lock.addEventListener('release', () => {
             if (screenLock !== lock) return;
-            releaseScreenLock();
             if (!document.hidden) requested = false;
+            releaseScreenLock();
           }, {once: true});
         } catch {
           if (attempt === wakeGeneration && !document.hidden && pagePresent) {
@@ -532,14 +533,19 @@ body.player-expanded{overflow:hidden}
             captureMessage.textContent = 'The device declined the screen wake lock.';
           }
         } finally {
-          awake.disabled = false;
+          wakePending = false;
+          renderWakeLock();
           if (attempt !== wakeGeneration) keepAwake();
         }
       }
       awake.addEventListener('click', () => {
-        requested = !screenLock;
-        if (screenLock) releaseScreenLock();
-        else keepAwake();
+        requested = !requested;
+        if (requested) {
+          renderWakeLock();
+          keepAwake();
+        } else {
+          suspendWakeLock();
+        }
       });
       function suspendWakeLock() {
         wakeGeneration++;
