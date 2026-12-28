@@ -262,13 +262,25 @@ func (p devicePoints) values() map[string]any {
 	return values
 }
 
+func writableDeviceField(field string, values map[string]any) bool {
+	if !deviceFields[field].writable {
+		return false
+	}
+	if field == "cardRecording" || field == "cardMode" {
+		status := values["cardStatus"]
+		return status == float64(1) || status == float64(3)
+	}
+	return true
+}
+
 func (p devicePoints) mutation(field string, expected, next any) (string, any, error) {
 	spec, ok := deviceFields[field]
 	if !ok || !spec.writable || !spec.valid(expected) || !spec.valid(next) || reflect.DeepEqual(next, expected) || (field == "volume" && next == float64(0)) {
 		return "", nil, errors.New("unsupported change")
 	}
-	current, exists := p.values()[field]
-	if !exists || !reflect.DeepEqual(current, expected) {
+	values := p.values()
+	current, exists := values[field]
+	if !exists || !writableDeviceField(field, values) || !reflect.DeepEqual(current, expected) {
 		return "", nil, errors.New("setting changed or unavailable")
 	}
 	if spec.member == "" && spec.kind != "window" {

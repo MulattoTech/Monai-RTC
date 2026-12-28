@@ -129,12 +129,15 @@ def filter_snapshot(payload):
         raise ValueError('Invalid settings timestamp')
     values, fields = {}, {}
     editable = data.get('editable')
+    card_status = data['values'].get('cardStatus')
+    card_ready = type(card_status) is int and card_status in (1, 3)
     for name, value in data['values'].items():
         field = setting_field(name, value)
         if field is not None:
             values[name] = value
             field['editable'] = (name not in READ_ONLY_SETTINGS and data.get('connected') is True
-                                 and isinstance(editable, list) and name in editable)
+                                 and isinstance(editable, list) and name in editable
+                                 and (name not in ('cardRecording', 'cardMode') or card_ready))
             fields[name] = field
     if not values:
         raise ValueError('No supported settings')

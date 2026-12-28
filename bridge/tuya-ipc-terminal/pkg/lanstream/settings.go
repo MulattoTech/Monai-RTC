@@ -149,7 +149,7 @@ func (s *cameraSettings) serve(w http.ResponseWriter) {
 	var editable []string
 	if s.client != nil {
 		for name := range s.values {
-			if deviceFields[name].writable {
+			if writableDeviceField(name, s.values) {
 				editable = append(editable, name)
 			}
 		}

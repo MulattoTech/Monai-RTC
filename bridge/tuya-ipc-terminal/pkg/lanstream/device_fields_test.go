@@ -144,6 +144,58 @@ func TestSDCardCapacityFollowsCurrentCardStatus(t *testing.T) {
 	}
 }
 
+func TestSDRecordingEditsRequireCurrentUsableCardStatus(t *testing.T) {
+	const disable = `{"field":"cardRecording","expected":true,"value":false}`
+	const continuous = `{"field":"cardMode","expected":"1","value":"2"}`
+	for _, report := range []struct {
+		name   string
+		status string
+		usable bool
+	}{
+		{"ready", `,"110":1`, true},
+		{"low space", `,"110":3`, true},
+		{"card error", `,"110":2`, false},
+		{"formatting", `,"110":4`, false},
+		{"missing card", `,"110":5`, false},
+		{"waiting", `,"110":7`, false},
+		{"not reported", "", false},
+	} {
+		t.Run(report.name, func(t *testing.T) {
+			raw := json.RawMessage(`{"dps":{"150":true,"151":"1"` + report.status + `}}`)
+			// The UI first sees a usable card. The write must recheck the active
+			// device even when that older snapshot advertised the edit.
+			device := &fakeLiveDevice{raw: raw}
+			s := &cameraSettings{}
+			s.bind(device)
+			s.update(json.RawMessage(`{"dps":{"110":1,"150":true,"151":"1"}}`))
+			for _, edit := range []string{disable, continuous} {
+				code, _ := testSettingsCall(s, "/settings", edit, "")
+				if report.usable && code != 200 || !report.usable && code != 409 {
+					t.Fatalf("recording edit returned %d for %s", code, report.name)
+				}
+			}
+			wantWrites := 0
+			if report.usable {
+				wantWrites = 2
+			}
+			if device.writes != wantWrites {
+				t.Fatalf("recording edits sent %d writes, want %d", device.writes, wantWrites)
+			}
+			response := httptest.NewRecorder()
+			s.serve(response)
+			var snapshot struct{ Editable []string }
+			if err := json.Unmarshal(response.Body.Bytes(), &snapshot); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"cardRecording", "cardMode"} {
+				if slices.Contains(snapshot.Editable, key) != report.usable {
+					t.Fatalf("%s editability for %s does not match the current card", key, report.name)
+				}
+			}
+		})
+	}
+}
+
 func TestMonaiAIFieldsKeepCoupledSettingsReadOnly(t *testing.T) {
 	raw := []byte(`{"dps":{"235":true,"239":false,"241":0,"245":true,"250":"{\"sen\":1,\"detectionOpen\":true,\"humOpen\":false}","251":"{\"faceCover\":1,\"faceMiss\":0,\"mode\":0}"}}`)
 	points := parsePoints(raw)

@@ -150,6 +150,19 @@ class PortalTests(unittest.TestCase):
             self.assertFalse(result['fields'][name]['editable'])
             self.assertFalse(valid_setting_request({'field': name, 'expected': value, 'value': value+1}))
 
+    def test_storage_edits_require_usable_card_even_with_an_old_bridge(self):
+        values = {'cardRecording': True, 'cardMode': '1'}
+        for status in (1, 2, 3, 4, 5, 7, True, None):
+            with self.subTest(status=status):
+                current = values if status is None else values | {'cardStatus': status}
+                result = filter_snapshot(json.dumps({
+                    'at': '2026-12-27T00:00:00Z', 'connected': True,
+                    'editable': list(values), 'values': current,
+                }))
+                allowed = type(status) is int and status in (1, 3)
+                self.assertEqual(result['fields']['cardRecording']['editable'], allowed)
+                self.assertEqual(result['fields']['cardMode']['editable'], allowed)
+
     def test_only_verified_ai_settings_are_editable(self):
         reported = {'trackingActive': False, 'sleepDetection': True, 'covered': True,
                     'faceMode': 0, 'detectionOverlay': True, 'crySensitivity': 1}
