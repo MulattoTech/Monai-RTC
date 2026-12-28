@@ -1238,6 +1238,7 @@ class WebViews(unittest.TestCase):
                     })();""")
                     # Asymmetric, already-rotated source frames retain their orientation in both exports.
                     reader = READER.replace('() => ctx.fillRect(0, 0, 640, 360)', """() => {
+                        if (window.freezeRecordingFrames) return;
                         ctx.fillStyle = 'black';
                         ctx.fillRect(0, 0, 640, 360);
                         ctx.fillStyle = 'blue';
@@ -1307,13 +1308,34 @@ class WebViews(unittest.TestCase):
                     page.get_by_role('button', name='Record', exact=True).click()
                     page.get_by_role('button', name='Stop recording').wait_for()
                     page.wait_for_timeout(900)
-                    page.evaluate("document.querySelector('#camera-video').dispatchEvent(new Event('monai-reset'))")
+                    page.evaluate("""() => {
+                      const video = document.querySelector('#camera-video');
+                      video.dispatchEvent(new Event('waiting'));
+                    }""")
+                    page.wait_for_timeout(3500)
+                    self.assertTrue(page.get_by_role('button', name='Stop recording').is_visible())
+                    page.evaluate('window.freezeRecordingFrames = true')
+                    page.wait_for_timeout(250)
+                    page.evaluate("document.querySelector('#camera-video').dispatchEvent(new Event('waiting'))")
+                    page.get_by_text('Video stalled. Save this clip before leaving.', exact=False).wait_for(timeout=4750)
                     page.wait_for_function("""()=>{
                       const clip=document.querySelector('#clip');
                       return clip.readyState >= 2 && Number.isFinite(clip.duration) && clip.duration > 0.3;
                     }""")
                     self.assertNotEqual(save.get_attribute('href'), preview_url)
                     self.assertTrue(page.locator('#share-clip').is_hidden())
+
+                    page.locator('#discard-clip').click()
+                    page.evaluate('window.freezeRecordingFrames = false')
+                    page.evaluate("""() => new Promise(resolve => {
+                      document.querySelector('#camera-video').addEventListener('monai-frame', resolve, {once:true});
+                    })""")
+                    page.get_by_role('button', name='Record', exact=True).click()
+                    page.get_by_role('button', name='Stop recording').wait_for()
+                    page.wait_for_timeout(600)
+                    page.evaluate("document.querySelector('#camera-video').dispatchEvent(new Event('monai-reset'))")
+                    save.wait_for()
+                    self.assertNotIn('Video stalled.', page.locator('#record-state').inner_text())
             finally:
                 server.shutdown()
 

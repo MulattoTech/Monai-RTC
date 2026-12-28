@@ -11,6 +11,8 @@
   let recorder;
   let clipURL;
   let limit;
+  let stall;
+  let stopNote = '';
   let lastPaint = 0;
 
   if (!window.MediaRecorder) {
@@ -19,8 +21,15 @@
     return;
   }
 
-  function stop() {
+  function clearStall() {
+    clearTimeout(stall);
+    stall = null;
+  }
+
+  function stop(note = '') {
     if (recorder?.state === 'recording') {
+      stopNote = note;
+      clearStall();
       recorder.stop();
       button.disabled = true;
       notice.textContent = 'Preparing clip…';
@@ -40,6 +49,13 @@
 
   video.addEventListener('monai-frame', () => {
     lastPaint = performance.now();
+    if (stall) clearStall();
+  });
+  video.addEventListener('playing', clearStall);
+  video.addEventListener('waiting', () => {
+    if (recorder?.state === 'recording' && !stall) {
+      stall = setTimeout(() => stop('Video stalled. '), 3000);
+    }
   });
 
   button.addEventListener('click', () => {
@@ -64,6 +80,7 @@
     }
     const chunks = [];
     let failed = false;
+    stopNote = '';
     try {
       recorder = new MediaRecorder(source);
       recorder.ondataavailable = event => {
@@ -73,6 +90,7 @@
       recorder.onstop = () => {
         captured?.getTracks().forEach(track => track.stop());
         clearTimeout(limit);
+        clearStall();
         quality.disabled = false;
         button.disabled = false;
         button.textContent = 'Record';
@@ -91,7 +109,7 @@
         save.download = file.name;
         shareClip(file);
         preview.parentElement.hidden = false;
-        notice.textContent = 'Save this clip before leaving. Discard the preview when you’re done.';
+        notice.textContent = stopNote + 'Save this clip before leaving. Discard the preview when you’re done.';
       };
       // Finalize the clip in one chunk. Chromium's chunked WebM format can
       // omit the duration, making the preview and downloaded file harder to seek.
@@ -119,5 +137,5 @@
       stop();
     });
   }
-  window.addEventListener('pagehide', stop);
+  window.addEventListener('pagehide', () => stop());
 })();
