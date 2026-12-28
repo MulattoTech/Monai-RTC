@@ -1597,7 +1597,7 @@ class WebViews(unittest.TestCase):
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 with pw.chromium.launch(channel='chrome', headless=True) as browser:
-                    page = browser.new_page(viewport={'width': 390, 'height': 844})
+                    page = browser.new_page(viewport={'width': 390, 'height': 844}, has_touch=True)
                     serve_ready_camera(page)
                     initial = {'points': None, 'enabled': False, 'sensitivity': 2, 'rotate': False}
                     region, writes = initial, []
@@ -1606,6 +1606,7 @@ class WebViews(unittest.TestCase):
                         nonlocal region
                         edit = route.request.post_data_json
                         if edit:
+                            self.assertTrue(valid_setting_request(edit))
                             writes.append(edit)
                             region = edit['value']
                         route.fulfill(json={
@@ -1668,7 +1669,34 @@ class WebViews(unittest.TestCase):
                     self.assertTrue(region['enabled'])
                     for actual, fraction in zip(region['points'], [axis for pair in requested for axis in pair], strict=True):
                         self.assertAlmostEqual(actual / 10000, fraction, delta=0.01)
-                    page.get_by_role('button', name='Edit boundary').wait_for()
+                    saved = region
+                    page.get_by_role('button', name='Edit boundary').click()
+                    page.set_viewport_size({'width': 390, 'height': 844})
+                    drawing.evaluate("element => {element.parentElement.style.height = '';}")
+                    drawing.scroll_into_view_if_needed()
+                    points = drawing.evaluate("""(element, coordinates) => {
+                      const matrix = element.querySelector('g').getScreenCTM();
+                      return coordinates.map(([x, y]) => {
+                        const point = new DOMPoint(x, y).matrixTransform(matrix);
+                        return {x:point.x, y:point.y};
+                      });
+                    }""", [saved['points'][:2], [2700, 3200]])
+                    original_outline = render.get_attribute('points')
+                    cdp = page.context.new_cdp_session(page)
+                    for end in ('touchCancel', 'touchEnd'):
+                        cdp.send('Input.dispatchTouchEvent', {'type':'touchStart', 'touchPoints':[points[0]]})
+                        cdp.send('Input.dispatchTouchEvent', {'type':'touchMove', 'touchPoints':[points[1]]})
+                        cdp.send('Input.dispatchTouchEvent', {'type':end, 'touchPoints':[]})
+                        if end == 'touchCancel':
+                            self.assertEqual(render.get_attribute('points'), original_outline)
+                    self.assertEqual(len(render.get_attribute('points').split()), 4)
+                    self.assertEqual(len(writes), 1)
+                    page.get_by_role('button', name='Save and turn on fence').click()
+                    page.locator('#ai-reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
+                    self.assertEqual(writes[1]['expected'], saved)
+                    self.assertEqual(region['points'][2:], saved['points'][2:])
+                    for actual, expected in zip(region['points'][:2], [2700, 3200], strict=True):
+                        self.assertAlmostEqual(actual, expected, delta=100)
             finally:
                 server.shutdown()
 

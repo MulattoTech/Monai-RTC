@@ -205,8 +205,9 @@ official app handles coupled changes when starting from the sleep detection
 or face alert controls.
 
 With tracking off, use **Draw boundary** or **Edit boundary** to place three to
-eight points in order on the full live image. Use **Undo point** or **Clear
-points** to adjust the draft. **Save and turn on fence** checks that the camera
+eight points in order on the full live image. Drag an existing point to move
+it, or use **Remove last point** or **Clear points** to adjust the draft.
+**Save and turn on fence** checks that the camera
 has stored the boundary and enabled the fence. The camera's sensitivity stays
 at its latest reported value.
 
