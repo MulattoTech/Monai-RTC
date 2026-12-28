@@ -1193,6 +1193,8 @@ class WebViews(unittest.TestCase):
                     def access_page(route):
                         response = route.fetch()
                         source = response.text().replace('data-local-gateway', 'data-local-gateway data-buffered-only', 1)
+                        if ' data-controls>' not in source:
+                            source = source.replace('data-buffered-only', 'data-buffered-only data-controls', 1)
                         route.fulfill(body=source, content_type='text/html; charset=utf-8')
 
                     def no_media(route):
@@ -1217,6 +1219,40 @@ class WebViews(unittest.TestCase):
                     sign_in.click()
                     page.get_by_text('The bridge is waiting for the camera.', exact=False).wait_for()
                     self.assertFalse(sign_in.is_visible())
+                    self.assertEqual(media_requests, [])
+
+                    denied = []
+
+                    def deny_control(route):
+                        denied.append(route.request.url.rsplit('/', 1)[-1])
+                        if denied[-1] == 'control':
+                            route.fulfill(status=302, headers={'Location': '/fixture-login'})
+                        else:
+                            route.fulfill(status=403)
+
+                    page.route('**/api/settings', deny_control)
+                    page.route('**/api/control', deny_control)
+                    page.route('**/api/quality', lambda route: route.fulfill(json={'requestedClarity': 2}))
+                    for label, endpoint in (('Read camera position', 'settings'), ('480p', 'control')):
+                        with self.subTest(control=endpoint):
+                            page.get_by_role('button', name='Camera', exact=True).click()
+                            page.evaluate("""
+                                const player = document.querySelector('#camera-video');
+                                player.srcObject = new MediaStream();
+                                player.dataset.view = 'fixture-view';
+                            """)
+                            before = len(checks)
+                            page.get_by_role('button', name=label, exact=True).click()
+                            sign_in.wait_for()
+                            self.assertFalse(page.get_by_role('button', name='Reconnect').is_visible())
+                            self.assertTrue(page.locator('#camera-video').evaluate(
+                                'video => video.srcObject === null && !video.dataset.view'))
+                            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                            self.assertEqual(checks[before:], [])
+                            self.assertEqual(denied[-1], endpoint)
+                            sign_in.click()
+                            page.get_by_text('The bridge is waiting for the camera.', exact=False).wait_for()
+                    self.assertEqual(denied, ['settings', 'control'])
                     self.assertEqual(media_requests, [])
             finally:
                 server.shutdown()

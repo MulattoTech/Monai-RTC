@@ -1038,6 +1038,7 @@ body.player-expanded{overflow:hidden}
           if (revision !== settingsRevision) return;
           if (status === 401 || status === 403) {
             settingsMessage(outcome + ' Sign in again and read the current setting before retrying.');
+            requireAccessSignIn();
             return;
           }
           if (snapshot?.values?.[edit.field] !== undefined) {
@@ -1053,7 +1054,7 @@ body.player-expanded{overflow:hidden}
       }
 
       async function readSettings(edit) {
-        if (readingSettings) return;
+        if (readingSettings || !signInLink.hidden) return;
         const revision = settingsRevision;
         readingSettings = true;
         savingSetting = Boolean(edit);
@@ -1075,6 +1076,7 @@ body.player-expanded{overflow:hidden}
           if (status === 401 || status === 403) {
             settingsMessage(edit ? 'Save unconfirmed. Sign in again and read the current setting before retrying.'
               : 'Camera settings require authorization. Sign in again to continue.');
+            requireAccessSignIn();
             return;
           }
           if (!snapshot) throw new Error();
@@ -1143,7 +1145,7 @@ body.player-expanded{overflow:hidden}
       let positionRevision = 0;
 
       async function readCameraPosition() {
-        if (positionButton.disabled) return;
+        if (positionButton.disabled || !signInLink.hidden) return;
         const revision = positionRevision;
         positionButton.disabled = true;
         calibration.hidden = true;
@@ -1156,6 +1158,7 @@ body.player-expanded{overflow:hidden}
           if (revision !== positionRevision) return;
           if (reply.type === 'opaqueredirect' || reply.status === 401 || reply.status === 403) {
             position.textContent = 'Camera position requires authorization. Sign in again to continue.';
+            requireAccessSignIn();
             return;
           }
           if (!reply.ok || reply.status === 204) throw new Error();
@@ -1503,7 +1506,7 @@ body.player-expanded{overflow:hidden}
       for (const tab of tabs) tab.addEventListener('click', () => release());
 
       async function runControl(action, hold = null) {
-        if (controlling) return;
+        if (controlling || !signInLink.hidden) return;
         controlling = true;
         for (const button of buttons) button.disabled = button !== hold?.button;
         feedback.textContent = 'Waiting for the camera…';
@@ -1523,6 +1526,7 @@ body.player-expanded{overflow:hidden}
             }
             if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
               feedback.textContent = 'Camera control unconfirmed. Sign in again and check the live view.';
+              requireAccessSignIn();
               return;
             }
             if (!response.ok) throw new Error();
@@ -1618,7 +1622,7 @@ body.player-expanded{overflow:hidden}
     }
 
     function retryStream(reason) {
-      if (leaving || retryTimer || retryOnReturn) return;
+      if (leaving || !signInLink.hidden || retryTimer || retryOnReturn) return;
       directStartupDeadline = 0;
       const attempt = generation;
       video.dispatchEvent(new Event('monai-reset'));
@@ -1877,7 +1881,7 @@ body.player-expanded{overflow:hidden}
         playingWhenHidden = !video.paused && Boolean(lastFrameAt);
         return;
       }
-      if (leaving) return;
+      if (leaving || !signInLink.hidden) return;
       if (retryOnReturn) {
         reloadStream(true, 'Returning to live video…');
         return;
@@ -1962,7 +1966,22 @@ body.player-expanded{overflow:hidden}
       const ready = await cameraReady();
       checkingFeed = false;
       if ((ready === false || ready === 'sign-in') && current === generation && !leaving && !retryTimer) {
-        reloadStream(true);
+        if (ready === 'sign-in') requireAccessSignIn();
+        else reloadStream(true);
+      }
+    }
+
+    function showAccessSignIn() {
+      reconnectButton.hidden = true;
+      signInLink.hidden = false;
+      refreshPlaybackButton();
+      resolution.textContent = 'Access required';
+      setStatus('SIGN IN', 'Sign in again to resume live video.');
+    }
+
+    function requireAccessSignIn() {
+      if (accessView && signInLink.hidden && !leaving) {
+        reloadStream(true, undefined, true);
       }
     }
 
@@ -1979,7 +1998,8 @@ body.player-expanded{overflow:hidden}
       video.dispatchEvent(new CustomEvent('monai-camera-available', {detail:true}));
     }
 
-    async function reloadStream(automatic = false, detail = 'Connecting to camera…') {
+    async function reloadStream(automatic = false, detail = 'Connecting to camera…', accessDenied = false) {
+      if (!signInLink.hidden) return;
       clearTimeout(retryTimer);
       retryTimer = null;
       retryOnReturn = false;
@@ -2008,7 +2028,10 @@ body.player-expanded{overflow:hidden}
         video.removeAttribute('src');
         video.load();
       }
-      signInLink.hidden = true;
+      if (accessDenied) {
+        showAccessSignIn();
+        return;
+      }
       refreshPlaybackButton();
       captureMessage.textContent = '';
       resolution.textContent = 'Negotiating…';
@@ -2026,11 +2049,7 @@ body.player-expanded{overflow:hidden}
         });
         if (current !== generation || leaving) return;
         if (ready === 'sign-in') {
-          reconnectButton.hidden = true;
-          signInLink.hidden = false;
-          refreshPlaybackButton();
-          resolution.textContent = 'Access required';
-          setStatus('SIGN IN', 'Sign in again to resume live video.');
+          showAccessSignIn();
           return;
         }
         if (ready === null && buffered) {
