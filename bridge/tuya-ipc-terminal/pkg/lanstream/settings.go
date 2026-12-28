@@ -24,6 +24,7 @@ type liveDevice interface {
 
 type cameraSettings struct {
 	mu               sync.RWMutex
+	transaction      sync.Mutex
 	seen             time.Time
 	values           map[string]any
 	fields           map[string]any
@@ -246,6 +247,14 @@ func (s *cameraSettings) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Local, LAN and remote gateways can share this bridge. Keep the compare,
+	// write and readback together so an edit cannot restore stale siblings.
+	if !s.transaction.TryLock() {
+		http.Error(w, "another camera settings request is in progress", http.StatusConflict)
+		return
+	}
+	defer s.transaction.Unlock()
+
 	ctx, cancel := context.WithTimeout(r.Context(), 7*time.Second)
 	defer cancel()
 	before, err := s.refresh(ctx, client)

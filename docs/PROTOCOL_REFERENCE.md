@@ -178,6 +178,11 @@ miss those dependencies. The portal currently displays these camera values.
 The bridge accepts typed settings from unsolicited status reports on the
 active LAN session. Partial reports update the reported fields in the read
 cache. Settings edits still require a fresh query and a camera readback.
+The bridge accepts one settings transaction at a time across local, LAN and
+remote gateways. An overlapping refresh or edit receives HTTP 409 before a
+device query or write. Clients can refresh and submit a new edit after the
+earlier transaction finishes. Cached reads and unsolicited reports can continue
+during the transaction.
 
 The Android app's camera tracking choices map to DP241 on legacy firmware:
 `0` is Off, `1` is Baby only, and `2` is Everyone with baby priority. If the

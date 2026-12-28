@@ -439,3 +439,56 @@ func TestLiveSettingsAckIsNotReadback(t *testing.T) {
 		t.Fatal("arbitrary control allowed")
 	}
 }
+
+type blockedSettingDevice struct {
+	fakeLiveDevice
+	setStarted chan struct{}
+	releaseSet chan struct{}
+}
+
+func (d *blockedSettingDevice) Set(ctx context.Context, id string, value any) error {
+	body, _ := value.(string)
+	if strings.Contains(body, `"detectionOpen":true`) && strings.Contains(body, `"humOpen":false`) {
+		close(d.setStarted)
+		select {
+		case <-d.releaseSet:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return d.fakeLiveDevice.Set(ctx, id, value)
+}
+
+func TestConcurrentSettingsEditsCannotOverwriteSiblingFields(t *testing.T) {
+	d := &blockedSettingDevice{
+		fakeLiveDevice: fakeLiveDevice{raw: json.RawMessage(`{"dps":{"250":"{\"detectionOpen\":false,\"humOpen\":false}"}}`)},
+		setStarted:     make(chan struct{}),
+		releaseSet:     make(chan struct{}),
+	}
+	s := &cameraSettings{}
+	s.bind(d)
+	first := make(chan int, 1)
+	go func() {
+		code, _ := testSettingsCall(s, "/settings", `{"field":"cry","expected":false,"value":true}`, "")
+		first <- code
+	}()
+	select {
+	case <-d.setStarted:
+	case <-time.After(2 * time.Second):
+		close(d.releaseSet)
+		t.Fatal("first request never reached the device")
+	}
+	const secondEdit = `{"field":"coo","expected":false,"value":true}`
+	code, _ := testSettingsCall(s, "/settings", secondEdit, "")
+	close(d.releaseSet)
+	firstCode := <-first
+	if code != 409 || firstCode != 200 || d.writes != 1 || d.queryCount != 2 {
+		t.Fatalf("overlapping edit reached the camera: first=%d, second=%d, reads=%d, writes=%d",
+			firstCode, code, d.queryCount, d.writes)
+	}
+	code, _ = testSettingsCall(s, "/settings", secondEdit, "")
+	values := parsePoints(d.raw).values()
+	if code != 200 || d.writes != 2 || values["cry"] != true || values["coo"] != true {
+		t.Fatal("explicit retry did not preserve both changes")
+	}
+}
