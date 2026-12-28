@@ -456,10 +456,13 @@ class WebViews(unittest.TestCase):
                     page.route('**/api/settings', lambda route: route.fulfill(status=503))
                     page.route('**/api/quality', lambda route: route.fulfill(json={'requestedClarity': 4}))
                     start = int(datetime.fromisoformat('2026-02-02T07:59:00+00:00').timestamp())
+                    clock_change = int(datetime.fromisoformat('2026-11-01T09:00:00+00:00').timestamp())
                     timed_out = False
+                    calendar_requests = []
 
                     def calendar(route):
                         query = route.request.url.split('?', 1)[1]
+                        calendar_requests.append(query)
                         if query == 'day=2026-02-01':
                             if timed_out:
                                 route.fulfill(status=504)
@@ -467,6 +470,14 @@ class WebViews(unittest.TestCase):
                                 route.fulfill(json={'day': '2026-02-01', 'clips': [{'start': start, 'end': start + 120}]})
                         elif query == 'month=2026-02':
                             route.fulfill(json={'month': '2026-02', 'days': [1]})
+                        elif query == 'month=2026-11':
+                            route.fulfill(json={'month': '2026-11', 'days': [1]})
+                        elif query == 'day=2026-11-01':
+                            route.fulfill(json={'day': '2026-11-01', 'clips': [
+                                {'start': clock_change - 1800, 'end': clock_change - 1740},
+                                {'start': clock_change - 120, 'end': clock_change + 120},
+                                {'start': clock_change + 1800, 'end': clock_change + 1860},
+                            ]})
                         elif query == 'month=2025-12':
                             route.fulfill(status=502)
                         else:
@@ -548,6 +559,25 @@ class WebViews(unittest.TestCase):
                     date.wait_for()
                     self.assertEqual(month.input_value(), '2026-02')
                     self.assertEqual(clip.count(), 0)
+
+                    month.fill('2026-11')
+                    page.get_by_role('button', name='Read dates').click()
+                    page.get_by_role('button', name='Nov 1, 2026').click()
+                    clip.last.wait_for()
+                    first, crossing, last = clip.all_text_contents()
+                    self.assertIn('GMT-7', first)
+                    self.assertIn('GMT-8', last)
+                    self.assertIn('GMT-7', crossing)
+                    self.assertIn('GMT-8', crossing)
+                    requests_before = list(calendar_requests)
+                    page.get_by_label('Clip time zone').select_option('UTC')
+                    self.assertIn('8:58', clip.nth(1).inner_text())
+                    self.assertIn('9:02', clip.nth(1).inner_text())
+                    self.assertIn('UTC', page.locator('#recording-clips-status').inner_text())
+                    self.assertEqual(calendar_requests, requests_before)
+                    month.fill('2026-12')
+                    self.assertEqual(clip.count(), 0)
+                    self.assertFalse(page.get_by_label('Clip time zone').is_visible())
             finally:
                 server.shutdown()
 

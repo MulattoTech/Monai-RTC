@@ -259,6 +259,9 @@ body.player-expanded{overflow:hidden}
           <p id="recording-calendar-status" role="status"></p>
           <ul id="recording-dates" aria-label="Dates with camera recordings"></ul>
           <p id="recording-clips-status" role="status"></p>
+          <label class="line" id="recording-zone-choice" hidden>Clip time zone
+            <select id="recording-zone"><option value="local">This device</option><option value="UTC">UTC</option></select>
+          </label>
           <ol id="recording-clips" aria-label="Camera recording times"></ol>
         </details>
       </section>
@@ -1117,9 +1120,9 @@ body.player-expanded{overflow:hidden}
       const nextMonth = document.querySelector('#recording-next');
       const clipStatus = document.querySelector('#recording-clips-status');
       const clipList = document.querySelector('#recording-clips');
-      const clipFormat = new Intl.DateTimeFormat(undefined, {
-        month:'short', day:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit'
-      });
+      const clipZone = document.querySelector('#recording-zone');
+      const clipZoneChoice = document.querySelector('#recording-zone-choice');
+      let shownClips = null;
       let calendarRead = null;
       let calendarCameraOffline = false, cardChecking = false, cardUnavailable = false;
       const calendarTimeoutMessage = 'The camera did not reply in time. Try again.';
@@ -1132,10 +1135,15 @@ body.player-expanded{overflow:hidden}
         nextMonth.disabled = monthButton.disabled || monthInput.value === '9999-12';
         dates.querySelectorAll('button').forEach(button => { button.disabled = readsBlocked; });
       }
-      function clearCalendar() {
-        dates.replaceChildren();
+      function clearClips() {
+        shownClips = null;
+        clipZoneChoice.hidden = true;
         clipList.replaceChildren();
         clipStatus.textContent = '';
+      }
+      function clearCalendar() {
+        dates.replaceChildren();
+        clearClips();
       }
       function finishCalendarRead(request) {
         if (calendarRead !== request) return;
@@ -1206,28 +1214,55 @@ body.player-expanded{overflow:hidden}
           finishCalendarRead(request);
         }
       }
+      function renderClips() {
+        if (!shownClips) return;
+        const {clips, label} = shownClips;
+        const zone = clipZone.value;
+        const options = {year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit'};
+        if (zone === 'UTC') options.timeZone = 'UTC';
+        let clipFormat;
+        try {
+          clipFormat = new Intl.DateTimeFormat(undefined, zone === 'local' ? {...options, timeZoneName:'shortOffset'} : options);
+        } catch {
+          clipFormat = new Intl.DateTimeFormat(undefined, {...options, timeZoneName:'short'});
+        }
+        const items = document.createDocumentFragment();
+        for (const {start, end} of clips) {
+          const item = document.createElement('li');
+          if (zone === 'local') {
+            item.textContent = clipFormat.format(start) + ' – ' + clipFormat.format(end);
+          } else {
+            item.textContent = clipFormat.formatRange
+              ? clipFormat.formatRange(start, end)
+              : clipFormat.format(start) + ' – ' + clipFormat.format(end);
+          }
+          items.append(item);
+        }
+        clipList.replaceChildren(items);
+        clipZoneChoice.hidden = clips.length === 0;
+        clipStatus.textContent = clips.length
+          ? label + ' · ' + clips.length + (clips.length === 1 ? ' clip' : ' clips') + ' returned · ' +
+            clipFormat.resolvedOptions().timeZone
+          : 'No clips returned for ' + label + '.';
+      }
+      clipZone.addEventListener('change', renderClips);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) renderClips(); });
       function readClips(day, label) {
         if (calendarRead || calendarCameraOffline || cardChecking || cardUnavailable) return;
-        clipList.replaceChildren();
+        clearClips();
         readCalendar('day=' + encodeURIComponent(day), clipStatus, {
           waiting:'Reading clips for ' + label + '…',
           unavailable:'The camera clip list is unavailable. Try again while the camera is connected.'
         }, result => {
           if (result.day !== day || !Array.isArray(result.clips)) throw new Error();
-          const items = document.createDocumentFragment();
-          for (const clip of result.clips) {
-            const item = document.createElement('li');
+          const clips = result.clips.map(clip => {
             const start = new Date(clip.start * 1000), end = new Date(clip.end * 1000);
-            item.textContent = clipFormat.formatRange
-              ? clipFormat.formatRange(start, end)
-              : clipFormat.format(start) + ' – ' + clipFormat.format(end);
-            items.append(item);
-          }
-          clipList.replaceChildren(items);
-          const count = result.clips.length;
-          clipStatus.textContent = count
-            ? label + ' · ' + count + (count === 1 ? ' clip' : ' clips') + ' returned · ' + clipFormat.resolvedOptions().timeZone
-            : 'No clips returned for ' + label + '.';
+            if (!Number.isSafeInteger(clip.start) || !Number.isSafeInteger(clip.end) ||
+                !Number.isFinite(+start) || !Number.isFinite(+end) || end < start) throw new Error();
+            return {start, end};
+          });
+          shownClips = {clips, label};
+          renderClips();
         });
       }
       const today = new Date();

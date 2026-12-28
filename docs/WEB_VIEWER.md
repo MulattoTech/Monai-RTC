@@ -204,7 +204,9 @@ before making another change.
 Open **Camera → SD card calendar**, select a month, and choose **Read dates**
 in a viewer with camera controls enabled. **Previous month** and **Next month**
 query the adjacent camera month directly. Select a returned date to see its clip
-ranges in the browser's time zone. Changing the month clears the previous
+ranges in the browser's time zone or UTC. The calendar lists dates reported
+by the camera. Local times show UTC offsets so repeated hours and clips
+spanning a daylight-saving transition can be read unambiguously. Changing the month clears the previous
 results. An empty result and an unavailable camera return different messages.
 Use **Cancel read** to stop waiting in the browser. The camera may still finish
 the read it already received. Replies from canceled or timed-out reads do not
