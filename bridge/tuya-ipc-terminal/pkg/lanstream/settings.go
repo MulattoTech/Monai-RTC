@@ -271,7 +271,7 @@ func (s *cameraSettings) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	if edit.Field != "" {
 		spec, ok := deviceFields[edit.Field]
-		if !ok || !spec.writable || !spec.valid(edit.Expected) || !spec.valid(edit.Value) || reflect.DeepEqual(edit.Expected, edit.Value) || (edit.Field == "volume" && edit.Value == float64(0)) {
+		if !ok || !spec.writable || !spec.valid(edit.Expected) || !spec.valid(edit.Value) || reflect.DeepEqual(edit.Expected, edit.Value) {
 			http.Error(w, "unsupported setting", 400)
 			return
 		}

@@ -573,6 +573,28 @@ func TestLiveSettingsAckIsNotReadback(t *testing.T) {
 	}
 }
 
+func TestCameraSpeakerVolumeAcceptsZeroAndRestoresPreviousLevel(t *testing.T) {
+	device := &fakeLiveDevice{raw: []byte(`{"dps":{"160":31,"250":"{\"comfortOpen\":false}"}}`)}
+	state := &cameraSettings{}
+	state.bind(device)
+	mute := `{"field":"volume","expected":31,"value":0}`
+	restore := `{"field":"volume","expected":0,"value":31}`
+	if code, reply := testSettingsCall(state, "/settings", mute, ""); code != 200 ||
+		!strings.Contains(reply, `"volume":0`) {
+		t.Fatalf("zero speaker volume did not read back: %d", code)
+	}
+	if code, _ := testSettingsCall(state, "/settings", mute, ""); code != 409 || device.writes != 1 {
+		t.Fatal("accepted a stale volume change")
+	}
+	if code, reply := testSettingsCall(state, "/settings", restore, ""); code != 200 ||
+		!strings.Contains(reply, `"volume":31`) || device.writes != 2 {
+		t.Fatalf("previous speaker volume was not restored: %d", code)
+	}
+	if parsePoints(device.raw).values()["soothing"] != false {
+		t.Fatal("the speaker-volume changes also changed soothing status")
+	}
+}
+
 type blockedSettingDevice struct {
 	fakeLiveDevice
 	setStarted chan struct{}

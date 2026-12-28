@@ -154,7 +154,7 @@ hollow/distorted audio compared with the official app.
 |PTZ calibration|DP132 boolean true|The installed app confirms before sending it. The target's completion signal and behavior remain unverified. [Tuya IPC configuration](https://developer.tuya.com/en/docs/iot-device-dev/ipc_basic_solution_configuration?id=Kayhjmxb2v9li)|
 |Quality|native command9, values2/4/8|Measured480p/1080p/4K|
 |Listen|conv2 PT99 converted as above|Decoded; owner reports hollow/distorted quality; fidelity unresolved|
-|Camera speaker volume|DP160 integer|Readback75; APK sendVolumeDp; no automatic change|
+|Camera speaker volume|DP160 integer 0–100|The native app sends the slider's integer value. The portal verifies fresh readback. Physical speaker output at 0% remains unverified.|
 |Music play|DP248 string containing JSON action0, type, optional albumId/audioId|Exact APK schema; catalog/hardware playback pending|
 |Music pause/resume|DP248 `{"action":1}` / `{"action":0}` as string|Exact APK schema; physical acceptance pending|
 |Music stop/close|DP248 `{"action":2}` as string|Current APK closeBarPermanently; physical acceptance pending|

@@ -144,7 +144,7 @@ def setting_field(name, value):
             and (value['points'] is None or setting_field('fencePolygon', value['points']) is not None)):
         return {'label': 'Virtual fence boundary', 'type': 'fence-editor'}
     if name == 'volume' and type(value) is int and 0 <= value <= 100:
-        return {'label': 'Camera speaker volume', 'type': 'number', 'min': 1, 'max': 100}
+        return {'label': 'Camera speaker volume', 'type': 'number', 'min': 0, 'max': 100}
     return None
 
 
@@ -182,7 +182,7 @@ def valid_setting_request(data):
     if not isinstance(data, dict) or data.keys() not in (required, required | {'disable'}):
         return False
     name = data['field']
-    if not isinstance(name, str) or name in READ_ONLY_SETTINGS or (name == 'volume' and data['value'] == 0):
+    if not isinstance(name, str) or name in READ_ONLY_SETTINGS:
         return False
     if 'disable' in data:
         disable = data['disable']

@@ -1238,7 +1238,7 @@ class WebViews(unittest.TestCase):
                     serve_ready_camera(page)
                     page.route('**/api/detections', lambda route: route.fulfill(
                         json={'online': False, 'ttl': 0, 'boxes': []}))
-                    reported = {'watermark': False, 'fenceSensitivity': 2, 'trackingTarget': 2,
+                    reported = {'watermark': False, 'volume': 31, 'fenceSensitivity': 2, 'trackingTarget': 2,
                                 'covered': True, 'missing': False, 'faceMode': 0, 'sleepDetection': False,
                                 'fenceEnabled': True,
                                 'sootheWindow': {'start': '19:00', 'end': '07:00'}}
@@ -1282,6 +1282,8 @@ class WebViews(unittest.TestCase):
                                        'fencePolygon': [1200, 1000, 7700, 3000, 10000, 9200, 800, 8000]},
                             'fields': {
                                 'watermark': {'label': 'Timestamp watermark', 'type': 'boolean', 'editable': True},
+                                'volume': {'label': 'Camera speaker volume', 'type': 'number', 'min': 0,
+                                           'max': 100, 'editable': True},
                                 'privacy': {'label': 'Privacy mode', 'type': 'boolean', 'editable': False},
                                 'cardStatus': {'label': 'SD card status', 'type': 'choice',
                                                'choices': {'1': 'Ready'}, 'editable': False},
@@ -1314,19 +1316,20 @@ class WebViews(unittest.TestCase):
                     self.assertIn('See the player', page.locator('#requested-quality').inner_text())
                     page.get_by_text('Camera settings', exact=True).click()
                     watermark = page.get_by_role('checkbox', name='Timestamp watermark')
+                    save_watermark = page.locator('#setting-watermark + dd').get_by_role('button', name='Save')
                     watermark.check()
                     self.assertEqual(page.get_by_role('checkbox', name='Privacy mode').count(), 0)
                     self.assertEqual(page.locator('#setting-cardStatus + dd').inner_text(), 'Ready')
                     self.assertRegex(page.locator('#setting-freeKB + dd').inner_text(), r'^2\s*GB$')
                     self.assertEqual(page.get_by_role('combobox', name='SD card status').count(), 0)
-                    page.get_by_role('button', name='Save', exact=True).click()
+                    save_watermark.click()
                     page.locator('#reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
                     self.assertTrue(watermark.is_checked())
                     self.assertEqual(writes, [{'field': 'watermark', 'expected': False, 'value': True}])
                     reject = True
                     before = (len(writes), reads)
                     watermark.uncheck()
-                    page.get_by_role('button', name='Save', exact=True).click()
+                    save_watermark.click()
                     page.locator('#reported-at').get_by_text('Save rejected. Current camera settings are shown.').wait_for(timeout=3000)
                     self.assertTrue(watermark.is_checked())
                     self.assertEqual((len(writes), reads), (before[0] + 1, before[1] + 1))
@@ -1335,7 +1338,7 @@ class WebViews(unittest.TestCase):
                     lost_reply = 'disconnect'
                     before = (len(writes), reads)
                     watermark.uncheck()
-                    page.get_by_role('button', name='Save', exact=True).click()
+                    save_watermark.click()
                     page.locator('#reported-at').get_by_text('Current camera settings are shown.', exact=False).wait_for()
                     self.assertFalse(watermark.is_checked())
                     self.assertEqual((len(writes), reads), (before[0] + 1, before[1] + 1))
@@ -1343,7 +1346,7 @@ class WebViews(unittest.TestCase):
                     lost_reply = 'timeout'
                     before = (len(writes), reads)
                     watermark.check()
-                    page.get_by_role('button', name='Save', exact=True).click()
+                    save_watermark.click()
                     page.locator('#reported-at').get_by_text('Read again to check its current value.', exact=False).wait_for()
                     self.assertEqual((len(writes), reads), (before[0] + 1, before[1] + 1))
                     self.assertEqual(watermark.count(), 0)
@@ -1355,7 +1358,7 @@ class WebViews(unittest.TestCase):
                     lost_reply = 'expired'
                     before = (len(writes), reads)
                     watermark.check()
-                    page.get_by_role('button', name='Save', exact=True).click()
+                    save_watermark.click()
                     page.locator('#reported-at').get_by_text(
                         'Save unconfirmed. Sign in again and read the current setting before retrying.').wait_for()
                     self.assertEqual((len(writes), reads), (before[0] + 1, before[1]))
@@ -1364,6 +1367,16 @@ class WebViews(unittest.TestCase):
                     watermark.wait_for()
                     self.assertTrue(watermark.is_checked())
                     self.assertEqual((len(writes), reads), (before[0] + 1, before[1] + 1))
+
+                    speaker = page.get_by_role('spinbutton', name='Camera speaker volume')
+                    listener_before = page.locator('#camera-video').evaluate('video => [video.muted, video.volume]')
+                    speaker.fill('0')
+                    page.locator('#setting-volume + dd').get_by_role('button', name='Save').click()
+                    page.locator('#reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
+                    self.assertEqual(speaker.input_value(), '0')
+                    self.assertEqual(writes[-1], {'field': 'volume', 'expected': 31, 'value': 0})
+                    self.assertEqual(page.locator('#camera-video').evaluate('video => [video.muted, video.volume]'),
+                                     listener_before)
 
                     page.locator('[data-panel="ai"]').click()
                     page.get_by_text('Camera AI settings', exact=True).click()

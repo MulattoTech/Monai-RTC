@@ -529,7 +529,7 @@ func (p devicePoints) confirmedTrackingMutation(expected, next float64, disable 
 
 func (p devicePoints) mutation(field string, expected, next any) (string, any, error) {
 	spec, ok := deviceFields[field]
-	if !ok || !spec.writable || !spec.valid(expected) || !spec.valid(next) || reflect.DeepEqual(next, expected) || (field == "volume" && next == float64(0)) {
+	if !ok || !spec.writable || !spec.valid(expected) || !spec.valid(next) || reflect.DeepEqual(next, expected) {
 		return "", nil, errors.New("unsupported change")
 	}
 	values := p.values()

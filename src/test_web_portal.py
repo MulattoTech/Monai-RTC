@@ -195,6 +195,13 @@ class PortalTests(unittest.TestCase):
             'field': 'rotate', 'expected': False, 'value': True, 'disable': ['covered'],
         }))
 
+    def test_camera_speaker_volume_accepts_native_integer_range(self):
+        change = {'field': 'volume', 'expected': 30}
+        for value in (0, 100):
+            self.assertTrue(valid_setting_request(change | {'value': value}))
+        for value in (-1, 101, False, '0', 0.1):
+            self.assertFalse(valid_setting_request(change | {'value': value}))
+
     def test_fence_sensitivity_requires_reported_integer_and_bridge_permission(self):
         payload = {'at': '2026-12-27T00:00:00Z', 'connected': True,
                    'editable': ['fenceSensitivity'], 'values': {'fenceSensitivity': 2, 'fenceEnabled': True}}
