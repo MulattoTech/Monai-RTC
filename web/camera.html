@@ -409,9 +409,12 @@ body.player-expanded{overflow:hidden}
         positionVideo(x, y);
       }
     }
+    function setFollowStatus(text) {
+      if (followStatus.textContent !== text) followStatus.textContent = text;
+    }
     function manual() {
       follow.checked = false;
-      followStatus.textContent = follow.disabled ? 'Center on baby requires synchronized detection data.' : '';
+      setFollowStatus(follow.disabled ? 'Center on baby requires synchronized detection data.' : '');
     }
     follow.disabled = !timedMetadata;
     if (follow.disabled) manual();
@@ -424,7 +427,7 @@ body.player-expanded{overflow:hidden}
     });
     follow.onchange = () => {
       frameView(1);
-      followStatus.textContent = follow.checked ? 'Waiting for one baby in view…' : '';
+      setFollowStatus(follow.checked ? 'Waiting for one baby in view…' : '');
       if (follow.checked && transport.value !== 'http') {
         transport.value = 'http';
         reloadStream(false, 'Switching to synchronized playback…');
@@ -438,14 +441,14 @@ body.player-expanded{overflow:hidden}
       const multiple = boxes.some(box => box.some((coordinate, index) => coordinate !== target[index]));
       if (!target || multiple || !video.videoWidth) {
         frameView(1);
-        followStatus.textContent = multiple ? 'Multiple detections. Showing the full room.' : 'Waiting for one baby in view…';
+        setFollowStatus(multiple ? 'Multiple detections. Showing the full room.' : 'Waiting for one baby in view…');
         return;
       }
       const [x, y, right, bottom] = target;
       const scale = Math.min(plane.clientWidth / video.videoWidth, plane.clientHeight / video.videoHeight);
       frameView(2, (1 - (x + right) / 10000) * video.videoWidth * scale,
                    (1 - (y + bottom) / 10000) * video.videoHeight * scale);
-      followStatus.textContent = 'Following the detected baby';
+      setFollowStatus('Following the detected baby');
     });
     const tabs = document.querySelectorAll('[data-panel]');
     for (const tab of tabs) tab.onclick = () => {

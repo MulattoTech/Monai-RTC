@@ -26,9 +26,11 @@
   boundary.setAttribute('stroke-dasharray', '6 4');
   boundary.setAttribute('vector-effect', 'non-scaling-stroke');
   fence.append(boundary);
-  const detections = document.createElement('div');
-  detections.style.cssText = 'position:absolute;inset:0';
-  layer.append(fence, detections);
+  const babyOutlines = document.createElement('div');
+  const personOutlines = document.createElement('div');
+  const groups = [babyOutlines, personOutlines];
+  for (const group of groups) group.style.cssText = 'position:absolute;inset:0';
+  layer.append(fence, ...groups);
   wrapper.append(layer);
 
   const frameFallbackDelay = 125;
@@ -75,10 +77,10 @@
     });
   }
 
-  function clear(notify = true) {
+  function clear() {
     clearTimeout(expiry);
-    detections.replaceChildren();
-    if (notify) publish([]);
+    for (const group of groups) group.replaceChildren();
+    publish([]);
   }
 
   function reset() {
@@ -99,16 +101,17 @@
   }
 
   function display(data, elapsed) {
-    clear(false);
+    clearTimeout(expiry);
     if (player.seeking || !data.online || !Number.isFinite(data.ttl) || data.ttl > 450 || elapsed >= data.ttl ||
         !Array.isArray(data.boxes) || performance.now() - lastFrame > 450) {
-      publish([]);
+      clear();
       availability(false);
       return;
     }
     const people = Array.isArray(data.people) ? data.people : [];
     availability(true);
     const valid = [];
+    const counts = [0, 0];
     function render(box, blue) {
       if (!Array.isArray(box) || (box.length !== 4 && box.length !== 5)) return;
       const bounds = box.slice(0, 4);
@@ -122,7 +125,13 @@
             point[1] >= y && point[1] <= bottom))) return;
       if (!blue) valid.push(bounds);
       if (!(blue ? person.checked : toggle.checked)) return;
+      const kind = blue ? 1 : 0;
+      const group = groups[kind];
+      const existing = group.children[counts[kind]++];
+      const geometry = JSON.stringify(box);
+      if (existing?.dataset.geometry === geometry) return;
       const outline = document.createElement('div');
+      outline.dataset.geometry = geometry;
       outline.className = blue ? 'person-outline' : 'baby-outline';
       const color = blue ? '#4387ff' : '#19ea72';
       Object.assign(outline.style, {
@@ -145,10 +154,14 @@
         svg.append(polygon);
         outline.append(svg);
       }
-      detections.append(outline);
+      if (existing) existing.replaceWith(outline);
+      else group.append(outline);
     }
     data.boxes.forEach(box => render(box, false));
     people.forEach(box => render(box, true));
+    groups.forEach((group, index) => {
+      while (group.children.length > counts[index]) group.lastElementChild.remove();
+    });
     publish(valid);
     expiry = setTimeout(clear, data.ttl - elapsed);
   }
@@ -272,8 +285,7 @@
   for (const [control, key] of [[toggle, 'monai-baby-box'], [person, 'monai-person-box']]) {
     try { control.checked = localStorage.getItem(key) !== 'off'; } catch {}
     control.addEventListener('change', () => {
-      layer.querySelectorAll(control === toggle ? '.baby-outline' : '.person-outline')
-        .forEach(outline => outline.remove());
+      (control === toggle ? babyOutlines : personOutlines).replaceChildren();
       if (!wanted()) {
         if (needsUpdates()) availability(true);
         else reset();

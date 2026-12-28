@@ -2111,12 +2111,16 @@ class WebViews(unittest.TestCase):
                     baby = page.locator('.baby-outline')
                     baby.wait_for()
                     positions = page.evaluate("""() => {
+                      const selectors = ['.baby-outline', '.person-outline'];
+                      const previous = selectors.map(selector => document.querySelector(selector));
                       present(1);
                       shiftPlayheadAndResize();
-                      return ['.baby-outline', '.person-outline'].map(selector =>
-                        document.querySelector(selector)?.style.left);
+                      return selectors.map((selector, index) => {
+                        const outline = document.querySelector(selector);
+                        return [outline?.style.left, outline === previous[index]];
+                      });
                     }""")
-                    self.assertEqual(positions, ['10%', '50%'])
+                    self.assertEqual(positions, [['10%', True], ['50%', True]])
                     # If callbacks stop and the decoded-frame count advances, the fallback can take over.
                     page.wait_for_function("document.querySelector('.baby-outline')?.style.left === '30%'")
             finally:
@@ -2253,6 +2257,27 @@ class WebViews(unittest.TestCase):
                 self.assertIsNone(page.evaluate("localStorage.getItem('monai-delivery')"))
                 zoom = "document.querySelector('#zoom-btn').innerText"
                 page.wait_for_function(zoom + ".includes('2×')")
+                changes = page.evaluate("""() => new Promise((resolve, reject) => {
+                  const player = document.querySelector('#camera-video');
+                  const status = document.querySelector('#follow-status');
+                  let changes = 0, frames = 0;
+                  const observer = new MutationObserver(records => { changes += records.length; });
+                  const timeout = setTimeout(() => finish(new Error('No successive crop updates')), 2500);
+                  function finish(error) {
+                    clearTimeout(timeout);
+                    player.removeEventListener('monai-boxes', onBoxes);
+                    changes += observer.takeRecords().length;
+                    observer.disconnect();
+                    if (error) reject(error);
+                    else resolve(changes);
+                  }
+                  function onBoxes(event) {
+                    if (event.detail.length && ++frames >= 5) finish();
+                  }
+                  observer.observe(status, {childList:true});
+                  player.addEventListener('monai-boxes', onBoxes);
+                })""")
+                self.assertEqual(changes, 0)
                 page.locator('[data-panel="view"]').click()
                 page.locator('#show-baby').uncheck()
                 page.wait_for_timeout(600)
