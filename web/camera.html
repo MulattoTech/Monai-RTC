@@ -166,7 +166,7 @@ body.player-expanded{overflow:hidden}
       <button class="btn" id="reconnect-btn" onclick="reloadStream()">Reconnect</button>
       <a class="btn" href="/camera.html" id="reauth-link" hidden>Sign in again</a></div>
       <section hidden aria-label="Local recording">
-        <video id="clip" playsinline controls></video>
+        <video id="clip" playsinline controls preload="metadata"></video>
         <a class="btn" id="save-clip">Save clip</a>
         <button type="button" class="btn" id="share-clip" hidden>Share clip</button>
         <button type="button" class="btn" id="discard-clip">Discard preview</button>
@@ -1562,7 +1562,10 @@ body.player-expanded{overflow:hidden}
       follow.disabled = !timedMetadata || withoutBoxes;
       if (!timed && follow.checked) frameView(1);
       if (!timed || !follow.checked) manual();
-      document.getElementById('record-btn').hidden = buffered && !video.captureStream;
+      const canRecord = Boolean(window.MediaRecorder) && (!buffered || Boolean(video.captureStream));
+      video.dataset.recordingMode = canRecord ? 'local'
+        : document.documentElement.hasAttribute('data-live-clip') ? 'export' : 'unavailable';
+      video.dispatchEvent(new Event('monai-recording-mode'));
       boxToggle.parentElement.hidden = personToggle.parentElement.hidden = withoutBoxes;
       if (buffered) {
         if (timed) {

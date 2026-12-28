@@ -1,5 +1,7 @@
 import http.client
 import ipaddress
+from pathlib import Path
+import subprocess
 import threading
 import time
 from types import SimpleNamespace
@@ -16,6 +18,62 @@ except ImportError:
 
 
 class OriginTests(unittest.TestCase):
+    def test_live_clip_export_is_local_and_bounded(self):
+        class ClipPortal(Portal):
+            media_slots = threading.BoundedSemaphore(1)
+
+        with ThreadingHTTPServer(('127.0.0.1', 0), ClipPortal) as server:
+            server.access = Mock()
+            server.access.expiry.side_effect = lambda token: time.time() + 60 if token == 'approved' else 0
+            server.metadata = SimpleNamespace(ffmpeg='fixture')
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            path = '/clip/MonaiBabyCamera480.mp4'
+            auth = {'Cf-Access-Jwt-Assertion': 'approved', 'X-Monai-Clip': 'export'}
+            outputs = []
+
+            def fetch(target=path, **headers):
+                client = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=3)
+                try:
+                    client.request('GET', target, headers=headers)
+                    response = client.getresponse()
+                    return response.status, response.getheader('Cache-Control'), response.read()
+                finally:
+                    client.close()
+
+            def record(args, **kwargs):
+                self.assertIn('rtsp://127.0.0.1:8554/MonaiBabyCamera480', args)
+                self.assertEqual(args[args.index('-t') + 1], '10')
+                self.assertEqual(kwargs['timeout'], 25)
+                output = Path(args[-1])
+                outputs.append(output)
+                output.write_bytes(b'generated clip')
+                return subprocess.CompletedProcess(args, 0)
+
+            try:
+                with patch('web_portal.subprocess.run', side_effect=record) as run:
+                    self.assertEqual(fetch(Host=REMOTE_HOST, **{'X-Monai-Clip': 'export'})[0], 403)
+                    self.assertEqual(fetch(Host=REMOTE_HOST, **auth)[0], 403)
+                    server.access = None
+                    self.assertEqual(fetch()[0], 403)
+                    self.assertEqual(fetch(**{'X-Monai-Clip': 'export', 'Sec-Fetch-Site': 'cross-site'})[0], 403)
+                    self.assertEqual(fetch('/clip/other.mp4', **{'X-Monai-Clip': 'export'})[0], 404)
+                    run.assert_not_called()
+                    with ClipPortal.media_slots:
+                        self.assertEqual(fetch(**{'X-Monai-Clip': 'export'})[0], 503)
+                    run.assert_not_called()
+                    for lan in (None, ipaddress.IPv4Network('127.0.0.0/8')):
+                        server.lan_network = lan
+                        with self.subTest(lan=lan):
+                            self.assertEqual(fetch(**{'X-Monai-Clip': 'export'}),
+                                             (200, 'private, no-store, no-transform', b'generated clip'))
+                            self.assertTrue(ClipPortal.media_slots.acquire(timeout=1))
+                            try:
+                                self.assertFalse(outputs[-1].exists())
+                            finally:
+                                ClipPortal.media_slots.release()
+            finally:
+                server.shutdown()
+
     def test_expired_stream_stops_sending_and_releases_the_media_slot(self):
         class OneStreamPortal(Portal):
             media_slots = threading.BoundedSemaphore(1)

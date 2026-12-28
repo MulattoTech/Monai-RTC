@@ -9,17 +9,80 @@
   });
   const quality = document.querySelector('#quality');
   let recorder;
+  let clipRequest;
   let clipURL;
   let limit;
   let stall;
   let stopNote = '';
   let lastPaint = 0;
 
-  if (!window.MediaRecorder) {
-    button.disabled = true;
-    notice.textContent = 'Recording is unavailable in this browser.';
-    return;
+  function updateRecordButton() {
+    const mode = video.dataset.recordingMode;
+    button.hidden = mode === 'unavailable' || (!mode && !window.MediaRecorder);
+    if (!recorder && !clipRequest) button.textContent = mode === 'export' ? 'Capture 10s' : 'Record';
   }
+
+  function showClip(chunks, type, note = '', exported = false) {
+    const extension = type.includes('mp4') ? 'mp4' : type.includes('matroska') ? 'mkv' : 'webm';
+    const name = 'monai-' + new Date().toISOString().replace(/[:.]/g, '-') + '.' + extension;
+    const file = new File(chunks, name, {type: type.split(';', 1)[0]});
+    clipURL = URL.createObjectURL(file);
+    const activeURL = clipURL;
+    preview.parentElement.hidden = false;
+    preview.hidden = false;
+    preview.preload = exported ? 'metadata' : 'auto';
+    preview.src = clipURL;
+    preview.load();
+    save.href = clipURL;
+    save.download = file.name;
+    shareClip(file);
+    notice.textContent = note + 'Save this clip before leaving. Discard the preview when you’re done.';
+    if (exported) {
+      setTimeout(() => {
+        if (clipURL !== activeURL || preview.readyState >= HTMLMediaElement.HAVE_METADATA) return;
+        preview.hidden = true;
+        notice.textContent = 'Use Save clip to open the video in your device’s player.';
+      }, 4000);
+    }
+  }
+
+  function finishExport() {
+    clipRequest = null;
+    quality.disabled = false;
+    updateRecordButton();
+  }
+
+  function cancelExport() {
+    if (!clipRequest) return;
+    clipRequest.abort();
+    finishExport();
+    notice.textContent = 'Clip capture canceled.';
+  }
+
+  async function exportClip() {
+    const request = new AbortController();
+    clipRequest = request;
+    const timeout = setTimeout(() => request.abort(), 32000);
+    quality.disabled = true;
+    button.textContent = 'Cancel capture';
+    notice.textContent = 'Capturing a 10-second clip…';
+    try {
+      const reply = await fetch('/clip/' + quality.value + '.mp4', {
+        headers:{'X-Monai-Clip':'export'}, cache:'no-store', signal:request.signal, redirect:'error'
+      });
+      if (!reply.ok || reply.headers.get('Content-Type') !== 'video/mp4') throw new Error();
+      const clip = await reply.blob();
+      if (!clip.size) throw new Error();
+      if (clipRequest === request) showClip([clip], 'video/mp4', '', true);
+    } catch {
+      if (clipRequest === request) notice.textContent = 'Could not capture the clip. Try again while live video is playing.';
+    } finally {
+      clearTimeout(timeout);
+      if (clipRequest === request) finishExport();
+    }
+  }
+  video.addEventListener('monai-recording-mode', updateRecordButton);
+  updateRecordButton();
 
   function clearStall() {
     clearTimeout(stall);
@@ -60,6 +123,7 @@
 
   button.addEventListener('click', () => {
     if (recorder) return stop();
+    if (clipRequest) return cancelExport();
     if (clipURL) {
       notice.textContent = 'Save a copy if needed, then discard this preview before recording again.';
       return;
@@ -68,6 +132,8 @@
       notice.textContent = 'Wait for live video before recording.';
       return;
     }
+    if (video.dataset.recordingMode === 'export') return exportClip();
+    if (!window.MediaRecorder) return;
     let source = video.srcObject;
     if (!source && video.src && video.readyState >= 2 && video.captureStream) {
       try { source = video.captureStream(); } catch {}
@@ -93,23 +159,13 @@
         clearStall();
         quality.disabled = false;
         button.disabled = false;
-        button.textContent = 'Record';
         recorder = null;
+        updateRecordButton();
         if (failed || !chunks.length) {
           notice.textContent = 'The browser could not finish this clip.';
           return;
         }
-        const type = chunks[0].type;
-        const extension = type.includes('mp4') ? 'mp4' : type.includes('matroska') ? 'mkv' : 'webm';
-        const name = 'monai-' + new Date().toISOString().replace(/[:.]/g, '-') + '.' + extension;
-        const file = new File(chunks, name, {type: type.split(';', 1)[0]});
-        clipURL = URL.createObjectURL(file);
-        preview.src = clipURL;
-        save.href = clipURL;
-        save.download = file.name;
-        shareClip(file);
-        preview.parentElement.hidden = false;
-        notice.textContent = stopNote + 'Save this clip before leaving. Discard the preview when you’re done.';
+        showClip(chunks, chunks[0].type, stopNote);
       };
       // Finalize the clip in one chunk. Chromium's chunked WebM format can
       // omit the duration, making the preview and downloaded file harder to seek.
@@ -134,8 +190,12 @@
   for (const event of ['monai-reset', 'emptied', 'ended', 'error', 'pause']) {
     video.addEventListener(event, () => {
       lastPaint = 0;
+      cancelExport();
       stop();
     });
   }
-  window.addEventListener('pagehide', () => stop());
+  window.addEventListener('pagehide', () => {
+    cancelExport();
+    stop();
+  });
 })();

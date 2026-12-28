@@ -7,6 +7,7 @@ import ipaddress
 import json
 import re
 import subprocess
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,6 +29,8 @@ RECORDING_DAY = re.compile(r'day=([0-9]{4}-[0-9]{2}-[0-9]{2})')
 MAX_RECORDING_CLIPS = ((128 << 10) - 28) // 12
 MAX_AGE = 0.45
 WHEP_PATH = re.compile(r'/(MonaiBabyCameraBrowser|MonaiBabyCamera480)/whep(?:/([a-zA-Z0-9_-]{1,128}))?')
+LIVE_CLIP_PATH = re.compile(r'/clip/(MonaiBabyCameraBrowser|MonaiBabyCamera480).mp4')
+LIVE_CLIP_LIMIT = 16 << 20
 REMOTE_HOST = 'babycam.m-techlabs.com'
 LAN_RANGES = tuple(map(ipaddress.IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
 LAN_HOSTNAME = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.local)?')
@@ -423,6 +426,48 @@ class Portal(BaseHTTPRequestHandler):
             finally:
                 self.media_slots.release()
 
+    def live_clip(self, variant):
+        if (self.expires or self.headers.get_all('X-Monai-Clip') != ['export']
+                or self.headers.get('Sec-Fetch-Site') == 'cross-site'):
+            return self.deny()
+        ffmpeg = getattr(getattr(self.server, 'metadata', None), 'ffmpeg', None)
+        if not ffmpeg:
+            return self.send_error(503)
+        if not self.media_slots.acquire(blocking=False):
+            return self.send_error(503)
+        try:
+            with tempfile.TemporaryDirectory(prefix='monai-live-clip-') as directory:
+                path = Path(directory) / 'clip.mp4'
+                result = subprocess.run([
+                    ffmpeg, '-nostdin', '-v', 'error',
+                    '-rtsp_transport', 'tcp', '-timeout', '12000000',
+                    '-i', 'rtsp://127.0.0.1:8554/' + variant,
+                    '-map', '0:v:0', '-map', '0:a:0?', '-t', '10',
+                    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '96k',
+                    '-movflags', '+faststart', '-fs', str(LIVE_CLIP_LIMIT), str(path),
+                ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=25,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                if result.returncode or not path.is_file():
+                    return self.send_error(503)
+                size = path.stat().st_size
+                if not 0 < size <= LIVE_CLIP_LIMIT:
+                    return self.send_error(503)
+                with path.open('rb') as clip:
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'video/mp4')
+                    self.send_header('Content-Length', str(size))
+                    self.send_header('Cache-Control', 'private, no-store, no-transform')
+                    self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
+                    self.end_headers()
+                    while data := clip.read(65536):
+                        self.wfile.write(data)
+        except subprocess.TimeoutExpired:
+            self.send_error(504)
+        except OSError:
+            self.close_connection = True
+        finally:
+            self.media_slots.release()
+
     def log_message(self, *args):
         pass
 
@@ -663,15 +708,18 @@ class Portal(BaseHTTPRequestHandler):
     def do_GET(self):
         path, _, query = self.path.partition('?')
         frames = FRAME_ROUTE.fullmatch(self.path)
+        clip = LIVE_CLIP_PATH.fullmatch(self.path)
         lan_view = getattr(self.server, 'lan_network', None) is not None
         lan_webrtc = lan_view and getattr(self.server, 'lan_webrtc', False)
         if self.expires or lan_view:
             if path in ('/', '/index.html'):
                 path = '/camera.html'
-            if (not frames and path not in VIEWER_PATHS and not (path == '/api/detections' and lan_webrtc)
+            if (not frames and not clip and path not in VIEWER_PATHS and not (path == '/api/detections' and lan_webrtc)
                     and not (path in ('/api/settings', '/api/quality', '/api/recordings') and self.control_origin())):
                 self.send_error(404)
                 return
+        if clip:
+            return self.live_clip(clip[1])
         stream = re.fullmatch(r'/live/(MonaiBabyCameraBrowser|MonaiBabyCamera480)\.mp4', path)
         if stream:
             if not query:
@@ -724,7 +772,8 @@ class Portal(BaseHTTPRequestHandler):
             if name.endswith('.html'):
                 body = body.replace(b'<html lang="en">', b'<html lang="en" data-local-gateway>')
                 if name == 'camera.html' and getattr(self.server, 'metadata', None):
-                    body = body.replace(b'<html lang="en" ', b'<html lang="en" data-timed ')
+                    features = b'data-timed ' if self.expires else b'data-timed data-live-clip '
+                    body = body.replace(b'<html lang="en" ', b'<html lang="en" ' + features)
                 if self.control_origin():
                     body = body.replace(b'data-local-gateway>', b'data-local-gateway data-controls>')
                 if self.expires or (lan_view and not lan_webrtc):

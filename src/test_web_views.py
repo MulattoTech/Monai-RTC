@@ -1349,6 +1349,61 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_clip_export_can_cancel_and_retry_without_browser_recording(self):
+        try:
+            ffmpeg = find_media_tool('ffmpeg')
+        except FileNotFoundError:
+            self.skipTest('Requires FFmpeg')
+        clip = subprocess.check_output([
+            ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=15',
+            '-t', '1', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+            '-movflags', 'empty_moov+frag_keyframe', '-f', 'mp4', 'pipe:1',
+        ], timeout=10)
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', args=['--mute-audio']) as browser:
+                    page = browser.new_page()
+                    serve_ready_camera(page)
+                    page.add_init_script("""(() => {
+                      Object.defineProperty(window, 'MediaRecorder', {value:undefined});
+                      const fetchResponse = window.fetch;
+                      window.clipRequests = 0;
+                      window.fetch = (url, options) => {
+                        if (String(url).startsWith('/clip/') && ++window.clipRequests === 1) {
+                          return new Promise((resolve, reject) => {
+                            options.signal.addEventListener('abort', () => reject(options.signal.reason), {once:true});
+                          });
+                        }
+                        return fetchResponse(url, options);
+                      };
+                    })();""")
+
+                    def export(route):
+                        self.assertEqual(route.request.headers.get('x-monai-clip'), 'export')
+                        route.fulfill(content_type='video/mp4', body=clip)
+
+                    page.route('**/clip/*.mp4', export)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.5")
+                    capture = page.get_by_role('button', name='Capture 10s')
+                    capture.click()
+                    page.get_by_role('button', name='Cancel capture').click()
+                    page.get_by_text('Clip capture canceled.').wait_for()
+                    self.assertTrue(page.locator('#quality').is_enabled())
+                    self.assertFalse(page.locator('#save-clip').get_attribute('href'))
+                    capture.click()
+                    save = page.get_by_role('link', name='Save clip')
+                    with page.expect_download() as pending:
+                        save.click()
+                    self.assertEqual(Path(pending.value.path()).read_bytes(), clip)
+                    self.assertEqual(page.evaluate('clipRequests'), 2)
+                    page.locator('#discard-clip').click()
+                    self.assertFalse(page.locator('#save-clip').get_attribute('href'))
+            finally:
+                server.shutdown()
+
     def test_in_page_fullscreen_keeps_both_overlays_inside_contained_video(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
