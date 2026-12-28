@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory, ParameterSetName = 'Address')][ipaddress]$CameraIP,
     [Parameter(Mandatory, ParameterSetName = 'HardwareAddress')][string]$CameraMacAddress,
+    [Parameter(ParameterSetName = 'HardwareAddress')][ipaddress]$CameraIPHint,
     [Parameter(Mandatory, ParameterSetName = 'Address')]
     [Parameter(Mandatory, ParameterSetName = 'HardwareAddress')][string]$DeviceID,
     [Parameter(Mandatory, ParameterSetName = 'Address')]
@@ -40,7 +41,16 @@ if ($fromProfile) {
     }
 }
 if ($CameraMacAddress) {
-    $CameraIP = [ipaddress](& "$PSScriptRoot\scripts\find_camera_address.ps1" -MacAddress $CameraMacAddress)
+    $lookup = @{ MacAddress = $CameraMacAddress }
+    if ($fromProfile -and $settings.PSObject.Properties['cameraIpHint']) {
+        $parsedHint = $null
+        if ($settings.cameraIpHint -isnot [string] -or -not [ipaddress]::TryParse($settings.cameraIpHint, [ref]$parsedHint)) {
+            throw 'The camera IP hint must be a private IPv4 address.'
+        }
+        $CameraIPHint = $parsedHint
+    }
+    if ($CameraIPHint) { $lookup.CameraIPHint = $CameraIPHint }
+    $CameraIP = [ipaddress](& "$PSScriptRoot\scripts\find_camera_address.ps1" @lookup)
 }
 if ($CameraIP.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) {
     throw 'Enter the paired camera IPv4 address.'

@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Address')][ipaddress]$CameraIP,
     [Parameter(Mandatory, ParameterSetName = 'HardwareAddress')]
     [string]$CameraMacAddress,
+    [Parameter(ParameterSetName = 'HardwareAddress')][ipaddress]$CameraIPHint,
     [Parameter(Mandatory, ParameterSetName = 'Address')]
     [Parameter(Mandatory, ParameterSetName = 'HardwareAddress')]
     [ValidateNotNullOrEmpty()][string]$AccountUID,
@@ -35,6 +36,14 @@ if ($importing) {
     $fields = @($data.PSObject.Properties.Name)
     $addressField = if ($fields -ccontains 'cameraIp') { 'cameraIp' } else { 'cameraMacAddress' }
     $required = @('deviceId', 'accountUid', 'p2pSkill', $addressField)
+    if ($addressField -eq 'cameraMacAddress' -and $fields -ccontains 'cameraIpHint') {
+        $required += 'cameraIpHint'
+        $parsedHint = $null
+        if ($data.cameraIpHint -isnot [string] -or -not [ipaddress]::TryParse($data.cameraIpHint, [ref]$parsedHint)) {
+            throw 'The camera IP hint must be a private IPv4 address.'
+        }
+        $CameraIPHint = $parsedHint
+    }
     $skill = 0
     if ($fields.Count -ne $required.Count -or @($required | Where-Object { $fields -cnotcontains $_ }).Count -gt 0 -or
         $data.deviceId -isnot [string] -or [string]::IsNullOrWhiteSpace($data.deviceId) -or
@@ -55,6 +64,9 @@ if ($importing) {
 }
 if ($CameraIP -and $CameraIP.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) {
     throw 'Enter the paired camera IPv4 address.'
+}
+if ($CameraIPHint -and $CameraIPHint.IPAddressToString -notmatch '^(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)') {
+    throw 'The camera IP hint must be a private IPv4 address.'
 }
 if (($importing -and $addressField -eq 'cameraMacAddress') -or $PSCmdlet.ParameterSetName -eq 'HardwareAddress') {
     if ($CameraMacAddress -notmatch '^(?:[0-9A-Fa-f]{12}|(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}|(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})$') {
@@ -82,7 +94,10 @@ try {
         try {
             $settings = [ordered]@{ deviceId = $DeviceID; accountUid = $AccountUID; p2pSkill = $P2PSkill }
             if ($CameraIP) { $settings['cameraIp'] = $CameraIP.IPAddressToString }
-            else { $settings['cameraMacAddress'] = $CameraMacAddress }
+            else {
+                $settings['cameraMacAddress'] = $CameraMacAddress
+                if ($CameraIPHint) { $settings['cameraIpHint'] = $CameraIPHint.IPAddressToString }
+            }
             $settings | ConvertTo-Json | Set-Content -LiteralPath $pending -Encoding UTF8
             if (-not $importing -and [IO.File]::Exists($profilePath)) { [IO.File]::Replace($pending, $profilePath, [NullString]::Value) }
             else { [IO.File]::Move($pending, $profilePath) }
