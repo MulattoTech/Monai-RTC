@@ -36,12 +36,16 @@ func readCameraSecret(cmd *cobra.Command, label string) (string, error) {
 func newSaveCameraLocalKeyCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "save-camera-local-key", Short: "Save a camera local key to this Windows user's credential store"}
 	cmd.Flags().String("device-id", "", "camera identifier")
+	cmd.Flags().Bool("if-missing", false, "keep a valid saved local key")
 	cmd.Flags().String("local-key-env", "", "read the key from this environment variable instead of prompting")
 	cmd.Flags().Bool("device-info-stdin", false, "read an authorized Tuya device-information API response from stdin")
 	cmd.MarkFlagsMutuallyExclusive("device-info-stdin", "local-key-env")
 	_ = cmd.MarkFlagRequired("device-id")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		deviceID, _ := cmd.Flags().GetString("device-id")
+		if skip, err := preserveSavedCredential(cmd, deviceID, "local key", camerasecrets.ReadLocalKey); skip || err != nil {
+			return err
+		}
 		name, _ := cmd.Flags().GetString("local-key-env")
 		importDeviceInfo, _ := cmd.Flags().GetBool("device-info-stdin")
 		var key string
@@ -111,12 +115,16 @@ func resolveCameraLocalKey(deviceID, envName string, lookup func(string) (string
 func newSaveCameraPasswordCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "save-camera-password", Short: "Save a camera password to this Windows user's credential store"}
 	cmd.Flags().String("device-id", "", "camera identifier")
+	cmd.Flags().Bool("if-missing", false, "keep a valid saved media password")
 	cmd.Flags().String("camera-password-env", "MONAI_CAMERA_PASSWORD", "environment variable containing this camera's RTC password")
 	cmd.Flags().Bool("prompt", false, "read the media password from a terminal with input hidden")
 	cmd.MarkFlagsMutuallyExclusive("prompt", "camera-password-env")
 	_ = cmd.MarkFlagRequired("device-id")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		deviceID, _ := cmd.Flags().GetString("device-id")
+		if skip, err := preserveSavedCredential(cmd, deviceID, "media password", camerasecrets.ReadPassword); skip || err != nil {
+			return err
+		}
 		name, _ := cmd.Flags().GetString("camera-password-env")
 		prompt, _ := cmd.Flags().GetBool("prompt")
 		password := os.Getenv(name)
@@ -134,6 +142,22 @@ func newSaveCameraPasswordCmd() *cobra.Command {
 		return nil
 	}
 	return cmd
+}
+
+func preserveSavedCredential(cmd *cobra.Command, deviceID, label string, read func(string) (string, error)) (bool, error) {
+	keepSaved, _ := cmd.Flags().GetBool("if-missing")
+	if !keepSaved {
+		return false, nil
+	}
+	_, err := read(deviceID)
+	if errors.Is(err, camerasecrets.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("unable to check saved camera %s: %w", label, err)
+	}
+	cmd.Printf("Using the saved camera %s from Windows Credential Manager.\n", label)
+	return true, nil
 }
 
 func newCheckCameraCredentialsCmd() *cobra.Command {

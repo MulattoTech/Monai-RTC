@@ -33,7 +33,7 @@ Obtain your paired camera's device ID, P2P skill, account UID, LAN key, and medi
 .\setup_camera.ps1 -CameraIP '192.0.2.10' -DeviceID 'camera-device-id' -AccountUID 'camera-account-uid' -P2PSkill 123
 ```
 
-Both credentials go to Windows Credential Manager for the current Windows user. Setup saves the address, device ID, account UID and P2P skill in `camera-settings.json` alongside the extracted files. Keep that profile local. If setup stops during credential entry, run setup again to finish saving the profile.
+Both credentials go to Windows Credential Manager for the current Windows user. Setup saves the address, device ID, account UID and P2P skill in `camera-settings.json` alongside the extracted files. Keep that profile local. If setup stops during credential entry, run setup again. It reuses valid entries for the selected camera and prompts for missing values.
 
 The bundled bridge is for an already-paired camera on the local network. It does not create a Tuya account session store in the preview folder.
 
@@ -55,9 +55,14 @@ If you already have authorized Tuya cloud access to this specific camera, you
 can pipe a successful device-information response into the bridge's
 `rtsp save-camera-local-key --device-id <id> --device-info-stdin` command.
 It checks the returned ID and stores the LAN key in Windows Credential
-Manager. This method still requires a separately obtained camera media password
+Manager. Rerun camera setup to reuse the imported key. This method still requires a separately obtained camera media password
 and the correct LAN address, account UID and P2P skill. Tuya cloud access
 to an existing Monai-paired camera has yet to be verified. [Tuya device-information API](https://developer.tuya.com/en/docs/cloud/d00d20c097?id=Kag2xtiyewd3r)
+
+To explicitly replace a saved credential, run the bundled bridge's
+`rtsp save-camera-local-key --device-id <id>` or
+`rtsp save-camera-password --prompt --device-id <id>` command. Both commands
+accept the replacement with input hidden.
 
 To troubleshoot individual components, start each service in a separate PowerShell session.
 

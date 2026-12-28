@@ -82,10 +82,10 @@ if ($saveProfile -and [string]::IsNullOrWhiteSpace($AccountUID)) { throw 'Enter 
 Push-Location $PSScriptRoot
 try {
     if (-not ($UseSavedCredentials -or $importing)) {
-        & $bridge rtsp save-camera-local-key --device-id $DeviceID
-        if ($LASTEXITCODE -ne 0) { throw 'The camera local key was not saved.' }
-        & $bridge rtsp save-camera-password --prompt --device-id $DeviceID
-        if ($LASTEXITCODE -ne 0) { throw 'The local key was saved. Run the media password command to finish provisioning.' }
+        & $bridge rtsp save-camera-local-key --device-id $DeviceID --if-missing
+        if ($LASTEXITCODE -ne 0) { throw 'The camera local key could not be provisioned.' }
+        & $bridge rtsp save-camera-password --prompt --device-id $DeviceID --if-missing
+        if ($LASTEXITCODE -ne 0) { throw 'The camera media password could not be provisioned. Run setup again to resume.' }
     }
     & $bridge rtsp check-camera-credentials --device-id $DeviceID
     if ($LASTEXITCODE -ne 0) { throw 'Both camera credentials must be saved for this device and Windows user.' }

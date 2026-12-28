@@ -89,6 +89,23 @@ func TestLocalKeyProvisioningAndLANStartUseWindowsVault(t *testing.T) {
 	if _, err := camerasecrets.ReadPassword(id); err != camerasecrets.ErrNotFound {
 		t.Fatal("LAN key was not isolated from the media password entry")
 	}
+	resume := func(command string, flags ...string) error {
+		root := NewPairedRTSPCmd()
+		root.SetIn(strings.NewReader(""))
+		root.SetOut(&output)
+		root.SetErr(&output)
+		root.SetArgs(append([]string{command, "--device-id", id, "--if-missing"}, flags...))
+		return root.Execute()
+	}
+	if err := resume("save-camera-local-key"); err != nil {
+		t.Fatal("setup prompted for a local key that was already imported")
+	}
+	if err := resume("save-camera-password", "--prompt"); err == nil || !strings.Contains(err.Error(), "requires a terminal") {
+		t.Fatal("setup did not request the missing media password")
+	}
+	if got, err := camerasecrets.ReadLocalKey(id); err != nil || got != importedKey {
+		t.Fatal("unfinished setup changed the imported local key")
+	}
 	cli := newLANStartCmd()
 	cli.SetArgs([]string{"--camera-ip", "invalid", "--device-id", id, "--account-uid", "synthetic"})
 	cli.SetErr(&output)
@@ -114,6 +131,20 @@ func TestLocalKeyProvisioningAndLANStartUseWindowsVault(t *testing.T) {
 	}
 	if err := check(id); err != nil {
 		t.Fatal(err)
+	}
+	t.Setenv("MONAI_TEST_LOCAL_KEY", "alternate-key-12")
+	t.Setenv("MONAI_TEST_MEDIA_PASSWORD", "alternate-media-password")
+	if err := resume("save-camera-local-key", "--local-key-env", "MONAI_TEST_LOCAL_KEY"); err != nil {
+		t.Fatal(err)
+	}
+	if err := resume("save-camera-password", "--camera-password-env", "MONAI_TEST_MEDIA_PASSWORD"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := camerasecrets.ReadLocalKey(id); err != nil || got != importedKey {
+		t.Fatal("resuming setup replaced the imported local key")
+	}
+	if got, err := camerasecrets.ReadPassword(id); err != nil || got != password {
+		t.Fatal("resuming setup replaced the saved password")
 	}
 	if err := check(id + "-other"); err == nil || !strings.Contains(err.Error(), "saved camera local key") {
 		t.Fatal("credential check accepted a different camera")
