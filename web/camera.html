@@ -311,9 +311,8 @@ body.player-expanded{overflow:hidden}
         }
       }
       if (zoom === 1 || !event.isPrimary || event.button !== 0) return;
-      manual();
       plane.setPointerCapture(event.pointerId);
-      drag = {id:event.pointerId, x:event.clientX - offsetX, y:event.clientY - offsetY};
+      drag = {id:event.pointerId, x:event.clientX, y:event.clientY, started:false};
     });
     plane.addEventListener('pointermove', event => {
       if (touches.has(event.pointerId)) {
@@ -326,8 +325,17 @@ body.player-expanded{overflow:hidden}
         }
       }
       if (event.pointerId !== drag?.id) return;
-      offsetX = event.clientX - drag.x;
-      offsetY = event.clientY - drag.y;
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      if (!drag.started) {
+        if (Math.hypot(dx, dy) < 4 || zoom === 1) return;
+        drag.started = true;
+        drag.offsetX = offsetX;
+        drag.offsetY = offsetY;
+        manual();
+      }
+      offsetX = drag.offsetX + dx;
+      offsetY = drag.offsetY + dy;
       positionVideo();
     });
     function finishPointer(event) {
