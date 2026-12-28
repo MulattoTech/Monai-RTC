@@ -120,6 +120,11 @@ started from Task Scheduler after stopping any existing foreground viewer on
 the same port. A failed task is configured to retry once a minute, up to ten
 times. Stop and disable a viewer task to turn off its sign-in startup.
 
+With `lanAutoAddress` enabled, the LAN task waits up to 30 seconds for
+Windows to report an IPv4 address on the configured subnet. If multiple
+addresses match, set `lanAddress` explicitly and turn off automatic selection.
+The registration preflight checks the address immediately.
+
 The LAN task runs the regular Python executable so existing firewall rules
 for that executable still apply. The local and remote loopback viewers use
 Python's windowless executable. The installer does not edit firewall rules.

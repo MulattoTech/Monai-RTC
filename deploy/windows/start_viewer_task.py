@@ -5,31 +5,41 @@ import json
 import socket
 from pathlib import Path
 import sys
+import time
 
 
-def select_lan_address(config, network):
+def select_lan_address(config, network, *, wait=0):
     auto = config.get('lanAutoAddress', False)
     if type(auto) is not bool:
         raise ValueError('lanAutoAddress must be a boolean.')
     if not auto:
         return ipaddress.IPv4Address(config['lanAddress'])
-    candidates = {
-        ipaddress.IPv4Address(info[4][0])
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
-    }
-    candidates = {address for address in candidates if address in network}
-    if len(candidates) != 1:
-        raise ValueError('Automatic LAN binding requires exactly one address on the home subnet.')
-    return candidates.pop()
+    deadline = time.monotonic() + wait
+    hostname = socket.gethostname()
+    while True:
+        try:
+            records = socket.getaddrinfo(hostname, None, socket.AF_INET)
+        except socket.gaierror:
+            records = []
+        candidates = {ipaddress.IPv4Address(info[4][0]) for info in records}
+        candidates = {address for address in candidates if address in network}
+        if len(candidates) == 1:
+            return candidates.pop()
+        if len(candidates) > 1:
+            raise ValueError('Automatic LAN binding found multiple addresses on the home subnet.')
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ValueError('Automatic LAN binding found no address on the home subnet.')
+        time.sleep(min(1, remaining))
 
 
-def viewer_args(mode, root):
+def viewer_args(mode, root, *, lan_wait=0):
     config = json.loads((root / 'viewer-startup.json').read_text(encoding='utf-8-sig'))
     if mode == 'local':
         return ['--port', '8765', '--camera-ip', str(ipaddress.IPv4Address(config['cameraAddress']))]
     if mode == 'lan':
         network = ipaddress.IPv4Network(config['lanNetwork'])
-        address = select_lan_address(config, network)
+        address = select_lan_address(config, network, wait=lan_wait)
         args = ['--port', '8767', '--lan-address', str(address), '--lan-network', str(network)]
         name = config.get('lanHostname')
         if name is not None:
@@ -65,7 +75,7 @@ def main():
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
     from web_portal import Access, LAN_HOSTNAME, LAN_RANGES, find_media_tool, main as serve
 
-    args = viewer_args(options.mode, options.config_root)
+    args = viewer_args(options.mode, options.config_root, lan_wait=0 if options.check else 30)
     if options.mode == 'local' and not ipaddress.IPv4Address(args[3]).is_private:
         raise ValueError('Local controls require a private camera address.')
     if options.mode == 'lan':
