@@ -6,8 +6,11 @@ param(
     [ValidateNotNullOrEmpty()][string]$DeviceID,
     [Parameter(Mandatory, ParameterSetName = 'Address')][ipaddress]$CameraIP,
     [Parameter(Mandatory, ParameterSetName = 'HardwareAddress')]
+    [Parameter(Mandatory, ParameterSetName = 'Discovery')]
     [string]$CameraMacAddress,
-    [Parameter(ParameterSetName = 'HardwareAddress')][ipaddress]$CameraIPHint,
+    [Parameter(ParameterSetName = 'HardwareAddress')]
+    [Parameter(ParameterSetName = 'Discovery')][ipaddress]$CameraIPHint,
+    [Parameter(Mandatory, ParameterSetName = 'Discovery')][switch]$DiscoverAddress,
     [Parameter(Mandatory, ParameterSetName = 'Address')]
     [Parameter(Mandatory, ParameterSetName = 'HardwareAddress')]
     [ValidateNotNullOrEmpty()][string]$AccountUID,
@@ -22,6 +25,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($DiscoverAddress) {
+    $lookup = @{ MacAddress = $CameraMacAddress; ProbeLocalSubnet = $true }
+    if ($CameraIPHint) { $lookup.CameraIPHint = $CameraIPHint }
+    & "$PSScriptRoot\scripts\find_camera_address.ps1" @lookup
+    return
+}
 $bridge = Join-Path $PSScriptRoot 'bridge/tuya-ipc-terminal/tuya-ipc-terminal.exe'
 $profilePath = Join-Path $PSScriptRoot 'camera-settings.json'
 $saveProfile = $PSCmdlet.ParameterSetName -ne 'Credentials'

@@ -15,7 +15,7 @@ function Get-NetNeighbor {
     $neighbors
 }
 
-$probe = [pscustomobject]@{ Count = 0; Neighbors = @() }
+$probe = [pscustomobject]@{ Count = 0; Neighbors = @(); Targets = @() }
 function Test-Connection {
     [CmdletBinding()]
     param([string]$ComputerName, [int]$Count, [switch]$Quiet)
@@ -67,4 +67,47 @@ $probe.Neighbors = @([pscustomobject]@{ LinkLayerAddress = '02-00-00-00-00-01'; 
 if ((& $lookup @probeArgs) -ne '192.168.5.7' -or $probe.Count -ne 2) {
     throw 'The cache did not recover the matching address after the probe.'
 }
+
+function Get-NetIPConfiguration { $adapters }
+
+function New-Object([string]$TypeName) {
+    if ($TypeName -ne 'System.Net.NetworkInformation.Ping') { throw 'Unexpected probe implementation.' }
+    $client = [pscustomobject]@{}
+    $client | Add-Member ScriptMethod SendPingAsync {
+        param($Address, $Timeout, $Payload, $Options)
+        if ($Options.Ttl -ne 1 -or $Timeout -gt 400) { throw 'The probe exceeded its local scope.' }
+        $probe.Targets += $Address.IPAddressToString
+        $script:neighbors += $foundNeighbors
+        [Threading.Tasks.Task]::CompletedTask
+    }
+    $client | Add-Member ScriptMethod Dispose {}
+    $client
+}
+
+$adapters = @([pscustomobject]@{
+    InterfaceIndex = 7; NetAdapter = [pscustomobject]@{ Status = 'Up' }; IPv4DefaultGateway = '192.168.5.1'
+    IPv4Address = [pscustomobject]@{ IPAddress = '192.168.5.2'; PrefixLength = 29; AddressState = 'Preferred' }
+})
+$probe.Targets = @()
+$neighbors = @()
+$foundNeighbors = @(
+    [pscustomobject]@{ LinkLayerAddress = '02-00-00-00-00-01'; IPAddress = '192.168.5.4'; InterfaceIndex = 7 },
+    [pscustomobject]@{ LinkLayerAddress = '02-00-00-00-00-01'; IPAddress = '192.168.5.5'; InterfaceIndex = 8 }
+)
+if ((& $lookup -MacAddress '020000000001' -ProbeLocalSubnet) -ne '192.168.5.4') {
+    throw 'Did not recover the camera on the selected interface.'
+}
+$expectedProbes = '192.168.5.1', '192.168.5.3', '192.168.5.4', '192.168.5.5', '192.168.5.6'
+if (($probe.Targets -join ',') -ne ($expectedProbes -join ',')) {
+    throw "Unexpected probes for the selected on-link subnet: $($probe.Targets -join ',')."
+}
+
+$probe.Targets = @()
+$neighbors = @()
+$adapters += [pscustomobject]@{
+    InterfaceIndex = 8; NetAdapter = [pscustomobject]@{ Status = 'Up' }; IPv4DefaultGateway = '192.168.6.1'
+    IPv4Address = [pscustomobject]@{ IPAddress = '192.168.6.2'; PrefixLength = 29; AddressState = 'Preferred' }
+}
+Assert-Throws { & $lookup -MacAddress '020000000001' -ProbeLocalSubnet } 'absent from the Windows neighbor cache'
+if ($probe.Targets.Count -ne 0) { throw 'Probed ambiguous local networks without a matching IP hint.' }
 Write-Output 'Camera address lookup passed.'

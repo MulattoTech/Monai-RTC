@@ -27,6 +27,14 @@ Setup downloads pinned Windows builds of Python, MediaMTX and FFmpeg, verifies t
 
 If Windows PowerShell reports an execution-policy error, use `Get-ExecutionPolicy -List` to identify the applicable policy. Under `RemoteSigned`, an extraction tool may leave an Internet zone marker on a script. If you trust the download source, verified the ZIP and reviewed the blocked script, you can remove the marker from that specific file, for example `Unblock-File -LiteralPath .\setup_runtime.ps1`. If your policy requires signed scripts or disables scripts, use an administrator-approved installation. [Microsoft guidance on execution policies](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
 
+If you know the paired camera's hardware address, find its current IP before
+entering credentials. Replace the example MAC address and compare the result
+with the camera or router device entry.
+
+```powershell
+.\setup_camera.ps1 -DiscoverAddress -CameraMacAddress '02:00:00:00:00:01'
+```
+
 Obtain your paired camera's device ID, P2P skill, account UID, LAN key, and media password through the authorized provisioning method available to you. Replace the illustrative values below and enter the LAN key and media password at the hidden prompts.
 
 ```powershell
@@ -45,7 +53,14 @@ Start the saved camera profile, media server and viewer together.
 
 Open [the camera viewer](http://127.0.0.1:8765/camera.html) once the launcher reports it is listening. The preview launcher enables camera controls on that loopback page. Select **Buffered HTTP** under **Connection** to use frame-synchronized detection data. Use 480p if the PC cannot encode full resolution in real time. Ctrl+C in the launcher stops the services it started. The preview binds its media and viewer ports to loopback. If the launcher reports a port conflict, leave the existing deployment running unless you intend to replace it.
 
-During setup, you can save `-CameraMacAddress` in place of `-CameraIP`. The camera launcher then looks up the MAC address in the Windows IPv4 neighbor cache. If the lookup fails or DHCP changes a saved IP, check the current address in the router client list. Use `./monai-preview.exe -camera-ip 192.0.2.10` for a one-time override, replacing the example with the camera's current address.
+During setup, you can save `-CameraMacAddress` in place of `-CameraIP`. MAC lookup
+first checks the Windows IPv4 neighbor cache. On a cache miss it can refresh
+neighbors on a single connected private IPv4 subnet with a /24 through /30
+prefix, then select only an exact match for the supplied MAC. This does not
+require account credentials. If multiple eligible interfaces disagree, the
+camera is on an isolated or larger network, or the lookup fails, check the
+router client list. Use `./monai-preview.exe -camera-ip 192.0.2.10` for a one-time
+override, replacing the example with the camera's current address.
 
 When saving a MAC address, you can also supply `-CameraIPHint` with the camera's last known private IPv4 address. If the cache has no match, the launcher probes that one address and checks the cache again. It proceeds only if Windows reports exactly one address for the saved MAC.
 
