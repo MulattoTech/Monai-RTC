@@ -44,7 +44,7 @@ if ($Encoder -eq 'h264_amf') {
 }
 $arguments = @($common)
 if ($Variant -in @('both', 'full')) {
-    $arguments += @('-map', '0:v:0', '-map', '0:a:0') + $codec +
+    $arguments += @('-map', '0:v:0', '-map', '0:a:0?') + $codec +
         @('-b:v', '6M', '-maxrate', '8M', '-bufsize', '1M',
           '-f', 'rtsp', '-rtsp_transport', 'tcp',
           "$rtspBase/MonaiBabyCameraBrowser")
@@ -57,8 +57,8 @@ if ($Variant -eq '1080p') {
           "$rtspBase/MonaiBabyCamera1080")
 }
 if ($Variant -in @('both', '480p')) {
-    $arguments += @('-map', '0:v:0', '-map', '0:a:0',
-        '-vf', 'scale=-2:480:flags=fast_bilinear') + $codec +
+    $arguments += @('-map', '0:v:0', '-map', '0:a:0?',
+        '-vf', 'scale=-2:trunc(min(480\,ih)/2)*2:flags=fast_bilinear') + $codec +
         @('-b:v', '1200k', '-maxrate', '1200k', '-bufsize', '300k',
           '-f', 'rtsp', '-rtsp_transport', 'tcp',
           "$rtspBase/MonaiBabyCamera480")

@@ -48,7 +48,7 @@ class TimedFrames(unittest.TestCase):
         args = command('ffmpeg', 'rtsp://127.0.0.1:8554/test', 'MonaiBabyCamera480')
         for s in ('1/90000', 'vfr', 'pipe:1'):
             self.assertIn(s, args)
-        self.assertIn('settb=1/90000,showinfo=checksum=0,scale=-2:480', args[args.index('-vf')+1])
+        self.assertIn(r'settb=1/90000,showinfo=checksum=0,scale=-2:trunc(min(480\,ih)/2)*2', args[args.index('-vf')+1])
         self.assertNotIn('scale', command('ffmpeg', 'loopback', 'MonaiBabyCameraBrowser')[args.index('-vf')+1])
 
     def test_timed_encoder_produces_random_access_points_after_startup(self):
@@ -56,14 +56,20 @@ class TimedFrames(unittest.TestCase):
             with self.subTest(encoder=encoder):
                 self.check_timed_encoder(encoder)
 
-    def test_1080p_encoder_caps_height_without_upscaling(self):
+    def test_quality_profiles_cap_height_without_upscaling(self):
         try:
             ffmpeg, ffprobe = (find_media_tool(tool) for tool in ('ffmpeg', 'ffprobe'))
         except FileNotFoundError:
             self.skipTest('Requires FFmpeg and FFprobe')
-        args = command(ffmpeg, 'unused', 'MonaiBabyCamera1080', 'libx264')
-        for source, dimensions in (('2560x1440', (1920, 1080)), ('640x360', (640, 360))):
-            with self.subTest(source=source):
+        cases = (
+            ('MonaiBabyCamera1080', '2560x1440', (1920, 1080)),
+            ('MonaiBabyCamera1080', '640x360', (640, 360)),
+            ('MonaiBabyCamera480', '1920x1080', (854, 480)),
+            ('MonaiBabyCamera480', '640x360', (640, 360)),
+        )
+        for variant, source, dimensions in cases:
+            with self.subTest(variant=variant, source=source):
+                args = command(ffmpeg, 'unused', variant, 'libx264')
                 encoded = subprocess.check_output([
                     ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', f'color=s={source}:r=10',
                     '-frames:v', '2', *args[args.index('-i') + 2:],

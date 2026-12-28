@@ -30,8 +30,11 @@ if ($fullArguments -notmatch '/MonaiBabyCameraBrowser' -or $fullArguments -match
 if ($lowArguments -notmatch '/MonaiBabyCamera480' -or $lowArguments -match '/MonaiBabyCameraBrowser') {
     throw '480p request must publish only the 480p path.'
 }
-if ($lowArguments -notmatch 'scale=-2:480:' -or $fullArguments -match 'scale=-2:480:') {
-    throw 'Scaling must be limited to the 480p variant.'
+if (-not $lowArguments.Contains('scale=-2:trunc(min(480\,ih)/2)*2:') -or $fullArguments.Contains('scale=')) {
+    throw 'The 480p relay must cap source height while the full relay preserves it.'
+}
+if ($fullArguments -notmatch '-map 0:a:0\?' -or $lowArguments -notmatch '-map 0:a:0\?') {
+    throw 'The full and 480p relays must support a video-only source.'
 }
 if ($bothArguments -notmatch '/MonaiBabyCamera480' -or $bothArguments -notmatch '/MonaiBabyCameraBrowser') {
     throw 'Manual default must retain both historical outputs.'

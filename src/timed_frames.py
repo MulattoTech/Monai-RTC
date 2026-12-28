@@ -36,14 +36,13 @@ def camera_detections(data):
 
 def command(ffmpeg, stream, variant, encoder='h264_amf'):
     """No B-frames, duplicate frames or wall-clock offsets between metadata and MP4."""
-    small = variant == 'MonaiBabyCamera480'
-    rate = '1200k' if small else '6M'
+    height, rate = {
+        'MonaiBabyCamera480': (480, '1200k'),
+        'MonaiBabyCamera1080': (1080, '4M'),
+    }.get(variant, (None, '6M'))
     filters = 'settb=1/90000,showinfo=checksum=0'
-    if small:
-        filters += ',scale=-2:480:flags=fast_bilinear'
-    elif variant == 'MonaiBabyCamera1080':
-        rate = '4M'
-        filters += r',scale=-2:trunc(min(1080\,ih)/2)*2:flags=fast_bilinear'
+    if height is not None:
+        filters += rf',scale=-2:trunc(min({height}\,ih)/2)*2:flags=fast_bilinear'
     encoder_args = {
         'h264_amf': ['-profile:v', 'constrained_baseline', '-usage', 'lowlatency', '-rc', 'cbr',
                      '-forced_idr', '1', '-header_spacing', '1', '-async_depth', '1'],
@@ -59,7 +58,7 @@ def command(ffmpeg, stream, variant, encoder='h264_amf'):
         # subsequent random access point to retain playable frames when pruning.
         '-force_key_frames', 'expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+1))',
         '-bf', '0', '-fps_mode', 'vfr', '-enc_time_base:v', '1/90000',
-        '-b:v', rate, '-maxrate', rate, '-bufsize', '300k' if small else '1M',
+        '-b:v', rate, '-maxrate', rate, '-bufsize', '300k' if height == 480 else '1M',
         '-c:a', 'aac', '-ac', '1', '-ar', '48000', '-b:a', '96k',
         '-movflags', 'delay_moov+default_base_moof+frag_keyframe',
         '-frag_duration', '250000', '-f', 'mp4', 'pipe:1'

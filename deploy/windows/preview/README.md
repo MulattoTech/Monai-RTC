@@ -113,7 +113,7 @@ To troubleshoot individual components, start each service in a separate PowerShe
 
 The launcher reports the camera feed separately from the viewer. **Camera feed ready** means MediaMTX reports an active camera stream. Check that video advances in the browser to confirm playback.
 
-The viewer offers **Full resolution**, **Up to 1080p**, and **480p**. These settings apply to the current browser and leave camera source quality unchanged.
+The viewer offers **Full resolution**, **Up to 1080p**, and **Up to 480p**. These settings apply to the current browser and leave camera source quality unchanged.
 
 If the web viewer or camera bridge stops, the preview tries to restart that service while the other services continue running. After three failed attempts the preview exits and reports the failure. Press Ctrl+C to stop the launcher during a retry.
 
