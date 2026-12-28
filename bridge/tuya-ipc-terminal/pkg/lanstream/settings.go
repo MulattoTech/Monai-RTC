@@ -131,6 +131,17 @@ func (s *cameraSettings) mergeStatus(client liveDevice, raw json.RawMessage) {
 		}
 	}
 	values := points.valuesForTracking(s.followV2)
+	if _, reported := points["237"]; reported && values["fencePolygon"] == nil {
+		delete(s.values, "fencePolygon")
+	}
+	if values["fenceRegion"] == nil {
+		for _, id := range []string{"103", "235", "236", "237"} {
+			if _, reported := points[id]; reported {
+				delete(s.values, "fenceRegion")
+				break
+			}
+		}
+	}
 	if len(values) == 0 {
 		return
 	}
@@ -287,6 +298,8 @@ func (s *cameraSettings) handle(w http.ResponseWriter, r *http.Request) {
 	var change map[string]any
 	if edit.Disable != nil {
 		change, err = before.confirmedTrackingMutation(edit.Expected.(float64), edit.Value.(float64), edit.Disable)
+	} else if edit.Field == "fenceRegion" {
+		change, err = before.fenceMutation(edit.Expected.(map[string]any), edit.Value.(map[string]any))
 	} else {
 		var id string
 		var payload any

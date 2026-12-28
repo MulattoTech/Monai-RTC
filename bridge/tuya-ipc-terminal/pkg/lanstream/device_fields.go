@@ -30,7 +30,8 @@ var deviceFields = map[string]settingSpec{
 	"cardStatus":       {"110", "", "card", false},
 	"cardRecording":    {"150", "", "bool", true},
 	"cardMode":         {"151", "", "recording", true},
-	"fenceEnabled":     {"235", "", "bool", false},
+	"fenceEnabled":     {"235", "", "bool", true},
+	"fenceRegion":      {"237", "", "fenceRegion", true},
 	"fenceSensitivity": {"236", "", "fenceSensitivity", true},
 	"sleepDetection":   {"239", "", "bool", true},
 	"trackingActive":   {"241", "", "flag", false},
@@ -110,6 +111,16 @@ func (spec settingSpec) valid(value any) bool {
 	case "tracking":
 		n, ok := value.(float64)
 		return ok && (n == 0 || n == 1 || n == 2)
+	case "fenceRegion":
+		state, ok := value.(map[string]any)
+		if !ok || len(state) != 4 {
+			return false
+		}
+		_, hasPoints := state["points"]
+		_, hasEnabled := state["enabled"].(bool)
+		_, hasRotation := state["rotate"].(bool)
+		return hasPoints && hasEnabled && hasRotation && deviceFields["fenceSensitivity"].valid(state["sensitivity"]) &&
+			(state["points"] == nil || fencePoints(state["points"]) != nil)
 	case "clock":
 		text, ok := value.(string)
 		return ok && clockValue.MatchString(text)
@@ -195,15 +206,114 @@ func (p devicePoints) fencePolygon() []int {
 		}
 		points[i] = int(math.Round(*value * 10000))
 	}
+	if !validFencePolygon(points) {
+		return nil
+	}
+	return points
+}
+
+func validFencePolygon(points []int) bool {
 	area := 0
 	for i := 0; i < len(points); i += 2 {
 		j := (i + 2) % len(points)
 		area += points[i]*points[j+1] - points[j]*points[i+1]
 	}
-	if area == 0 {
+	return area != 0
+}
+
+func fencePoints(value any) []int {
+	coords, ok := value.([]any)
+	if !ok || len(coords) < 6 || len(coords) > 16 || len(coords)%2 != 0 {
 		return nil
 	}
+	points := make([]int, len(coords))
+	for i, coord := range coords {
+		n, ok := coord.(float64)
+		if !ok || n < 0 || n > 10000 || n != math.Trunc(n) {
+			return nil
+		}
+		points[i] = int(n)
+	}
+	if !validFencePolygon(points) {
+		return nil
+	}
+	type vertex struct{ x, y int }
+	vertices := make([]vertex, 0, len(points)/2)
+	for i := 0; i < len(points); i += 2 {
+		point := vertex{points[i], points[i+1]}
+		if slices.Contains(vertices, point) {
+			return nil
+		}
+		vertices = append(vertices, point)
+	}
+	orientation := func(a, b, c vertex) int {
+		return (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x)
+	}
+	onSegment := func(a, b, c vertex) bool {
+		return min(a.x, b.x) <= c.x && c.x <= max(a.x, b.x) &&
+			min(a.y, b.y) <= c.y && c.y <= max(a.y, b.y)
+	}
+	for i, a := range vertices {
+		b := vertices[(i+1)%len(vertices)]
+		for j := i + 2; j < len(vertices); j++ {
+			if i == 0 && j == len(vertices)-1 {
+				continue
+			}
+			c, d := vertices[j], vertices[(j+1)%len(vertices)]
+			ac, ad := orientation(a, b, c), orientation(a, b, d)
+			ca, cb := orientation(c, d, a), orientation(c, d, b)
+			if (ac != 0 && ad != 0 && (ac < 0) != (ad < 0) && ca != 0 && cb != 0 && (ca < 0) != (cb < 0)) ||
+				(ac == 0 && onSegment(a, b, c)) || (ad == 0 && onSegment(a, b, d)) ||
+				(ca == 0 && onSegment(c, d, a)) || (cb == 0 && onSegment(c, d, b)) {
+				return nil
+			}
+		}
+	}
 	return points
+}
+
+func (p devicePoints) fenceRegion(values map[string]any, polygon []int) map[string]any {
+	var wire *string
+	if json.Unmarshal(p["237"], &wire) != nil || wire == nil {
+		return nil
+	}
+	var points any
+	if polygon != nil {
+		coords := make([]any, len(polygon))
+		for i, coord := range polygon {
+			coords[i] = float64(coord)
+		}
+		points = coords
+	} else if text := strings.TrimSpace(*wire); text != "" && text != "[]" {
+		// Unknown geometry must never be treated as a blank fence.
+		return nil
+	}
+	region := map[string]any{
+		"points": points, "enabled": values["fenceEnabled"], "sensitivity": values["fenceSensitivity"], "rotate": values["rotate"],
+	}
+	if !deviceFields["fenceRegion"].valid(region) {
+		return nil
+	}
+	return region
+}
+
+func (p devicePoints) fenceMutation(expected, next map[string]any) (map[string]any, error) {
+	values := p.values()
+	points := fencePoints(next["points"])
+	if values["trackingActive"] != false || !reflect.DeepEqual(values["fenceRegion"], expected) ||
+		points == nil || next["enabled"] != true || next["rotate"] != expected["rotate"] ||
+		next["sensitivity"] != expected["sensitivity"] {
+		return nil, errors.New("fence settings changed or unavailable")
+	}
+	coords := make([]float64, len(points))
+	for i, point := range points {
+		coords[i] = float64(point) / 10000
+	}
+	body, err := json.Marshal(coords)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"235": true, "236": next["sensitivity"], "237": string(body)}, nil
 }
 
 func (p devicePoints) followV2() bool {
@@ -247,7 +357,7 @@ func (p devicePoints) values() map[string]any {
 func (p devicePoints) valuesForTracking(v2 bool) map[string]any {
 	values := map[string]any{}
 	for name, spec := range deviceFields {
-		if spec.kind == "tracking" || (v2 && name == "trackingActive") {
+		if spec.kind == "tracking" || spec.kind == "fenceRegion" || (v2 && name == "trackingActive") {
 			continue
 		}
 		if spec.kind == "window" {
@@ -286,8 +396,12 @@ func (p devicePoints) valuesForTracking(v2 bool) map[string]any {
 		values["cameraPan"] = pan
 		values["cameraTilt"] = tilt
 	}
-	if polygon := p.fencePolygon(); polygon != nil {
+	polygon := p.fencePolygon()
+	if polygon != nil {
 		values["fencePolygon"] = polygon
+	}
+	if region := p.fenceRegion(values, polygon); region != nil {
+		values["fenceRegion"] = region
 	}
 	var size string
 	if json.Unmarshal(p["109"], &size) == nil {
@@ -323,6 +437,10 @@ func writableDeviceField(field string, values map[string]any) bool {
 		return status == float64(1) || status == float64(3)
 	}
 	switch field {
+	case "fenceRegion":
+		return values["trackingActive"] == false
+	case "fenceEnabled":
+		return values[field] == true || (values["trackingActive"] == false && values["fencePolygon"] != nil)
 	case "sleepDetection":
 		// The app asks to turn tracking off when enabling sleep detection.
 		return values["sleepDetection"] == true || values["trackingActive"] == false

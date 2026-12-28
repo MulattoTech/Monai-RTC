@@ -163,7 +163,7 @@ hollow/distorted audio compared with the official app.
 |Sleep/wake detection|DP239 boolean|Enabling requires a fresh report that tracking is off. Independent of manual privacy and the DP249 schedule.|
 |Face covering/missing|DP251 JSON string; integer faceCover and faceMiss flags, mode 0 After sleep and 1 All day|Target readback and installed Android app. Standalone edits preserve other fields and require readback.|
 |Virtual fence sensitivity|DP236 integer 1–3|APK writes this field independently. Web read/write supported when reported by the bridge. Target change and reconnect readback pending.|
-|Virtual fence region|DP237 JSON-array string of 3–8 alternating x/y normalized pairs. The app rounds to four decimals and can write DP235, 236 and 241 in the same update.|Web read-only boundary preview. Target region, rotation alignment and coupled writes need live verification.|
+|Virtual fence region|DP237 JSON-array string of 3–8 alternating x/y normalized pairs. A save enables the fence with DP235 and includes the current DP236 sensitivity.|Web drawing and edits require tracking off. The bridge compares the current boundary, sensitivity, enablement and image rotation, then checks readback. A live write and a matching boundary event remain unverified.|
 |Light|DP255 JSON appears in APK; absent from target status|Do not invent support/defaults|
 
 PTZ motor movement is continuous until STOP. Never send direction alone, and

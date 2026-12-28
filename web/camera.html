@@ -55,6 +55,9 @@ h1{font:600 clamp(30px,3vw,42px)/1.2 "Segoe UI Variable Display","Segoe UI",sans
 .camera-plane[data-zoom]{cursor:grab}
 .camera-plane[data-zoom] video{pointer-events:none}
 .camera-plane[data-zoom]:active{cursor:grabbing}
+.fence-drawing{position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);cursor:crosshair;touch-action:none}
+#fence-tools{padding:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#fence-tools p{flex-basis:100%;margin:0}
 .toolbar{padding:13px 15px;justify-content:space-between;gap:4px}
 .toolbar button{font-size:14px;flex:1;white-space:nowrap}
 .toolbar button:before{content:"";width:20px;height:20px;flex-shrink:0;background:currentColor;mask:var(--glyph) center/contain no-repeat}
@@ -150,6 +153,13 @@ body.player-expanded{overflow:hidden}
     <div class="monitor">
       <div class="player-container">
         <div class="video-wrapper"><div class="camera-plane"><video id="camera-video" autoplay muted playsinline controls controlslist="nofullscreen"></video></div></div>
+        <div id="fence-tools" hidden>
+          <p id="fence-instructions" role="status"></p>
+          <button class="btn" type="button" id="fence-undo">Undo point</button>
+          <button class="btn" type="button" id="fence-clear">Clear points</button>
+          <button class="btn" type="button" id="fence-cancel">Cancel</button>
+          <button class="btn" type="button" id="fence-save">Save and turn on fence</button>
+        </div>
         <div class="toolbar">
           <button class="btn" onclick="toggleMute()" id="mute-btn">Unmute</button>
           <button class="btn" type="button" id="snapshot-btn">Snapshot</button>
@@ -620,10 +630,103 @@ body.player-expanded{overflow:hidden}
       let settingsRevision = 0, cameraUnavailable = false, readingSettings = false;
       let savingSetting = false, interruptedSave = false;
       let showFence = false;
+      let fenceDraft;
+      const fenceTools = document.querySelector('#fence-tools');
+      const fenceInstructions = document.querySelector('#fence-instructions');
+      const fenceSave = document.querySelector('#fence-save');
+      const svgNamespace = 'http://www.w3.org/2000/svg';
+      const fenceDrawing = document.createElementNS(svgNamespace, 'svg');
+      fenceDrawing.setAttribute('viewBox', '0 0 10000 10000');
+      fenceDrawing.setAttribute('preserveAspectRatio', 'none');
+      fenceDrawing.setAttribute('aria-hidden', 'true');
+      fenceDrawing.classList.add('fence-drawing');
+      const fenceUndo = document.querySelector('#fence-undo');
+      const fenceClear = document.querySelector('#fence-clear');
+      function alignFenceDrawing() {
+        if (!fenceDraft || !video.videoWidth || !video.videoHeight) return;
+        const scale = Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
+        fenceDrawing.style.width = video.videoWidth * scale + 'px';
+        fenceDrawing.style.height = video.videoHeight * scale + 'px';
+      }
+      function closeFenceDrawing(restore = false) {
+        if (!fenceDraft) return;
+        if (restore && showFence) video.dispatchEvent(new CustomEvent('monai-fence', {detail:fenceDraft.original.points}));
+        fenceDraft = null;
+        fenceTools.hidden = true;
+        fenceDrawing.remove();
+      }
+      function renderFenceDraft() {
+        const {original, points} = fenceDraft;
+        fenceDrawing.replaceChildren();
+        const outline = document.createElementNS(svgNamespace, points.length >= 6 ? 'polygon' : 'polyline');
+        const pairs = [];
+        let area = 0;
+        for (let i = 0; i < points.length; i += 2) {
+          const j = (i + 2) % points.length;
+          pairs.push(points[i] + ',' + points[i + 1]);
+          area += points[i] * points[j + 1] - points[j] * points[i + 1];
+        }
+        outline.setAttribute('points', pairs.join(' '));
+        outline.setAttribute('fill', '#ffd18322');
+        outline.setAttribute('stroke', '#ffd183');
+        outline.setAttribute('stroke-width', '2');
+        outline.setAttribute('vector-effect', 'non-scaling-stroke');
+        fenceDrawing.append(outline);
+        for (let i = 0; i < points.length; i += 2) {
+          const point = document.createElementNS(svgNamespace, 'circle');
+          point.setAttribute('cx', points[i]);
+          point.setAttribute('cy', points[i + 1]);
+          point.setAttribute('r', '100');
+          point.setAttribute('fill', '#ffd183');
+          fenceDrawing.append(point);
+        }
+        fenceInstructions.textContent = 'Tap the video to add 3–8 boundary points in order. ' + points.length / 2 + ' added.';
+        fenceUndo.disabled = fenceClear.disabled = points.length === 0;
+        fenceSave.disabled = points.length < 6 || area === 0 ||
+          (original.enabled && JSON.stringify(original.points) === JSON.stringify(points));
+      }
+      function startFenceDrawing(original) {
+        if (video.paused || !video.videoWidth || video.readyState < 2) {
+          settingsMessage('Start live video before drawing a boundary.');
+          return;
+        }
+        manual();
+        frameView(1);
+        fenceDraft = {original, points: [...(original.points ?? [])]};
+        video.dispatchEvent(new CustomEvent('monai-fence', {detail:null}));
+        plane.parentElement.append(fenceDrawing);
+        fenceTools.hidden = false;
+        alignFenceDrawing();
+        renderFenceDraft();
+        fenceDrawing.scrollIntoView({block:'nearest'});
+      }
+      fenceDrawing.addEventListener('click', event => {
+        if (!fenceDraft || zoom !== 1 || fenceDraft.points.length >= 16) return;
+        const box = fenceDrawing.getBoundingClientRect();
+        const x = Math.round(10000 * (event.clientX - box.left) / box.width);
+        const y = Math.round(10000 * (event.clientY - box.top) / box.height);
+        if (x < 0 || y < 0 || x > 10000 || y > 10000) return;
+        fenceDraft.points.push(x, y);
+        renderFenceDraft();
+      });
+      fenceUndo.onclick = () => { fenceDraft.points.splice(-2); renderFenceDraft(); };
+      fenceClear.onclick = () => { fenceDraft.points.length = 0; renderFenceDraft(); };
+      document.querySelector('#fence-cancel').onclick = () => closeFenceDrawing(true);
+      fenceSave.onclick = () => {
+        if (!fenceDraft || fenceSave.disabled || zoom !== 1) return;
+        const {original, points} = fenceDraft;
+        if (!original.enabled && !window.confirm('Save this boundary and turn on virtual fence detection?')) return;
+        readSettings({field:'fenceRegion', expected:original, value:{...original, points:[...points], enabled:true}});
+      };
+      new ResizeObserver(alignFenceDrawing).observe(plane);
+      video.addEventListener('resize', alignFenceDrawing);
+      for (const event of ['monai-reset', 'waiting', 'pause', 'seeking', 'ended', 'error']) {
+        video.addEventListener(event, () => closeFenceDrawing(event === 'pause'));
+      }
       const aiNames = new Set([
         'detectionOverlay', 'cry', 'coo', 'soothing', 'crySensitivity', 'sootheStart', 'sootheEnd',
         'trackingActive', 'trackingTarget', 'motionTracking', 'covered', 'missing', 'faceMode', 'fenceEnabled',
-        'fenceSensitivity', 'fencePolygon', 'sleepDetection', 'sootheWindow'
+        'fenceSensitivity', 'fencePolygon', 'fenceRegion', 'sleepDetection', 'sootheWindow'
       ]);
 
       function settingsMessage(text) {
@@ -631,6 +734,7 @@ body.player-expanded{overflow:hidden}
       }
 
       function clearReportedSettings(checking = false) {
+        closeFenceDrawing();
         haveSettings = false;
         video.dispatchEvent(new CustomEvent('monai-card-state', {detail:{checking}}));
         video.dispatchEvent(new CustomEvent('monai-fence', {detail:null}));
@@ -671,6 +775,7 @@ body.player-expanded{overflow:hidden}
         const trackingStateKnown = prerequisiteKeys.every(name => typeof values[name] === 'boolean');
         for (const [key, spec] of Object.entries(fields)) {
           if (spec.type === 'position' || (key === 'trackingActive' && fields.trackingTarget)) continue;
+          if (spec.type === 'fence-editor' && (!canEdit || !spec.editable)) continue;
           if ((fields.sleepWindow && ['sleepStart','sleepEnd'].includes(key)) ||
               (fields.sootheWindow && ['sootheStart','sootheEnd'].includes(key))) continue;
           const original = values[key];
@@ -678,7 +783,14 @@ body.player-expanded{overflow:hidden}
           term.textContent = spec.label;
           const item = document.createElement('dd');
           term.id = 'setting-' + key;
-          if (spec.type === 'fence') {
+          if (spec.type === 'fence-editor') {
+            const draw = document.createElement('button');
+            draw.className = 'btn';
+            draw.type = 'button';
+            draw.textContent = original.points ? 'Edit boundary' : 'Draw boundary';
+            draw.onclick = () => startFenceDrawing(original);
+            item.append(draw);
+          } else if (spec.type === 'fence') {
             const switchLabel = document.createElement('label');
             const input = document.createElement('input');
             input.type = 'checkbox';
@@ -889,7 +1001,11 @@ body.player-expanded{overflow:hidden}
           if (edit) {
             const reported = snapshot.values?.[edit.field];
             const requested = edit.value;
-            const confirmed = typeof requested === 'object'
+            const confirmed = edit.field === 'fenceRegion'
+              ? reported?.enabled === true && reported.rotate === requested.rotate &&
+                reported.sensitivity === requested.sensitivity &&
+                JSON.stringify(reported.points) === JSON.stringify(requested.points)
+              : typeof requested === 'object'
               ? reported?.start === requested.start && reported?.end === requested.end
               : reported === requested;
             if (!confirmed || edit.disable?.some(name => snapshot.values?.[name] !== false)) {

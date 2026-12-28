@@ -1089,6 +1089,60 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_create_virtual_fence_with_live_video_coordinates(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            server.camera_ip = '192.168.1.2'
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page(viewport={'width': 390, 'height': 844})
+                    serve_ready_camera(page)
+                    initial = {'points': None, 'enabled': False, 'sensitivity': 2, 'rotate': False}
+                    region, writes = initial, []
+
+                    def settings(route):
+                        nonlocal region
+                        edit = route.request.post_data_json
+                        if edit:
+                            writes.append(edit)
+                            region = edit['value']
+                        route.fulfill(json={
+                            'at': '2026-12-27T00:00:00Z',
+                            'values': {'fenceRegion': region},
+                            'fields': {'fenceRegion': {'label': 'Virtual fence boundary',
+                                                       'type': 'fence-editor', 'editable': True}},
+                        })
+
+                    page.route('**/api/settings', settings)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.wait_for_function("document.querySelector('video').currentTime > 0")
+                    page.locator('[data-panel="ai"]').click()
+                    page.get_by_text('Camera AI settings', exact=True).click()
+                    page.get_by_role('button', name='Draw boundary').click()
+                    page.get_by_role('button', name='Cancel', exact=True).click()
+                    self.assertEqual(writes, [])
+                    page.get_by_role('button', name='Draw boundary').click()
+                    drawing = page.locator('.fence-drawing')
+                    requested = [(0.2, 0.2), (0.8, 0.2), (0.8, 0.7), (0.2, 0.7)]
+                    for i, (x, y) in enumerate(requested):
+                        if i == 2:
+                            page.set_viewport_size({'width': 844, 'height': 390})
+                        box = drawing.bounding_box()
+                        drawing.click(position={'x': x * box['width'], 'y': y * box['height']})
+                    self.assertEqual(writes, [])
+                    page.once('dialog', lambda dialog: dialog.accept())
+                    page.get_by_role('button', name='Save and turn on fence').click()
+                    page.locator('#ai-reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
+                    self.assertEqual(len(writes), 1)
+                    self.assertEqual(writes[0]['expected'], initial)
+                    self.assertTrue(region['enabled'])
+                    for actual, fraction in zip(region['points'], [axis for pair in requested for axis in pair], strict=True):
+                        self.assertAlmostEqual(actual / 10000, fraction, delta=0.01)
+                    page.get_by_role('button', name='Edit boundary').wait_for()
+            finally:
+                server.shutdown()
+
     def test_camera_settings_edit_and_conflict(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})

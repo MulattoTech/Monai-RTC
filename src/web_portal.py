@@ -71,7 +71,7 @@ INTEGER_CHOICES = {
 CARD_STATES = {'1': 'Ready', '2': 'Card error', '3': 'Low space', '4': 'Formatting', '5': 'No card', '7': 'Waiting for card'}
 CARD_CAPACITY = {'totalKB': 'SD card capacity', 'usedKB': 'SD card used', 'freeKB': 'SD card free'}
 POSITION_FIELDS = {'cameraPan': 'Reported pan position', 'cameraTilt': 'Reported tilt position'}
-READ_ONLY_SETTINGS = frozenset(('privacy', 'cardStatus', 'fenceEnabled', 'fencePolygon', 'trackingActive', *CARD_CAPACITY, *POSITION_FIELDS))
+READ_ONLY_SETTINGS = frozenset(('privacy', 'cardStatus', 'fencePolygon', 'trackingActive', *CARD_CAPACITY, *POSITION_FIELDS))
 
 
 def camera_ready():
@@ -137,6 +137,12 @@ def setting_field(name, value):
     if (name == 'fencePolygon' and isinstance(value, list) and len(value) in range(6, 17, 2)
             and all(type(coord) is int and 0 <= coord <= 10000 for coord in value)):
         return {'label': 'Saved virtual fence', 'type': 'fence'}
+    if (name == 'fenceRegion' and isinstance(value, dict)
+            and value.keys() == {'points', 'enabled', 'sensitivity', 'rotate'}
+            and type(value['enabled']) is bool and type(value['rotate']) is bool
+            and type(value['sensitivity']) is int and value['sensitivity'] in (1, 2, 3)
+            and (value['points'] is None or setting_field('fencePolygon', value['points']) is not None)):
+        return {'label': 'Virtual fence boundary', 'type': 'fence-editor'}
     if name == 'volume' and type(value) is int and 0 <= value <= 100:
         return {'label': 'Camera speaker volume', 'type': 'number', 'min': 1, 'max': 100}
     return None
@@ -185,6 +191,12 @@ def valid_setting_request(data):
                 or not 1 <= len(disable) <= len(prerequisites)
                 or not all(isinstance(item, str) and item in prerequisites for item in disable)
                 or len(set(disable)) != len(disable)):
+            return False
+    if name == 'fenceRegion':
+        before, after = data['expected'], data['value']
+        if (setting_field(name, before) is None or setting_field(name, after) is None
+                or after['points'] is None or after['enabled'] is not True
+                or any(before[key] != after[key] for key in ('sensitivity', 'rotate'))):
             return False
     return (setting_field(name, data['expected']) is not None
             and setting_field(name, data['value']) is not None and data['expected'] != data['value'])

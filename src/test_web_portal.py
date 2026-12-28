@@ -222,6 +222,15 @@ class PortalTests(unittest.TestCase):
             payload['values']['fencePolygon'] = coords
             self.assertNotIn('fencePolygon', filter_snapshot(json.dumps(payload))['values'])
 
+    def test_fence_region_requires_complete_geometry_and_original_configuration(self):
+        baseline = {'points': None, 'enabled': False, 'sensitivity': 2, 'rotate': False}
+        next_region = baseline | {'points': [1000, 1000, 9000, 1000, 5000, 8000], 'enabled': True}
+        edit = {'field': 'fenceRegion', 'expected': baseline, 'value': next_region}
+        self.assertTrue(valid_setting_request(edit))
+        for changed in ({'points': None}, {'points': [True, 0, 100, 0, 0, 100]},
+                        {'rotate': True}, {'enabled': False}, {'sensitivity': 3}):
+            self.assertFalse(valid_setting_request(edit | {'value': next_region | changed}))
+
     def test_schedule_requires_two_valid_clock_values(self):
         before = {'start': '20:00', 'end': '07:00'}
         after = {'start': '21:00', 'end': '08:30'}

@@ -218,10 +218,8 @@ func TestMonaiAIFieldsKeepCoupledSettingsReadOnly(t *testing.T) {
 		!strings.Contains(data.(string), `"detectionOpen":true`) {
 		t.Fatal("cry sensitivity edit changed a sibling setting or wrote the wrong type")
 	}
-	for _, name := range []string{"fenceEnabled", "trackingActive"} {
-		if deviceFields[name].writable {
-			t.Errorf("coupled setting %s advertised writable", name)
-		}
+	if deviceFields["trackingActive"].writable {
+		t.Error("compatibility tracking flag advertised writable")
 	}
 }
 
@@ -387,6 +385,38 @@ func TestFencePolygonUsesNormalizedCoordinatesAndIsReadOnly(t *testing.T) {
 	}
 	if _, _, err := points.mutation("fencePolygon", got, got); err == nil {
 		t.Fatal("accepted a region preview as a settings write")
+	}
+}
+
+func TestFenceDraftCreatesAndVerifiesAnActiveBoundary(t *testing.T) {
+	const raw = `{"dps":{"103":false,"235":false,"236":2,"237":"[]","241":0}}`
+	const edit = `{"field":"fenceRegion","expected":{"points":null,"enabled":false,"sensitivity":2,"rotate":false},"value":{"points":[1000,1000,6000,1000,6000,7000,1000,7000],"enabled":true,"sensitivity":2,"rotate":false}}`
+	device := &fakeLiveDevice{raw: json.RawMessage(raw)}
+	state := &cameraSettings{}
+	state.bind(device)
+	stale := strings.Replace(edit, `"rotate":false`, `"rotate":true`, 2)
+	bad := strings.Replace(edit, "6000,7000,1000,7000", "6000,1000,1000,1000", 1)
+	if code, _ := testSettingsCall(state, "/settings", stale, ""); code != 409 {
+		t.Fatalf("stale rotation was not rejected: %d", code)
+	}
+	if code, _ := testSettingsCall(state, "/settings", bad, ""); code != 400 || device.writes != 0 {
+		t.Fatalf("degenerate boundary was not rejected: %d", code)
+	}
+	if code, _ := testSettingsCall(state, "/settings", edit, ""); code != 200 || device.writes != 1 {
+		t.Fatalf("boundary creation did not confirm one grouped write: %d", code)
+	}
+	points := parsePoints(device.raw)
+	if string(points["237"]) != `"[0.1,0.1,0.6,0.1,0.6,0.7,0.1,0.7]"` ||
+		string(points["235"]) != "true" || string(points["236"]) != "2" || string(points["241"]) != "0" {
+		t.Fatal("boundary was not normalized, enabled, or isolated from tracking")
+	}
+	if code, _ := testSettingsCall(state, "/settings", edit, ""); code != 409 || device.writes != 1 {
+		t.Fatal("accepted a stale empty boundary")
+	}
+	const turnOff = `{"field":"fenceEnabled","expected":true,"value":false}`
+	if code, _ := testSettingsCall(state, "/settings", turnOff, ""); code != 200 ||
+		string(parsePoints(device.raw)["237"]) != string(points["237"]) {
+		t.Fatal("turning the fence off lost its saved boundary")
 	}
 }
 

@@ -172,9 +172,16 @@ features that would turn off before confirming. Cancel leaves the current
 settings in place.
 **Sleep detection** can be enabled when tracking is off. It controls the
 camera's AI, independently of the privacy schedule under Camera settings.
-Virtual fence enablement is shown when the camera reports it. The official app
-handles coupled changes when starting from the sleep detection or face alert
-controls.
+**Virtual fence detection** can turn off the fence while keeping its saved
+boundary, or turn an existing boundary back on when tracking is off. The
+official app handles coupled changes when starting from the sleep detection
+or face alert controls.
+
+With tracking off, use **Draw boundary** or **Edit boundary** to place three to
+eight points in order on the full live image. Use **Undo point** or **Clear
+points** to adjust the draft. **Save and turn on fence** checks that the camera
+has stored the boundary and enabled the fence. The camera's sensitivity stays
+at its latest reported value.
 
 If the camera reports a saved virtual fence, **Show saved boundary** previews
 it on the visible video. It can show a saved region while fence detection is
