@@ -134,6 +134,28 @@ class WebViews(unittest.TestCase):
                     toggle.click()
                     live.wait_for()
                     self.assertEqual(page.evaluate('readerSessions'), 3)
+                    page.evaluate("""() => {
+                      window.pauseWhileHidden = async floating => {
+                        const video = document.querySelector('#camera-video');
+                        Object.defineProperty(document, 'hidden', {configurable:true, value:true});
+                        if (floating) Object.defineProperty(document, 'pictureInPictureElement',
+                          {configurable:true, value:video});
+                        document.dispatchEvent(new Event('visibilitychange'));
+                        const paused = new Promise(resolve => video.addEventListener('pause', resolve, {once:true}));
+                        video.pause();
+                        await paused;
+                        delete document.hidden;
+                        delete document.pictureInPictureElement;
+                        document.dispatchEvent(new Event('visibilitychange'));
+                      };
+                    }""")
+                    page.evaluate('pauseWhileHidden(false)')
+                    live.wait_for(timeout=5000)
+                    self.assertEqual(page.evaluate('readerSessions'), 4)
+                    page.evaluate('pauseWhileHidden(true)')
+                    page.get_by_text('PAUSED', exact=True).wait_for()
+                    self.assertEqual(page.evaluate('readerSessions'), 4)
+                    self.assertTrue(page.locator('#camera-video').evaluate('video => video.paused'))
             finally:
                 server.shutdown()
 

@@ -1664,7 +1664,7 @@ body.player-expanded{overflow:hidden}
       }
     });
     video.addEventListener('pause', () => {
-      if (lastFrameAt && !document.hidden && !leaving && !retryTimer && !video.ended && !video.error) {
+      if (lastFrameAt && (!document.hidden || isFloating()) && !leaving && !retryTimer && !video.ended && !video.error) {
         playbackPaused = true;
       }
       resetRtcSample();
@@ -1810,7 +1810,12 @@ body.player-expanded{overflow:hidden}
       }
       const timeHidden = Date.now() - hiddenAt;
       const staleBackground = playingWhenHidden && timeHidden > liveLagLimit;
+      const suspended = playingWhenHidden && video.paused && !playbackPaused;
       playingWhenHidden = false;
+      if (suspended && !retryTimer) {
+        reloadStream(true, 'Returning to live video…');
+        return;
+      }
       checkCameraFeed(true);
       if (retryTimer || (transport.value !== 'http' && !waitForCamera)) return;
       if (transport.value === 'http' && staleBackground) {
