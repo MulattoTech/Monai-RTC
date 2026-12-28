@@ -59,3 +59,15 @@ To troubleshoot individual components, start each service in a separate PowerShe
 ```
 
 `start_camera.ps1 -CheckOnly` verifies the profile and confirms both vault entries without opening a camera connection.
+
+## Upgrade or remove the preview
+
+Verify and extract the newer ZIP to a fresh folder, then run its runtime setup. In that folder, import the previous release's profile under the same Windows account.
+
+```powershell
+.\setup_camera.ps1 -ImportProfile 'C:\Path\To\Previous Preview\camera-settings.json'
+```
+
+Import checks that both camera credentials already exist in Windows Credential Manager. It saves only the connection settings and stops if the new folder already has a camera profile. To switch versions, stop the old launcher with Ctrl+C, then start the new one. Keep the old folder until playback is verified so you can switch back if needed.
+
+To remove a preview, stop its launcher, move out any files you want to keep, and remove its extracted folder. The Windows vault entries are shared by previews using the same camera and user. Remove those entries in Credential Manager only when you no longer need them for any installation.
