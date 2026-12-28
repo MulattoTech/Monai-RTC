@@ -2105,7 +2105,12 @@ class WebViews(unittest.TestCase):
                     page.wait_for_timeout(600)
                     page.evaluate('testAudio.stream.addTrack(testAudio.extra.stream.getAudioTracks()[0])')
                     page.wait_for_timeout(850)
-                    stop.click()
+                    page.evaluate("""() => {
+                      const track = testAudio.stream.getVideoTracks()[0];
+                      track.stop();
+                      track.dispatchEvent(new Event('ended'));
+                    }""")
+                    page.get_by_text('Video ended. Save this clip', exact=False).wait_for(timeout=3500)
                     save = page.get_by_role('link', name='Save clip')
                     with page.expect_download() as pending:
                         save.click()
@@ -2119,7 +2124,13 @@ class WebViews(unittest.TestCase):
                     page.wait_for_function("Number.isFinite(document.querySelector('#clip').duration)")
                     duration = page.locator('#clip').evaluate('(video) => video.duration')
                     self.assertGreater(duration, 1)
-                    self.assertEqual(page.evaluate('testAudio.stream.getVideoTracks()[0].readyState'), 'live')
+                    page.locator('#clip').evaluate('(video) => { video.currentTime = 0.5; }')
+                    page.wait_for_function("""() => {
+                      const clip = document.querySelector('#clip');
+                      return !clip.seeking && Math.abs(clip.currentTime - 0.5) < 0.1;
+                    }""")
+                    self.assertEqual(page.evaluate('testAudio.stream.getAudioTracks().map(track => track.readyState)'),
+                                     ['live', 'live'])
             finally:
                 server.shutdown()
 

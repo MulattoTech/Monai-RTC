@@ -140,7 +140,8 @@
     }
     const captured = video.srcObject ? null : source;
     const tracks = source?.getTracks().filter(track => track.readyState === 'live') ?? [];
-    if (!tracks.some(track => track.kind === 'video')) {
+    const picture = tracks.find(track => track.kind === 'video');
+    if (!picture) {
       captured?.getTracks().forEach(track => track.stop());
       notice.textContent = 'Wait for live video before recording.';
       return;
@@ -148,6 +149,7 @@
     const chunks = [];
     let failed = false;
     stopNote = '';
+    const pictureEnded = () => stop('Video ended. ');
     try {
       // MediaRecorder stops with an error if tracks are added to or removed
       // from its input. Keep the current tracks without changing the player.
@@ -157,6 +159,7 @@
       };
       recorder.onerror = () => { failed = true; };
       recorder.onstop = () => {
+        picture.removeEventListener('ended', pictureEnded);
         captured?.getTracks().forEach(track => track.stop());
         clearTimeout(limit);
         clearStall();
@@ -173,6 +176,7 @@
       // Finalize the clip in one chunk. Chromium's chunked WebM format can
       // omit the duration, making the preview and downloaded file harder to seek.
       recorder.start();
+      picture.addEventListener('ended', pictureEnded, {once:true});
     } catch {
       captured?.getTracks().forEach(track => track.stop());
       recorder = null;
