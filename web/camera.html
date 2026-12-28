@@ -1411,6 +1411,46 @@ body.player-expanded{overflow:hidden}
     let playClock, pausedAt, hiddenAt, hiddenPosition;
     let playingWhenHidden = false;
     const liveLagLimit = 8000;
+    let rtcPlayout = null;
+    let rtcRecoveredForLag = false;
+
+    function resetRtcSample() {
+      if (rtcPlayout) rtcPlayout = {receiver:rtcPlayout.receiver, highSamples:0};
+    }
+
+    async function checkRtcPlayoutDelay() {
+      const state = rtcPlayout;
+      if (!state || state.pending) return;
+      state.pending = true;
+      try {
+        const reports = await state.receiver.getStats();
+        if (state !== rtcPlayout || leaving || retryTimer || document.hidden || video.paused) return;
+        const sample = Array.from(reports.values()).find(report =>
+          report.type === 'inbound-rtp' && (report.kind ?? report.mediaType) === 'video' &&
+          Number.isFinite(report.jitterBufferDelay) && Number.isFinite(report.jitterBufferEmittedCount));
+        const previous = state.sample;
+        state.sample = sample;
+        const frames = sample && previous && sample.id === previous.id
+          ? sample.jitterBufferEmittedCount - previous.jitterBufferEmittedCount : 0;
+        const delay = frames > 0 ? 1000 * (sample.jitterBufferDelay - previous.jitterBufferDelay) / frames : NaN;
+        if (!Number.isFinite(delay) || delay < liveLagLimit) {
+          state.highSamples = 0;
+          if (Number.isFinite(delay) && delay >= 0 && delay < liveLagLimit / 2) rtcRecoveredForLag = false;
+          return;
+        }
+        state.highSamples++;
+        if (state.highSamples >= 2 && !rtcRecoveredForLag) {
+          rtcRecoveredForLag = true;
+          reloadStream(true, 'Returning to live video…');
+        }
+      } catch {
+        state.sample = null;
+        state.highSamples = 0;
+      } finally {
+        state.pending = false;
+      }
+    }
+
     function retryStream(reason) {
       if (leaving || retryTimer || retryOnReturn) return;
       const attempt = generation;
@@ -1502,6 +1542,7 @@ body.player-expanded{overflow:hidden}
       }
     });
     video.addEventListener('pause', () => {
+      resetRtcSample();
       pausedAt = playClock ? Date.now() : null;
       playClock = null;
       if (!retryTimer && !video.ended && !video.error && (video.srcObject || video.src)) setStatus('PAUSED', 'Tap play to resume.');
@@ -1626,6 +1667,7 @@ body.player-expanded{overflow:hidden}
       if (!leaving && !document.hidden && (retryTimer || retryOnReturn)) reloadStream(true);
     });
     document.addEventListener('visibilitychange', () => {
+      resetRtcSample();
       if (document.hidden) {
         hiddenAt = Date.now();
         hiddenPosition = video.currentTime;
@@ -1671,6 +1713,7 @@ body.player-expanded{overflow:hidden}
       if (transport.value === 'http' && (behindBuffer > liveLagLimit || behindClock > liveLagLimit)) returnToLive();
       else if (gap > 9000) reloadStream(true);
       else if (gap > 2200) setStatus('BUFFERING', 'Waiting for camera frames…');
+      else if (transport.value === 'rtc') checkRtcPlayoutDelay();
     }, 1500);
 
     async function cameraReady() {
@@ -1717,12 +1760,14 @@ body.player-expanded{overflow:hidden}
       retryTimer = null;
       retryOnReturn = false;
       if (!automatic) {
+        rtcRecoveredForLag = false;
         plainHttp = false;
         bufferedFallback = false;
         timedFailures = 0;
         retryDelay = 1500;
       }
       const current = ++generation;
+      rtcPlayout = null;
       playClock = pausedAt = null;
       stopBuffered?.();
       stopBuffered = null;
@@ -1837,6 +1882,9 @@ body.player-expanded{overflow:hidden}
         },
         onTrack: event => {
           if (current !== generation) return;
+          if (event.track?.kind === 'video' && typeof event.receiver?.getStats === 'function') {
+            rtcPlayout = {receiver:event.receiver, highSamples:0};
+          }
           video.srcObject = event.streams[0] || new MediaStream([event.track]);
           refreshPlaybackButton();
           video.play().catch(error => {

@@ -39,6 +39,59 @@ def serve_ready_camera(page, reader=READER):
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_webrtc_recovers_sustained_playout_delay_without_reopen_loop(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page()
+                    page.set_default_timeout(5000)
+                    page.add_init_script("""
+                      const interval = window.setInterval;
+                      window.setInterval = (fn, delay, ...args) => interval(fn, delay === 1500 ? 125 : delay, ...args);
+                      window.inboundDelay = 0.04;
+                      window.statsReads = 0;
+                      window.viewCount = 0;
+                    """)
+                    reader = READER.replace('options.onTrack({streams:[this.stream]});', """
+                      window.viewCount++;
+                      let count = 0, total = 0;
+                      options.onTrack({
+                        streams:[this.stream], track:this.stream.getVideoTracks()[0],
+                        receiver:{getStats: async () => {
+                          window.statsReads++;
+                          count += 4;
+                          total += 4 * window.inboundDelay;
+                          const report = {id:'video', kind:'video', type:'inbound-rtp',
+                                          jitterBufferDelay:total, jitterBufferEmittedCount:count};
+                          return new Map([['video', report]]);
+                        }}
+                      });
+                    """)
+                    serve_ready_camera(page, reader)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.wait_for_function('window.statsReads >= 4')
+                    self.assertEqual(page.evaluate('window.viewCount'), 1)
+                    page.evaluate("""
+                      document.querySelector('video').pause();
+                      window.inboundDelay = 9;
+                    """)
+                    page.wait_for_timeout(650)
+                    self.assertEqual(page.evaluate('window.viewCount'), 1)
+                    page.evaluate("document.querySelector('video').play()")
+                    page.wait_for_function('window.viewCount === 2')
+                    reads = page.evaluate('window.statsReads')
+                    page.wait_for_function('before => window.statsReads >= before + 5', arg=reads)
+                    self.assertEqual(page.evaluate('window.viewCount'), 2)
+                    page.evaluate('window.inboundDelay = 0.04')
+                    page.wait_for_function('before => window.statsReads >= before + 8', arg=reads)
+                    page.evaluate('window.inboundDelay = 9')
+                    page.wait_for_function('window.viewCount === 3')
+                    self.assertEqual(page.locator('#transport').input_value(), 'rtc')
+            finally:
+                server.shutdown()
+
     def test_1080p_is_a_viewer_preference_and_requires_the_relay(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
