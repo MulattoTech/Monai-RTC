@@ -309,6 +309,17 @@ class WebViews(unittest.TestCase):
                     self.assertFalse(light.is_checked())
                     self.assertEqual(reads, [{}, {}])
                     self.assertEqual(page.evaluate('settingWrites'), [{'field':'indicator', 'expected':False, 'value':True}])
+                    ready = False
+                    page.get_by_role('button', name='Reconnect', exact=True).click()
+                    page.get_by_text('The bridge is waiting for the camera.', exact=False).wait_for()
+                    self.assertEqual(light.count(), 0)
+                    read_button = page.get_by_role('button', name='Read camera', exact=True)
+                    self.assertTrue(read_button.is_enabled())
+                    read_button.click()
+                    light.wait_for()
+                    self.assertFalse(light.is_checked())
+                    self.assertEqual(reads, [{}, {}, {}])
+                    self.assertEqual(page.evaluate('settingWrites.length'), 1)
             finally:
                 server.shutdown()
 

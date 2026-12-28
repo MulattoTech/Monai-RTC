@@ -642,7 +642,7 @@ body.player-expanded{overflow:hidden}
       const messages = document.querySelectorAll('#reported-at, #ai-reported-at');
       const settingsPanels = Array.from(document.querySelectorAll('#device-summary, #ai-summary, #recording-calendar'));
       let haveSettings = false;
-      let settingsRevision = 0, cameraUnavailable = false, readingSettings = false;
+      let settingsRevision = 0, videoUnavailable = false, readingSettings = false;
       let savingSetting = false, interruptedSave = false;
       let showFence = false;
       let fenceDraft;
@@ -759,22 +759,21 @@ body.player-expanded{overflow:hidden}
       }
 
       function updateSettingsButtons() {
-        for (const button of readButtons) button.disabled = cameraUnavailable || readingSettings;
+        for (const button of readButtons) button.disabled = readingSettings;
       }
 
       function readOpenSettings() {
-        if (!haveSettings && settingsPanels.some(panel => panel.open)) readSettings();
+        if (!videoUnavailable && !haveSettings && settingsPanels.some(panel => panel.open)) readSettings();
       }
 
       video.addEventListener('monai-camera-available', event => {
-        cameraUnavailable = !event.detail;
-        updateSettingsButtons();
-        if (cameraUnavailable) {
+        videoUnavailable = !event.detail;
+        if (videoUnavailable) {
           settingsRevision++;
           interruptedSave ||= savingSetting;
           clearReportedSettings();
           settingsMessage(interruptedSave ? 'Save unconfirmed. Waiting for the camera to reconnect.'
-            : 'Waiting for the camera to reconnect.');
+            : 'Live video is unavailable. Read camera settings to check its state.');
         } else {
           readOpenSettings();
         }
@@ -1005,7 +1004,7 @@ body.player-expanded{overflow:hidden}
       }
 
       async function readSettings(edit) {
-        if (cameraUnavailable || readingSettings) return;
+        if (readingSettings) return;
         const revision = settingsRevision;
         readingSettings = true;
         savingSetting = Boolean(edit);
