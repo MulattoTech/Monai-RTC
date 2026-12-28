@@ -999,6 +999,54 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_playing_view_clears_on_confirmed_feed_loss_and_recovers(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page()
+                    ready, checks = True, []
+                    reader = READER.replace('this.canvas =',
+                        'window.readerStarts = (window.readerStarts || 0) + 1; this.canvas =')
+                    serve_ready_camera(page, reader)
+
+                    def stream_state(route):
+                        checks.append(ready)
+                        route.fulfill(json={'ready': ready})
+
+                    page.route('**/api/stream-state', stream_state)
+                    page.route('**/api/detections', lambda route: route.fulfill(json={
+                        'online': True, 'ttl': 450, 'boxes': [[1000, 1500, 2500, 4600]], 'people': []
+                    }))
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    baby = page.locator('.baby-outline')
+                    baby.wait_for()
+                    player = page.locator('#camera-video')
+                    previous = player.evaluate('video => video.currentTime')
+                    ready = None
+                    with page.expect_response(lambda res: '/api/stream-state' in res.url):
+                        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                    page.wait_for_function('start => document.querySelector("#camera-video").currentTime > start + 0.3', arg=previous)
+                    self.assertEqual(page.evaluate('readerStarts'), 1)
+                    self.assertTrue(baby.is_visible())
+
+                    ready = False
+                    page.get_by_text('The bridge is waiting for the camera.', exact=False).wait_for(timeout=6000)
+                    self.assertTrue(player.evaluate("video => video.srcObject === null && !video.hasAttribute('src')"))
+                    self.assertEqual(baby.count(), 0)
+                    self.assertEqual(page.evaluate('readerStarts'), 1)
+
+                    ready = True
+                    page.evaluate("window.dispatchEvent(new Event('online'))")
+                    baby.wait_for(timeout=5000)
+                    self.assertTrue(player.evaluate('video => !video.paused && video.srcObject.active'))
+                    self.assertEqual(page.evaluate('readerStarts'), 2)
+                    self.assertIn(None, checks)
+                    self.assertIn(False, checks)
+            finally:
+                server.shutdown()
+
     def test_access_denial_prompts_for_sign_in_instead_of_retrying_media(self):
         checks, media_requests = [], []
         status = 403

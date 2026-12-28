@@ -82,7 +82,9 @@ the browser cannot use the buffer.
 Direct MP4 playback also reconnects if the browser receives no first frame.
 The viewer can reopen a stale stream on either playback path, including after a
 playing tab returns from the background. If you paused the viewer, press Play
-to resume after recovery.
+to resume after recovery. While the page is visible, a confirmed loss of the camera feed
+clears the player and detection overlays even if the browser still has buffered
+video. A temporary readiness lookup failure leaves healthy playback running.
 
 On Windows, the sign-in task can select the current address automatically
 within the configured home subnet. It refuses to start if zero or more than

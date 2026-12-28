@@ -1479,7 +1479,8 @@ body.player-expanded{overflow:hidden}
     let timedFailures = 0;
     let leaving = false;
     let waitForCamera = false;
-    let checkingPausedFeed = false;
+    let checkingFeed = false;
+    let nextFeedCheck = 0;
     const reconnectButton = document.getElementById('reconnect-btn');
     const signInLink = document.getElementById('reauth-link');
     const playbackButton = document.getElementById('playback-btn');
@@ -1781,7 +1782,7 @@ body.player-expanded{overflow:hidden}
       const timeHidden = Date.now() - hiddenAt;
       const staleBackground = playingWhenHidden && timeHidden > liveLagLimit;
       playingWhenHidden = false;
-      checkPausedFeed();
+      checkCameraFeed(true);
       if (retryTimer || (transport.value !== 'http' && !waitForCamera)) return;
       if (transport.value === 'http' && staleBackground) {
         const ranges = video.buffered;
@@ -1810,10 +1811,8 @@ body.player-expanded{overflow:hidden}
         }
         return;
       }
-      if (video.paused) {
-        checkPausedFeed();
-        return;
-      }
+      checkCameraFeed();
+      if (video.paused) return;
       const gap = Date.now() - lastFrameAt;
       const ranges = video.buffered;
       const behindBuffer = ranges.length && (ranges.end(ranges.length - 1) - video.currentTime) * 1000;
@@ -1845,14 +1844,16 @@ body.player-expanded{overflow:hidden}
       return null;
     }
 
-    async function checkPausedFeed() {
-      if (!sameOrigin || leaving || retryTimer || checkingPausedFeed || !video.paused || !lastFrameAt) return;
+    async function checkCameraFeed(force = false) {
+      const now = performance.now();
+      if (!sameOrigin || leaving || retryTimer || checkingFeed || !lastFrameAt ||
+          (!force && now < nextFeedCheck)) return;
       const current = generation;
-      checkingPausedFeed = true;
+      checkingFeed = true;
+      nextFeedCheck = now + 3000;
       const ready = await cameraReady();
-      checkingPausedFeed = false;
-      if ((ready === false || ready === 'sign-in') && current === generation && !leaving &&
-          !retryTimer && video.paused) {
+      checkingFeed = false;
+      if ((ready === false || ready === 'sign-in') && current === generation && !leaving && !retryTimer) {
         reloadStream(true);
       }
     }
@@ -1885,6 +1886,7 @@ body.player-expanded{overflow:hidden}
       }
       const current = ++generation;
       lastFrameAt = 0;
+      nextFeedCheck = performance.now() + 3000;
       rtcPlayout = null;
       playClock = pausedAt = null;
       stopBuffered?.();
