@@ -252,6 +252,53 @@ class OriginTests(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_expired_access_readback_does_not_return_camera_state(self):
+        connection = http.client.HTTPConnection
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
+            server.access = Mock()
+            server.access.expiry.return_value = 150
+            server.access_controls = True
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            headers = {'Host': REMOTE_HOST, 'Cf-Access-Jwt-Assertion': 'fixture'}
+            clock = Mock()
+
+            def fetch(path):
+                client = connection('127.0.0.1', server.server_port, timeout=3)
+                try:
+                    client.request('GET', path, headers=headers)
+                    reply = client.getresponse()
+                    return reply.status, reply.read()
+                finally:
+                    client.close()
+
+            fixtures = {
+                '/api/settings': (b'{"at":"2026-01-01T00:00:00Z","values":{"indicator":true}}', b'indicator'),
+                '/api/quality': (b'{"requestedClarity":4}', b'requestedClarity'),
+            }
+            try:
+                with patch('web_portal.time', clock), patch('web_portal.http.client.HTTPConnection') as bridge:
+                    backend = bridge.return_value.getresponse.return_value
+                    backend.status = 200
+                    for path, (payload, private_field) in fixtures.items():
+                        with self.subTest(path=path):
+                            clock.time.return_value = 100
+                            backend.read.side_effect = None
+                            backend.read.return_value = payload
+                            status, body = fetch(path)
+                            self.assertEqual(status, 200)
+                            self.assertIn(private_field, body)
+
+                            def delayed_read(_):
+                                clock.time.return_value = 150
+                                return payload
+
+                            backend.read.side_effect = delayed_read
+                            status, body = fetch(path)
+                            self.assertEqual(status, 403)
+                            self.assertNotIn(private_field, body)
+            finally:
+                server.shutdown()
+
     @unittest.skipUnless(jwt, 'Install optional Access requirements')
     def test_signed_access_assertions(self):
         access = Access('example', 'a' * 64)

@@ -550,6 +550,8 @@ class Portal(BaseHTTPRequestHandler):
             else:
                 conn.request('GET', '/settings')
             upstream = conn.getresponse()
+            if not locked and self.expires and self.expires <= time.time():
+                return self.deny()
             if upstream.status != 200:
                 if not locked:
                     self.send_response(204)
@@ -564,6 +566,8 @@ class Portal(BaseHTTPRequestHandler):
             if edit and snapshot['values'].get(edit['field']) != edit['value']:
                 raise ValueError('Camera readback did not confirm the setting')
             body = json.dumps(snapshot).encode()
+            if not locked and self.expires and self.expires <= time.time():
+                return self.deny()
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Cache-Control', 'no-store')
@@ -690,6 +694,8 @@ class Portal(BaseHTTPRequestHandler):
                 self.send_error(403)
                 return
             clarity = self.read_requested_quality()
+            if self.expires and self.expires <= time.time():
+                return self.deny()
             if clarity is None:
                 self.send_error(503)
                 return
