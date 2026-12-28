@@ -879,6 +879,26 @@ class WebViews(unittest.TestCase):
                     }""", arg=previous)
                     self.assertTrue(page.locator('#show-person').is_enabled())
 
+                    page.reload(wait_until='domcontentloaded')
+                    page.wait_for_function("document.querySelector('video').currentTime > 0.2")
+                    previous = page.locator('#camera-video').get_attribute('data-view')
+                    page.evaluate("""() => {
+                      Object.defineProperty(document, 'hidden', {configurable:true, get:() => true});
+                      document.dispatchEvent(new Event('visibilitychange'));
+                      window.interruptMedia();
+                    }""")
+                    page.get_by_text('The camera video connection was interrupted.', exact=False).wait_for()
+                    page.wait_for_timeout(1800)
+                    self.assertEqual(page.locator('#camera-video').get_attribute('data-view'), previous)
+                    page.evaluate("""() => {
+                      delete document.hidden;
+                      document.dispatchEvent(new Event('visibilitychange'));
+                    }""")
+                    page.wait_for_function("""old => {
+                      const video = document.querySelector('video');
+                      return video.dataset.view && video.dataset.view !== old && video.currentTime > 0.2;
+                    }""", arg=previous, timeout=2200)
+
                     page.add_init_script("""(() => {
                       const media = HTMLMediaElement.prototype;
                       const src = Object.getOwnPropertyDescriptor(media, 'src');

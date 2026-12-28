@@ -1153,6 +1153,7 @@ body.player-expanded{overflow:hidden}
     let reader, lastFrameAt = 0, generation = 0;
     let stopBuffered, bufferedFallback = false;
     let retryTimer, retryDelay = 1500;
+    let retryOnReturn = false;
     let plainHttp = false;
     let timedFailures = 0;
     let leaving = false;
@@ -1164,7 +1165,7 @@ body.player-expanded{overflow:hidden}
     let playingWhenHidden = false;
     const liveLagLimit = 8000;
     function retryStream(reason) {
-      if (leaving || retryTimer) return;
+      if (leaving || retryTimer || retryOnReturn) return;
       const attempt = generation;
       video.dispatchEvent(new Event('monai-reset'));
       if (!lastFrameAt && video.dataset.view) timedFailures++;
@@ -1172,7 +1173,9 @@ body.player-expanded{overflow:hidden}
       setStatus('RECONNECTING', detail + ' Retrying in ' + Math.ceil(retryDelay / 1000) + ' s…');
       retryTimer = setTimeout(() => {
         retryTimer = null;
-        if (attempt === generation && !leaving && !document.hidden) reloadStream(true);
+        if (attempt !== generation || leaving) return;
+        if (document.hidden) retryOnReturn = true;
+        else reloadStream(true);
       }, retryDelay);
       retryDelay = Math.min(20000, retryDelay * 2);
     }
@@ -1349,7 +1352,7 @@ body.player-expanded{overflow:hidden}
       if (transport.value === 'http') retryStream();
     });
     window.addEventListener('online', () => {
-      if (!leaving && !document.hidden && retryTimer) reloadStream(true);
+      if (!leaving && !document.hidden && (retryTimer || retryOnReturn)) reloadStream(true);
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -1358,11 +1361,16 @@ body.player-expanded{overflow:hidden}
         playingWhenHidden = !video.paused && Boolean(lastFrameAt);
         return;
       }
+      if (leaving) return;
+      if (retryOnReturn) {
+        reloadStream(true, 'Returning to live video…');
+        return;
+      }
       const timeHidden = Date.now() - hiddenAt;
       const staleBackground = playingWhenHidden && timeHidden > liveLagLimit;
       playingWhenHidden = false;
       checkPausedFeed();
-      if (leaving || retryTimer || (transport.value !== 'http' && !waitForCamera)) return;
+      if (retryTimer || (transport.value !== 'http' && !waitForCamera)) return;
       if (transport.value === 'http' && staleBackground) {
         const ranges = video.buffered;
         const liveFloating = isFloating() && !video.paused && !video.ended && ranges.length &&
@@ -1436,6 +1444,7 @@ body.player-expanded{overflow:hidden}
     async function reloadStream(automatic = false, detail = 'Connecting to camera…') {
       clearTimeout(retryTimer);
       retryTimer = null;
+      retryOnReturn = false;
       if (!automatic) {
         plainHttp = false;
         bufferedFallback = false;
