@@ -997,7 +997,8 @@ body.player-expanded{overflow:hidden}
             return;
           }
           if (status === 401 || status === 403) {
-            settingsMessage('Camera settings require authorization. Sign in again to continue.');
+            settingsMessage(edit ? 'Save unconfirmed. Sign in again and read the current setting before retrying.'
+              : 'Camera settings require authorization. Sign in again to continue.');
             return;
           }
           if (!snapshot) throw new Error();
@@ -1363,6 +1364,10 @@ body.player-expanded{overflow:hidden}
             }
             if (response.status === 409) {
               feedback.textContent = 'Another camera command is running. Try again when it finishes.';
+              return;
+            }
+            if (response.status === 401 || response.status === 403) {
+              feedback.textContent = 'Camera control unconfirmed. Sign in again and check the live view.';
               return;
             }
             if (!response.ok) throw new Error();

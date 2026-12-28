@@ -591,6 +591,8 @@ class Portal(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError):
             self.send_error(400)
             return
+        if self.expires and self.expires <= time.time():
+            return self.send_error(403)
         if self.path == '/api/settings':
             if not valid_setting_request(action):
                 return self.send_error(400)
@@ -617,16 +619,20 @@ class Portal(BaseHTTPRequestHandler):
                 upstream = conn.getresponse().status
             finally:
                 conn.close()
+            if self.expires and self.expires <= time.time():
+                return self.send_error(403)
             status = upstream if upstream in (accepted, 409, 503) else 502
             self.send_response(status)
             self.send_header('Cache-Control', 'no-store')
             self.end_headers()
         except (OSError, http.client.HTTPException):
-            self.send_error(502)
+            self.send_error(403 if self.expires and self.expires <= time.time() else 502)
         finally:
             self.server.control_lock.release()
 
     def forward_settings(self, edit=None):
+        if self.expires and self.expires <= time.time():
+            return self.send_error(403)
         locked = edit is not None
         if locked and not self.server.control_lock.acquire(blocking=False):
             return self.send_error(409)
@@ -641,8 +647,8 @@ class Portal(BaseHTTPRequestHandler):
             else:
                 conn.request('GET', '/settings')
             upstream = conn.getresponse()
-            if not locked and self.expires and self.expires <= time.time():
-                return self.deny()
+            if self.expires and self.expires <= time.time():
+                return self.send_error(403)
             if upstream.status != 200:
                 if not locked:
                     self.send_response(204)
@@ -659,8 +665,8 @@ class Portal(BaseHTTPRequestHandler):
             if edit and any(snapshot['values'].get(name) is not False for name in edit.get('disable', ())):
                 raise ValueError('Camera readback did not confirm the tracking prerequisites')
             body = json.dumps(snapshot).encode()
-            if not locked and self.expires and self.expires <= time.time():
-                return self.deny()
+            if self.expires and self.expires <= time.time():
+                return self.send_error(403)
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Cache-Control', 'no-store')
@@ -668,7 +674,7 @@ class Portal(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         except (http.client.HTTPException, OSError, ValueError):
-            self.send_error(502)
+            self.send_error(403 if self.expires and self.expires <= time.time() else 502)
         finally:
             conn.close()
             if locked:

@@ -1212,6 +1212,9 @@ class WebViews(unittest.TestCase):
                             if lost_reply == 'disconnect':
                                 route.abort('connectionreset')
                                 return
+                            if lost_reply == 'expired':
+                                route.fulfill(status=403)
+                                return
                         else:
                             reads += 1
                             if lost_reply == 'timeout':
@@ -1295,6 +1298,19 @@ class WebViews(unittest.TestCase):
                     page.get_by_role('button', name='Read camera', exact=True).click()
                     watermark.wait_for()
                     self.assertFalse(watermark.is_checked())
+
+                    lost_reply = 'expired'
+                    before = (len(writes), reads)
+                    watermark.check()
+                    page.get_by_role('button', name='Save', exact=True).click()
+                    page.locator('#reported-at').get_by_text(
+                        'Save unconfirmed. Sign in again and read the current setting before retrying.').wait_for()
+                    self.assertEqual((len(writes), reads), (before[0] + 1, before[1]))
+                    lost_reply = None
+                    page.get_by_role('button', name='Read camera', exact=True).click()
+                    watermark.wait_for()
+                    self.assertTrue(watermark.is_checked())
+                    self.assertEqual((len(writes), reads), (before[0] + 1, before[1] + 1))
 
                     page.locator('[data-panel="ai"]').click()
                     page.get_by_text('Camera AI settings', exact=True).click()

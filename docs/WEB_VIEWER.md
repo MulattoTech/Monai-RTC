@@ -260,8 +260,11 @@ Run `./start_viewer.ps1 -Remote -RemoteControls` to enable pan, tilt, native
 camera resolution and supported settings after confirming that the Access application allows only
 approved identities. Each command requires a fresh Access assertion at the
 origin and the exact HTTPS origin. The portal forwards only explicit commands
-to the existing loopback bridge. Restart without `-RemoteControls` to return
-to viewing only.
+to the existing loopback bridge. If access expires while a command is in
+flight, the origin denies the response and the viewer marks the result
+unconfirmed. The camera may already have applied the command. Sign in again
+and read the camera's current state before retrying. Restart without
+`-RemoteControls` to return to viewing only.
 
 Test anonymous and unauthorized denial on the page, both MP4 paths and the
 control route. From outside the LAN, verify signed-in playback and a bounded

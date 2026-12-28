@@ -361,6 +361,72 @@ class OriginTests(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_remote_command_response_requires_current_access_session(self):
+        connection = http.client.HTTPConnection
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server:
+            server.access = Mock()
+            server.access.expiry.return_value = 150
+            server.access_controls = True
+            server.control_lock = threading.Lock()
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            headers = {'Host': REMOTE_HOST, 'Cf-Access-Jwt-Assertion': 'fixture',
+                       'Origin': 'https://' + REMOTE_HOST, 'X-Monai-Control': 'local',
+                       'Content-Type': 'application/json'}
+            clock = Mock()
+
+            def send(path, data):
+                client = connection('127.0.0.1', server.server_port, timeout=3)
+                try:
+                    client.request('POST', path, data, headers)
+                    reply = client.getresponse()
+                    return reply.status, reply.read()
+                finally:
+                    client.close()
+
+            try:
+                with patch('web_portal.time', clock), patch('web_portal.http.client.HTTPConnection') as bridge:
+                    backend = bridge.return_value.getresponse.return_value
+                    backend.status = 200
+                    settings = b'{"at":"2026-01-01T00:00:00Z","values":{"indicator":true}}'
+                    edit = '{"field":"indicator","expected":false,"value":true}'
+
+                    def delayed_read(_):
+                        clock.time.return_value = 150
+                        return settings
+
+                    for data in (edit, '{}'):
+                        clock.time.return_value = 100
+                        backend.read.side_effect = delayed_read
+                        sends_before = bridge.return_value.request.call_count
+                        status, body = send('/api/settings', data)
+                        self.assertEqual(status, 403)
+                        self.assertNotIn(b'indicator', body)
+                        self.assertEqual(send('/api/settings', data)[0], 403)
+                        self.assertEqual(bridge.return_value.request.call_count, sends_before + 1)
+
+                    backend.status = 204
+
+                    def delayed_ack():
+                        clock.time.return_value = 150
+                        return backend
+
+                    clock.time.return_value = 100
+                    bridge.return_value.getresponse.side_effect = delayed_ack
+                    sends_before = bridge.return_value.request.call_count
+                    self.assertEqual(send('/api/control', '"left"')[0], 403)
+                    self.assertEqual(bridge.return_value.request.call_count, sends_before + 1)
+
+                    clock.time.return_value = 100
+                    bridge.return_value.getresponse.side_effect = None
+                    backend.status = 200
+                    backend.read.side_effect = None
+                    backend.read.return_value = settings
+                    status, body = send('/api/settings', '{}')
+                    self.assertEqual(status, 200)
+                    self.assertIn(b'indicator', body)
+            finally:
+                server.shutdown()
+
     @unittest.skipUnless(jwt, 'Install optional Access requirements')
     def test_signed_access_assertions(self):
         access = Access('example', 'a' * 64)
