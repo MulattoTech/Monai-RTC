@@ -558,6 +558,33 @@ func TestLiveSettingsReadCompareAndVerify(t *testing.T) {
 	}
 }
 
+func TestInfraredModesKeepStatusLightAndOtherSettingsIndependent(t *testing.T) {
+	device := &fakeLiveDevice{raw: []byte(`{"dps":{"108":"0","101":false,"105":false,"245":true}}`)}
+	s := &cameraSettings{}
+	s.bind(device)
+	previous := "0"
+	for i, mode := range []string{"1", "2", "0"} {
+		body, _ := json.Marshal(map[string]any{"field": "night", "expected": previous, "value": mode})
+		status, _ := testSettingsCall(s, "/settings", string(body), "")
+		if status != 200 || device.writes != i+1 || device.queryCount != 2*(i+1) {
+			t.Fatalf("infrared mode %s was not verified: status %d, writes %d, reads %d",
+				mode, status, device.writes, device.queryCount)
+		}
+		points := parsePoints(device.raw).values()
+		if points["night"] != mode || points["indicator"] != false || points["privacy"] != false ||
+			points["detectionOverlay"] != true {
+			t.Fatalf("infrared mode %s changed another setting", mode)
+		}
+		previous = mode
+	}
+	s.bind(nil)
+	s.bind(device)
+	status, reply := testSettingsCall(s, "/settings", "{}", "")
+	if status != 200 || !strings.Contains(reply, `"night":"0"`) || device.writes != 3 {
+		t.Fatal("restored infrared mode was not read back after rebinding")
+	}
+}
+
 func TestLiveSettingsAckIsNotReadback(t *testing.T) {
 	d := &fakeLiveDevice{raw: []byte(`{"dps":{"160":31}}`), ignore: true}
 	s := &cameraSettings{}

@@ -1727,7 +1727,8 @@ class WebViews(unittest.TestCase):
                     serve_ready_camera(page)
                     page.route('**/api/detections', lambda route: route.fulfill(
                         json={'online': False, 'ttl': 0, 'boxes': []}))
-                    reported = {'watermark': False, 'volume': 31, 'fenceSensitivity': 2, 'trackingTarget': 2,
+                    reported = {'watermark': False, 'night': '0', 'indicator': False,
+                                'volume': 31, 'fenceSensitivity': 2, 'trackingTarget': 2,
                                 'covered': True, 'missing': False, 'faceMode': 0, 'sleepDetection': False,
                                 'fenceEnabled': True,
                                 'sootheWindow': {'start': '19:00', 'end': '07:00'}}
@@ -1774,6 +1775,9 @@ class WebViews(unittest.TestCase):
                                        'fencePolygon': [1200, 1000, 7700, 3000, 10000, 9200, 800, 8000]},
                             'fields': {
                                 'watermark': {'label': 'Timestamp watermark', 'type': 'boolean', 'editable': True},
+                                'night': {'label': 'Infrared night vision', 'type': 'choice', 'editable': True,
+                                          'choices': {'0': 'Automatic', '1': 'Off', '2': 'On'}},
+                                'indicator': {'label': 'Status light', 'type': 'boolean', 'editable': True},
                                 'volume': {'label': 'Camera speaker volume', 'type': 'number', 'min': 0,
                                            'max': 100, 'editable': True},
                                 'privacy': {'label': 'Privacy mode', 'type': 'boolean', 'editable': False},
@@ -1878,6 +1882,17 @@ class WebViews(unittest.TestCase):
                     self.assertEqual(writes[-1], {'field': 'volume', 'expected': 31, 'value': 0})
                     self.assertEqual(page.locator('#camera-video').evaluate('video => [video.muted, video.volume]'),
                                      listener_before)
+
+                    night = page.get_by_role('combobox', name='Infrared night vision')
+                    self.assertEqual(night.locator('option').all_text_contents(), ['Automatic', 'Off', 'On'])
+                    save_night = page.locator('#setting-night + dd').get_by_role('button', name='Save')
+                    for previous, mode in [('0', '2'), ('2', '1'), ('1', '0')]:
+                        night.select_option(mode)
+                        save_night.click()
+                        page.locator('#reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
+                        self.assertEqual(night.input_value(), mode)
+                        self.assertEqual(writes[-1], {'field': 'night', 'expected': previous, 'value': mode})
+                        self.assertFalse(page.get_by_role('checkbox', name='Status light').is_checked())
 
                     page.locator('[data-panel="ai"]').click()
                     page.get_by_text('Camera AI settings', exact=True).click()

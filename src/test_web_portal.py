@@ -197,6 +197,19 @@ class PortalTests(unittest.TestCase):
             'field': 'rotate', 'expected': False, 'value': True, 'disable': ['covered'],
         }))
 
+    def test_only_reported_infrared_and_status_light_controls_are_exposed(self):
+        snapshot = filter_snapshot(json.dumps({
+            'at': '2026-12-28T00:00:00Z', 'connected': True,
+            'values': {'night': '0', 'indicator': False, 'whiteLight': True},
+            'editable': ['night', 'indicator', 'whiteLight'],
+        }))
+        self.assertEqual(snapshot['fields']['night']['choices'], {'0': 'Automatic', '1': 'Off', '2': 'On'})
+        self.assertTrue(snapshot['fields']['indicator']['editable'])
+        self.assertNotIn('whiteLight', snapshot['fields'])
+        self.assertFalse(valid_setting_request({'field': 'whiteLight', 'expected': False, 'value': True}))
+        self.assertFalse(valid_setting_request({'field': 'night', 'expected': '0', 'value': '3'}))
+        self.assertFalse(valid_setting_request({'field': 'night', 'expected': '0', 'value': 1}))
+
     def test_camera_speaker_volume_accepts_native_integer_range(self):
         change = {'field': 'volume', 'expected': 30}
         for value in (0, 100):
