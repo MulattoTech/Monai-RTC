@@ -579,6 +579,17 @@ class WebViews(unittest.TestCase):
                     page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.2")
                     self.assertEqual(page.locator('#status').text_content(), 'LIVE')
                     self.assertEqual(page.evaluate('window.readerAttempts'), 1)
+                    page.locator('#camera-video').evaluate('video => video.pause()')
+                    page.get_by_text('Tap play to resume.').wait_for()
+                    ready = False
+                    page.get_by_text('The bridge is waiting for the camera.', exact=False).wait_for()
+                    self.assertTrue(page.locator('#camera-video').evaluate(
+                        'video => video.srcObject === null && !video.hasAttribute("src")'))
+                    self.assertEqual(page.evaluate('window.readerAttempts'), 1)
+                    ready = True
+                    page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.2")
+                    self.assertEqual(page.locator('#status').text_content(), 'LIVE')
+                    self.assertEqual(page.evaluate('window.readerAttempts'), 2)
             finally:
                 server.shutdown()
 
