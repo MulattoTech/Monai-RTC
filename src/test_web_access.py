@@ -217,8 +217,13 @@ class OriginTests(unittest.TestCase):
                 self.assertEqual(request('/api/control', 'POST')[0], 403)
                 self.assertEqual(request('/OtherCamera/whep', 'POST')[0], 403)
                 self.assertEqual(request('/MonaiBabyCameraBrowser/whep', 'POST', Origin='https://foreign.invalid')[0], 403)
+                server.lan_hostname = 'monai-camera.home.arpa'
+                home = {'Host': f'monai-camera.home.arpa:{server.server_port}'}
+                self.assertEqual(request(**home)[0], 200)
+                self.assertEqual(request('/api/control', 'POST', **home)[0], 403)
+                self.assertEqual(request(Host=f'other.home.arpa:{server.server_port}')[0], 403)
                 server.lan_network = ipaddress.IPv4Network('192.168.1.0/24')
-                self.assertEqual(request()[0], 403)
+                self.assertEqual(request(**home)[0], 403)
             finally:
                 server.shutdown()
 

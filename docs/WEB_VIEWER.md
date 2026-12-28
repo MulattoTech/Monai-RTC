@@ -94,6 +94,14 @@ environment, then set lanHostname to a single .local hostname and lanAdvertise
 to true. The address and the configured hostname are accepted on the same
 port. Use the numeric LAN URL on clients that cannot resolve .local names.
 
+If your router or local DNS server offers a home DNS zone, add a record such
+as `monai-camera.home.arpa` pointing to the viewer PC. Set `lanHostname` to
+that exact name and `lanAdvertise` to false, then open
+`http://monai-camera.home.arpa:8767/camera.html` on clients that use your
+home DNS server. A DHCP reservation for the viewer PC or a DNS record updated
+by the router keeps the name usable after a lease change. The LAN page remains
+view-only.
+
     %LOCALAPPDATA%\Monai-RTC\viewer-env\Scripts\python.exe -m pip install zeroconf==0.154.1
 
 With automatic addressing enabled, the scheduled LAN viewer also checks for a

@@ -35,7 +35,7 @@ LIVE_CLIP_PATH = re.compile(rf'/clip/({BROWSER_VARIANT})\.mp4')
 LIVE_CLIP_LIMIT = 16 << 20
 REMOTE_HOST = 'babycam.m-techlabs.com'
 LAN_RANGES = tuple(map(ipaddress.IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
-LAN_HOSTNAME = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.local)?')
+LAN_HOSTNAME = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.local|\.home\.arpa)?')
 VIEWER_PATHS = frozenset((
     '/camera.html', '/icon-192.png', '/icon-512.png', '/manifest.json',
     '/reader.js', '/buffered.js', '/detections.js', '/recording.js', '/viewer-sw.js', '/api/stream-state',
@@ -915,7 +915,7 @@ def main(argv=None, *, poll_lan_address=None):
     if args.lan_webrtc and args.lan_address is None:
         parser.error('LAN WebRTC requires a dedicated LAN viewer.')
     if args.lan_hostname is not None and not LAN_HOSTNAME.fullmatch(args.lan_hostname):
-        parser.error('LAN hostname must be a local computer name or a single .local name.')
+        parser.error('LAN hostname must be a single computer name, .local name, or .home.arpa name.')
     if args.lan_address is not None or args.lan_network is not None or args.lan_hostname is not None:
         if (args.lan_address is None or args.lan_network is None
                 or not any(args.lan_network.subnet_of(block) for block in LAN_RANGES)

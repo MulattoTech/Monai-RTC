@@ -106,7 +106,7 @@ def main():
         if ipaddress.IPv4Address(args[3]) not in network or not any(network.subnet_of(block) for block in LAN_RANGES):
             raise ValueError('The LAN address must belong to the configured private subnet.')
         if '--lan-hostname' in args and not LAN_HOSTNAME.fullmatch(args[args.index('--lan-hostname')+1]):
-            raise ValueError('The LAN hostname is not a local or .local computer name.')
+            raise ValueError('The LAN hostname must be a single computer name, .local name, or .home.arpa name.')
         if '--lan-advertise' in args:
             import zeroconf  # Validate the optional dependency before creating tasks.
     if options.mode == 'remote':

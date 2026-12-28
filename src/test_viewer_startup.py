@@ -15,6 +15,19 @@ startup = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'deploy/windo
 
 
 class LanStartup(unittest.TestCase):
+    def test_home_dns_name_is_explicit_and_not_advertised_over_mdns(self):
+        config = {'lanNetwork': '192.168.1.0/24', 'lanAddress': '192.168.1.243',
+                  'lanHostname': 'Monai-Camera.Home.Arpa'}
+        args = startup['viewer_args']('lan', Path('.'), config=config)
+        name = args[args.index('--lan-hostname') + 1]
+        self.assertEqual(name, 'monai-camera.home.arpa')
+        self.assertIsNotNone(web_portal.LAN_HOSTNAME.fullmatch(name))
+        self.assertIsNone(web_portal.LAN_HOSTNAME.fullmatch('monai-camera.example.com'))
+        self.assertIsNone(web_portal.LAN_HOSTNAME.fullmatch(name + '.example.com'))
+        self.assertNotIn('--lan-advertise', args)
+        with self.assertRaisesRegex(ValueError, 'requires a .local hostname'):
+            startup['viewer_args']('lan', Path('.'), config=config | {'lanAdvertise': True})
+
     def test_automatic_start_waits_for_an_address_from_the_home_subnet(self):
         args = startup['viewer_args']
         network = '192.168.1.0/24'
