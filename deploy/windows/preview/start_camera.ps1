@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 $fromProfile = $PSCmdlet.ParameterSetName -eq 'Profile'
 if ($fromProfile) {
     $profilePath = Join-Path $PSScriptRoot 'camera-settings.json'
-    if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) { throw 'Run .\setup_camera.ps1 with your camera settings first.' }
+    if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) { throw 'Run .\setup_camera.ps1 to find or enter your camera address and set up the profile.' }
     try {
         $settings = Get-Content -LiteralPath $profilePath -Raw | ConvertFrom-Json
     } catch {

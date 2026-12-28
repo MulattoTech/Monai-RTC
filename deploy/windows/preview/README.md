@@ -27,15 +27,28 @@ Setup downloads pinned Windows builds of Python, MediaMTX and FFmpeg, verifies t
 
 If Windows PowerShell reports an execution-policy error, use `Get-ExecutionPolicy -List` to identify the applicable policy. Under `RemoteSigned`, an extraction tool may leave an Internet zone marker on a script. If you trust the download source, verified the ZIP and reviewed the blocked script, you can remove the marker from that specific file, for example `Unblock-File -LiteralPath .\setup_runtime.ps1`. If your policy requires signed scripts or disables scripts, use an administrator-approved installation. [Microsoft guidance on execution policies](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
 
-If you know the paired camera's hardware address, find its current IP before
-entering credentials. Replace the example MAC address and compare the result
-with the camera or router device entry.
+On first use, run guided camera setup.
+
+```powershell
+.\setup_camera.ps1
+```
+
+Enter the camera's MAC address from its label or your router if you know it.
+Setup looks for its current IP. If there is no single match or you leave
+the MAC blank, enter the address from your router's client list. Confirm
+the selected device and address before entering credentials.
+
+Setup also asks for your paired camera's device ID, P2P skill and account UID.
+Obtain those values, the LAN key and the media password through your authorized
+camera provisioning source. The LAN key and media password use separate hidden
+prompts. Address lookup can run before you have the credentials:
 
 ```powershell
 .\setup_camera.ps1 -DiscoverAddress -CameraMacAddress '02:00:00:00:00:01'
 ```
 
-Obtain your paired camera's device ID, P2P skill, account UID, LAN key, and media password through the authorized provisioning method available to you. Replace the illustrative values below and enter the LAN key and media password at the hidden prompts.
+For scripted setup, specify the non-secret profile values explicitly.
+Replace these illustrative values with the ones for your camera.
 
 ```powershell
 .\setup_camera.ps1 -CameraIP '192.0.2.10' -DeviceID 'camera-device-id' -AccountUID 'camera-account-uid' -P2PSkill 123

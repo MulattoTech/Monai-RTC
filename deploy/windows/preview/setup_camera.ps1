@@ -1,5 +1,6 @@
-[CmdletBinding(DefaultParameterSetName = 'Credentials')]
+[CmdletBinding(DefaultParameterSetName = 'Guided')]
 param(
+    [Parameter(ParameterSetName = 'Guided')][switch]$Guided,
     [Parameter(Mandatory, ParameterSetName = 'Credentials')]
     [Parameter(Mandatory, ParameterSetName = 'Address')]
     [Parameter(Mandatory, ParameterSetName = 'HardwareAddress')]
@@ -33,6 +34,55 @@ if ($DiscoverAddress) {
 }
 $bridge = Join-Path $PSScriptRoot 'bridge/tuya-ipc-terminal/tuya-ipc-terminal.exe'
 $profilePath = Join-Path $PSScriptRoot 'camera-settings.json'
+$privateIPv4 = '^(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)'
+$creating = $PSCmdlet.ParameterSetName -eq 'Guided'
+if ($creating) {
+    if (Test-Path -LiteralPath $profilePath) {
+        throw 'A camera profile already exists. Use start_camera.ps1 or run explicit camera setup with the updated values.'
+    }
+
+    $location = @{}
+    $mac = (Read-Host 'Camera MAC from the label or router (Enter to use an IP address)').Trim()
+    if ($mac) {
+        try {
+            $found = & "$PSScriptRoot\scripts\find_camera_address.ps1" -MacAddress $mac -ProbeLocalSubnet
+            $candidate = [ipaddress]$found
+            if ($candidate.IPAddressToString -notmatch $privateIPv4) { throw 'Camera address is outside the private LAN.' }
+            $location = @{ CameraMacAddress = $mac; CameraIPHint = $candidate }
+        } catch {
+            Write-Host 'No single address could be confirmed for that MAC. Enter the current IP from your router.'
+        }
+    }
+    if ($location.Count -eq 0) {
+        $manual = (Read-Host 'Camera IPv4 address').Trim()
+        $ip = $null
+        if (-not [ipaddress]::TryParse($manual, [ref]$ip) -or
+            $ip.IPAddressToString -ne $manual -or $manual -notmatch $privateIPv4) {
+            throw 'Enter the paired camera private IPv4 address.'
+        }
+        $location = @{ CameraIP = $ip }
+    }
+
+    Write-Host 'Use the device ID, account UID and P2P skill from your authorized camera provisioning source.'
+    $device = (Read-Host 'Camera device ID').Trim()
+    $account = (Read-Host 'Camera account UID').Trim()
+    $skillText = (Read-Host 'Camera P2P skill').Trim()
+    $confirmedSkill = 0
+    if (-not $device -or -not $account -or -not [int]::TryParse($skillText, [ref]$confirmedSkill) -or $confirmedSkill -lt 1) {
+        throw 'A device ID, account UID and positive camera P2P skill are required.'
+    }
+    $selectedAddress = if ($location.CameraIPHint) { $location.CameraIPHint } else { $location.CameraIP }
+    if ((Read-Host "Set up device $device at ${selectedAddress}? [y/N]").Trim() -notmatch '^(y|yes)$') {
+        Write-Host 'Camera setup canceled.'
+        return
+    }
+    $DeviceID = $device
+    $AccountUID = $account
+    $P2PSkill = $confirmedSkill
+    $CameraIP = $location.CameraIP
+    $CameraMacAddress = $location.CameraMacAddress
+    $CameraIPHint = $location.CameraIPHint
+}
 $saveProfile = $PSCmdlet.ParameterSetName -ne 'Credentials'
 $importing = $PSCmdlet.ParameterSetName -eq 'Import'
 if ($importing) {
@@ -74,10 +124,10 @@ if ($importing) {
 if ($CameraIP -and $CameraIP.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) {
     throw 'Enter the paired camera IPv4 address.'
 }
-if ($CameraIPHint -and $CameraIPHint.IPAddressToString -notmatch '^(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)') {
+if ($CameraIPHint -and $CameraIPHint.IPAddressToString -notmatch $privateIPv4) {
     throw 'The camera IP hint must be a private IPv4 address.'
 }
-if (($importing -and $addressField -eq 'cameraMacAddress') -or $PSCmdlet.ParameterSetName -eq 'HardwareAddress') {
+if ($CameraMacAddress -or ($importing -and $addressField -eq 'cameraMacAddress') -or $PSCmdlet.ParameterSetName -eq 'HardwareAddress') {
     if ($CameraMacAddress -notmatch '^(?:[0-9A-Fa-f]{12}|(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}|(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})$') {
         throw 'Enter the paired camera MAC address.'
     }
@@ -108,7 +158,7 @@ try {
                 if ($CameraIPHint) { $settings['cameraIpHint'] = $CameraIPHint.IPAddressToString }
             }
             $settings | ConvertTo-Json | Set-Content -LiteralPath $pending -Encoding UTF8
-            if (-not $importing -and [IO.File]::Exists($profilePath)) { [IO.File]::Replace($pending, $profilePath, [NullString]::Value) }
+            if (-not $creating -and -not $importing -and [IO.File]::Exists($profilePath)) { [IO.File]::Replace($pending, $profilePath, [NullString]::Value) }
             else { [IO.File]::Move($pending, $profilePath) }
             Write-Host 'Camera settings saved. Run .\start_camera.ps1 to reuse this profile.'
         } finally {
