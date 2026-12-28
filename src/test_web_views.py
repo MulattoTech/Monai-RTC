@@ -1463,8 +1463,34 @@ class WebViews(unittest.TestCase):
                 page.on('pageerror', lambda error: errors.append(error.message))
                 serve_ready_camera(page)
                 boxes = [[1000, 2000, 3000, 5000]]
+                people = [[2000, 2400, 4200, 5800]]
                 page.route('**/api/detections', lambda route: route.fulfill(
-                    json={'online': True, 'ttl': 450, 'boxes': boxes, 'people': [[2000, 2400, 4200, 5800]]}))
+                    json={'online': True, 'ttl': 450, 'boxes': boxes, 'people': people}))
+                page.route('**/buffered.js', lambda route: route.fulfill(
+                    content_type='text/javascript', body="""
+                    window.MonaiBufferedPlayback = video => {
+                      const reader = new MediaMTXWebRTCReader({onTrack: event => {
+                        video.srcObject = event.streams[0];
+                        video.play();
+                      }});
+                      return () => reader.close();
+                    };
+                """))
+                page.add_init_script("""
+                    const frameCallback = HTMLVideoElement.prototype.requestVideoFrameCallback;
+                    HTMLVideoElement.prototype.requestVideoFrameCallback = function(callback) {
+                      return frameCallback.call(this, (now, frame) => {
+                        callback(now, {mediaTime: Math.round(frame.mediaTime * 50) / 50});
+                      });
+                    };
+                """)
+
+                def timed_frames(route):
+                    position = int(route.request.url.rsplit('=', 1)[1])
+                    moments = range(max(0, (position - 200) // 20 * 20), position + 2000, 20)
+                    route.fulfill(json={'frames': [[tick, boxes, people] for tick in moments], 'latest': position + 2000})
+
+                page.route('**/api/frames/**', timed_frames)
                 page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
                 page.locator('.baby-outline').first.wait_for()
                 page.locator('#listen-level').fill('37')
@@ -1495,7 +1521,11 @@ class WebViews(unittest.TestCase):
                     page.set_viewport_size({'width': width, 'height': height})
                     self.assertTrue(page.evaluate('document.documentElement.scrollWidth === innerWidth'))
                 page.locator('[data-panel="ai"]').click()
+                self.assertEqual(page.locator('#transport').input_value(), 'rtc')
                 page.locator('#follow').check()
+                page.wait_for_function("Boolean(document.querySelector('video').dataset.view)", timeout=3000)
+                self.assertEqual(page.locator('#transport').input_value(), 'http')
+                self.assertIsNone(page.evaluate("localStorage.getItem('monai-delivery')"))
                 zoom = "document.querySelector('#zoom-btn').innerText"
                 page.wait_for_function(zoom + ".includes('2×')")
                 page.locator('[data-panel="view"]').click()
@@ -1526,6 +1556,13 @@ class WebViews(unittest.TestCase):
                 page.mouse.down()
                 page.mouse.move(x + 32, y + 24, steps=4)
                 page.mouse.up()
+                self.assertFalse(page.locator('#follow').is_checked())
+                page.locator('[data-panel="ai"]').click()
+                page.locator('#follow').check()
+                page.wait_for_function(zoom + ".includes('2×')")
+                page.locator('[data-panel="view"]').click()
+                page.locator('#transport').select_option('rtc')
+                page.wait_for_function(zoom + ".includes('1×')")
                 self.assertFalse(page.locator('#follow').is_checked())
                 page.locator('#closeup').click()
                 page.once('dialog', lambda dialog: dialog.accept('Crib'))

@@ -366,6 +366,7 @@ body.player-expanded{overflow:hidden}
     video.addEventListener('resize', () => positionVideo());
     const follow = document.querySelector('#follow');
     const followStatus = document.querySelector('#follow-status');
+    const timedMetadata = document.documentElement.hasAttribute('data-timed');
     const boxToggle = document.querySelector('#show-baby');
     const personToggle = document.querySelector('#show-person');
     const wide = document.querySelector('#wide');
@@ -387,8 +388,10 @@ body.player-expanded{overflow:hidden}
     }
     function manual() {
       follow.checked = false;
-      followStatus.textContent = follow.disabled ? 'Detection data is unavailable in this playback mode.' : '';
+      followStatus.textContent = follow.disabled ? 'Center on baby requires synchronized detection data.' : '';
     }
+    follow.disabled = !timedMetadata;
+    if (follow.disabled) manual();
     wide.onclick = () => { manual(); frameView(1); };
     closeup.onclick = () => { manual(); frameView(2); };
     zoomButton.addEventListener('click', () => {
@@ -399,9 +402,13 @@ body.player-expanded{overflow:hidden}
     follow.onchange = () => {
       frameView(1);
       followStatus.textContent = follow.checked ? 'Waiting for one baby in view…' : '';
+      if (follow.checked && transport.value !== 'http') {
+        transport.value = 'http';
+        reloadStream(false, 'Switching to synchronized playback…');
+      }
     };
     video.addEventListener('monai-boxes', event => {
-      if (!follow.checked) return;
+      if (!follow.checked || !video.dataset.view) return;
       const boxes = event.detail;
       const target = boxes[0];
       // One frame can repeat the same placement in more than one metadata record.
@@ -592,6 +599,10 @@ body.player-expanded{overflow:hidden}
       const saved = readPlaybackPreference('monai-delivery');
       if (saved === 'http' || (lanView && saved !== 'rtc')) transport.value = 'http';
       transport.addEventListener('change', () => {
+        if (transport.value === 'rtc' && follow.checked) {
+          manual();
+          frameView(1);
+        }
         savePlaybackPreference('monai-delivery', transport.value);
         reloadStream();
       });
@@ -1545,13 +1556,12 @@ body.player-expanded{overflow:hidden}
         if (ready === true) cameraFeedReturned();
         if (timedFailures >= 2) plainHttp = true;
       }
-      const timed = buffered && !plainHttp && document.documentElement.hasAttribute('data-timed');
+      const timed = buffered && !plainHttp && timedMetadata;
       const withoutBoxes = buffered && !timed;
       boxToggle.disabled = personToggle.disabled = withoutBoxes;
-      follow.disabled = withoutBoxes;
-      follow.parentElement.hidden = withoutBoxes;
-      if (withoutBoxes && follow.checked) frameView(1);
-      if (withoutBoxes || !follow.checked) manual();
+      follow.disabled = !timedMetadata || withoutBoxes;
+      if (!timed && follow.checked) frameView(1);
+      if (!timed || !follow.checked) manual();
       document.getElementById('record-btn').hidden = buffered && !video.captureStream;
       boxToggle.parentElement.hidden = personToggle.parentElement.hidden = withoutBoxes;
       if (buffered) {
