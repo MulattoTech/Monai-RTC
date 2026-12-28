@@ -55,7 +55,7 @@ h1{font:600 clamp(30px,3vw,42px)/1.2 "Segoe UI Variable Display","Segoe UI",sans
 .camera-plane[data-zoom]{cursor:grab}
 .camera-plane[data-zoom] video{pointer-events:none}
 .camera-plane[data-zoom]:active{cursor:grabbing}
-.fence-drawing{position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);cursor:crosshair;touch-action:none}
+.fence-drawing{position:absolute;z-index:2;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
 #fence-tools{padding:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #fence-tools p{flex-basis:100%;margin:0}
 .toolbar{padding:13px 15px;justify-content:space-between;gap:4px}
@@ -640,17 +640,19 @@ body.player-expanded{overflow:hidden}
       const fenceSave = document.querySelector('#fence-save');
       const svgNamespace = 'http://www.w3.org/2000/svg';
       const fenceDrawing = document.createElementNS(svgNamespace, 'svg');
-      fenceDrawing.setAttribute('viewBox', '0 0 10000 10000');
-      fenceDrawing.setAttribute('preserveAspectRatio', 'none');
+      fenceDrawing.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+      const fenceLayer = document.createElementNS(svgNamespace, 'g');
+      fenceDrawing.append(fenceLayer);
       fenceDrawing.setAttribute('aria-hidden', 'true');
       fenceDrawing.classList.add('fence-drawing');
       const fenceUndo = document.querySelector('#fence-undo');
       const fenceClear = document.querySelector('#fence-clear');
       function alignFenceDrawing() {
         if (!fenceDraft || !video.videoWidth || !video.videoHeight) return;
-        const scale = Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
-        fenceDrawing.style.width = video.videoWidth * scale + 'px';
-        fenceDrawing.style.height = video.videoHeight * scale + 'px';
+        // SVG fits the source aspect ratio in the same viewport as the video.
+        // Its transform maps camera coordinates without caching layout dimensions.
+        fenceDrawing.setAttribute('viewBox', '0 0 ' + video.videoWidth + ' ' + video.videoHeight);
+        fenceLayer.setAttribute('transform', 'scale(' + video.videoWidth / 10000 + ' ' + video.videoHeight / 10000 + ')');
       }
       function closeFenceDrawing(restore = false) {
         if (!fenceDraft) return;
@@ -661,7 +663,7 @@ body.player-expanded{overflow:hidden}
       }
       function renderFenceDraft() {
         const {original, points} = fenceDraft;
-        fenceDrawing.replaceChildren();
+        fenceLayer.replaceChildren();
         const outline = document.createElementNS(svgNamespace, points.length >= 6 ? 'polygon' : 'polyline');
         const pairs = [];
         let area = 0;
@@ -675,14 +677,14 @@ body.player-expanded{overflow:hidden}
         outline.setAttribute('stroke', '#ffd183');
         outline.setAttribute('stroke-width', '2');
         outline.setAttribute('vector-effect', 'non-scaling-stroke');
-        fenceDrawing.append(outline);
+        fenceLayer.append(outline);
         for (let i = 0; i < points.length; i += 2) {
           const point = document.createElementNS(svgNamespace, 'circle');
           point.setAttribute('cx', points[i]);
           point.setAttribute('cy', points[i + 1]);
           point.setAttribute('r', '100');
           point.setAttribute('fill', '#ffd183');
-          fenceDrawing.append(point);
+          fenceLayer.append(point);
         }
         fenceInstructions.textContent = 'Tap the video to add 3–8 boundary points in order. ' + points.length / 2 + ' added.';
         fenceUndo.disabled = fenceClear.disabled = points.length === 0;
@@ -706,11 +708,11 @@ body.player-expanded{overflow:hidden}
       }
       fenceDrawing.addEventListener('click', event => {
         if (!fenceDraft || zoom !== 1 || fenceDraft.points.length >= 16) return;
-        const box = fenceDrawing.getBoundingClientRect();
-        const x = Math.round(10000 * (event.clientX - box.left) / box.width);
-        const y = Math.round(10000 * (event.clientY - box.top) / box.height);
-        if (x < 0 || y < 0 || x > 10000 || y > 10000) return;
-        fenceDraft.points.push(x, y);
+        const transform = fenceLayer.getScreenCTM();
+        if (!transform) return;
+        const {x, y} = new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse());
+        if (!(x >= 0 && y >= 0 && x <= 10000 && y <= 10000)) return;
+        fenceDraft.points.push(Math.round(x), Math.round(y));
         renderFenceDraft();
       });
       fenceUndo.onclick = () => { fenceDraft.points.splice(-2); renderFenceDraft(); };
@@ -722,7 +724,6 @@ body.player-expanded{overflow:hidden}
         if (!original.enabled && !window.confirm('Save this boundary and turn on virtual fence detection?')) return;
         readSettings({field:'fenceRegion', expected:original, value:{...original, points:[...points], enabled:true}});
       };
-      new ResizeObserver(alignFenceDrawing).observe(plane);
       video.addEventListener('resize', alignFenceDrawing);
       for (const event of ['monai-reset', 'waiting', 'pause', 'seeking', 'ended', 'error']) {
         video.addEventListener(event, () => closeFenceDrawing(event === 'pause'));

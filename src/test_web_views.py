@@ -1245,8 +1245,36 @@ class WebViews(unittest.TestCase):
                     for i, (x, y) in enumerate(requested):
                         if i == 2:
                             page.set_viewport_size({'width': 844, 'height': 390})
-                        box = drawing.bounding_box()
-                        drawing.click(position={'x': x * box['width'], 'y': y * box['height']})
+                        drawing.scroll_into_view_if_needed()
+                        position = drawing.evaluate("""(drawing, [x, y, resize]) => {
+                            const video = document.querySelector('#camera-video');
+                            if (resize) {
+                                drawing.parentElement.style.width = '100%';
+                                drawing.parentElement.style.height =
+                                    (video.clientWidth * video.videoHeight / video.videoWidth * 0.45) + 'px';
+                            }
+                            const box = video.getBoundingClientRect();
+                            const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight);
+                            const width = video.videoWidth * scale, height = video.videoHeight * scale;
+                            const clientX = box.left + (box.width - width) / 2 + x * width;
+                            const clientY = box.top + (box.height - height) / 2 + y * height;
+                            if (resize) {
+                                // Test after layout and before asynchronous resize observers run.
+                                drawing.dispatchEvent(new MouseEvent('click', {clientX, clientY, bubbles:true}));
+                            }
+                            return [clientX, clientY];
+                        }""", [x, y, i == 2])
+                        if i != 2:
+                            page.mouse.click(*position)
+                    render = drawing.locator('polygon')
+                    self.assertEqual(len(render.get_attribute('points').split()), 4)
+                    # The extra space beside the letterboxed picture isn't part of the boundary.
+                    outside = drawing.evaluate("""drawing => {
+                        const box = drawing.parentElement.getBoundingClientRect();
+                        return [box.left + 4, box.top + box.height / 2];
+                    }""")
+                    page.mouse.click(*outside)
+                    self.assertEqual(len(render.get_attribute('points').split()), 4)
                     self.assertEqual(writes, [])
                     page.once('dialog', lambda dialog: dialog.accept())
                     page.get_by_role('button', name='Save and turn on fence').click()
