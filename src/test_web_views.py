@@ -1132,12 +1132,12 @@ class WebViews(unittest.TestCase):
                     self.assertTrue(watermark.is_checked())
                     self.assertEqual(writes, [{'field': 'watermark', 'expected': False, 'value': True}])
                     reject = True
+                    before = (len(writes), reads)
                     watermark.uncheck()
                     page.get_by_role('button', name='Save', exact=True).click()
-                    page.locator('#reported-at').get_by_text('The camera setting changed', exact=False).wait_for()
-                    page.get_by_role('button', name='Read camera', exact=True).click()
-                    watermark.wait_for()
+                    page.locator('#reported-at').get_by_text('Save rejected. Current camera settings are shown.').wait_for(timeout=3000)
                     self.assertTrue(watermark.is_checked())
+                    self.assertEqual((len(writes), reads), (before[0] + 1, before[1] + 1))
                     reject = False
 
                     lost_reply = 'disconnect'
@@ -1170,6 +1170,16 @@ class WebViews(unittest.TestCase):
                     page.locator('#ai-reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
                     self.assertEqual(sensitivity.input_value(), '3')
                     self.assertEqual(writes[-1], {'field': 'fenceSensitivity', 'expected': 2, 'value': 3})
+                    reject = True
+                    before = (len(writes), reads)
+                    reported['fenceSensitivity'] = 1
+                    sensitivity.select_option('2')
+                    page.locator('#setting-fenceSensitivity + dd').get_by_role('button', name='Save', exact=True).click()
+                    page.locator('#ai-reported-at').get_by_text('Save rejected. Current camera settings are shown.').wait_for(timeout=3000)
+                    self.assertEqual(sensitivity.input_value(), '1')
+                    self.assertEqual(writes[-1], {'field': 'fenceSensitivity', 'expected': 3, 'value': 2})
+                    self.assertEqual((len(writes), reads), (before[0] + 1, before[1] + 1))
+                    reject = False
                     schedule = page.get_by_role('form', name='Soothing hours')
                     schedule.get_by_label('Start', exact=True).fill('20:00')
                     schedule.get_by_label('End', exact=True).fill('08:00')

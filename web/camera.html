@@ -775,8 +775,9 @@ body.player-expanded{overflow:hidden}
         }
       }
 
-      async function recoverSettings(edit, revision) {
-        settingsMessage('Save unconfirmed. Reading the camera again…');
+      async function recoverSettings(edit, revision, rejected = false) {
+        const outcome = rejected ? 'Save rejected.' : 'Save unconfirmed.';
+        settingsMessage(outcome + ' Reading the camera again…');
         try {
           // An empty request queries the active camera without issuing another write.
           const {snapshot} = await requestSettings();
@@ -784,11 +785,13 @@ body.player-expanded{overflow:hidden}
           if (snapshot?.values?.[edit.field] !== undefined) {
             renderSettings(snapshot);
             haveSettings = true;
-            settingsMessage('Save unconfirmed. Current camera settings are shown.');
+            settingsMessage(outcome + ' Current camera settings are shown.');
             return;
           }
         } catch {}
-        if (revision === settingsRevision) settingsMessage('The camera did not confirm the change. Read again to check its current value.');
+        if (revision === settingsRevision) {
+          settingsMessage(outcome + ' Read again to check its current value.');
+        }
       }
 
       async function readSettings(edit) {
@@ -803,7 +806,8 @@ body.player-expanded{overflow:hidden}
           const {status, snapshot} = await requestSettings(edit);
           if (revision !== settingsRevision) return;
           if (status === 409) {
-            settingsMessage('The camera setting changed or another command is running. Read the camera again.');
+            if (edit) await recoverSettings(edit, revision, true);
+            else settingsMessage('Another camera command is running. Read the camera again.');
             return;
           }
           if (status === 503 || status === 204) {
