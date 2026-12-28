@@ -34,7 +34,7 @@ On first use, run guided camera setup.
 ```
 
 Enter the camera's MAC address from its label or your router if you know it.
-Setup looks for its current IP. If there is no single match or you leave
+Setup looks for a single reachable private IPv4 match. If there is no match or you leave
 the MAC blank, enter the address from your router's client list. Confirm
 the selected device and address before entering credentials.
 
