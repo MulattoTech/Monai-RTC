@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -97,16 +99,30 @@ func run(address string) error {
 		return err
 	}
 	defer windows.CloseHandle(viewer)
-	if err := waitForHTTP(ctx, client, viewer, "viewer", "http://127.0.0.1:8765/api/stream-state"); err != nil {
+	const streamState = "http://127.0.0.1:8765/api/stream-state"
+	if err := waitForHTTP(ctx, client, viewer, "viewer", streamState); err != nil {
 		return err
 	}
 	fmt.Println("Preview listening at http://127.0.0.1:8765/camera.html. Press Ctrl+C to stop.")
+	lastStatus := ""
+	reportIngest := func() {
+		status := ingestStatus(ctx, client, streamState)
+		if status != lastStatus && ctx.Err() == nil {
+			fmt.Println(status)
+			lastStatus = status
+		}
+	}
+	reportIngest()
+	statusTicker := time.NewTicker(2 * time.Second)
+	defer statusTicker.Stop()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-statusTicker.C:
+			reportIngest()
 		case <-ticker.C:
 			for _, service := range []struct {
 				name string
@@ -118,6 +134,31 @@ func run(address string) error {
 			}
 		}
 	}
+}
+
+func ingestStatus(ctx context.Context, client *http.Client, url string) string {
+	const unknown = "Camera feed status unavailable."
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return unknown
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return unknown
+	}
+	defer response.Body.Close()
+	var state struct {
+		Ready *bool `json:"ready"`
+	}
+	if response.StatusCode != http.StatusOK ||
+		json.NewDecoder(io.LimitReader(response.Body, 256)).Decode(&state) != nil ||
+		state.Ready == nil {
+		return unknown
+	}
+	if *state.Ready {
+		return "Camera feed ready."
+	}
+	return "Waiting for the camera feed."
 }
 
 func checkPorts(ctx context.Context) error {

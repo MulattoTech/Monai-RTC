@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,6 +14,30 @@ import (
 
 	"golang.org/x/sys/windows"
 )
+
+func TestPreviewReportsViewerAndCameraReadinessSeparately(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		code int
+		want string
+	}{
+		{`{"ready":false}`, 200, "Waiting for the camera feed."},
+		{`{"ready":true}`, 200, "Camera feed ready."},
+		{`{"ready":null}`, 200, "Camera feed status unavailable."},
+		{`{"ready":"true"}`, 200, "Camera feed status unavailable."},
+		{`{"ready":true}`, 503, "Camera feed status unavailable."},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.code)
+			w.Write([]byte(tc.body))
+		}))
+		got := ingestStatus(context.Background(), server.Client(), server.URL)
+		server.Close()
+		if got != tc.want {
+			t.Fatalf("status %d, response %s: got %q, want %q", tc.code, tc.body, got, tc.want)
+		}
+	}
+}
 
 func TestPreviewPortProbeRejectsWildcardAndLoopbackListeners(t *testing.T) {
 	config := exclusiveListenConfig()

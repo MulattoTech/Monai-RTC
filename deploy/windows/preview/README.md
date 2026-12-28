@@ -60,6 +60,8 @@ To troubleshoot individual components, start each service in a separate PowerShe
 
 `start_camera.ps1 -CheckOnly` verifies the profile and confirms both vault entries without opening a camera connection.
 
+The launcher reports the camera feed separately from the viewer. **Camera feed ready** means MediaMTX reports an active camera stream. Check that video advances in the browser to confirm playback.
+
 ## Upgrade or remove the preview
 
 Verify and extract the newer ZIP to a fresh folder, then run its runtime setup. In that folder, import the previous release's profile under the same Windows account.
