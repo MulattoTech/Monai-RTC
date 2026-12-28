@@ -3,7 +3,9 @@ param(
     [ValidatePattern('^(?:[0-9A-Fa-f]{12}|(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}|(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})$')]
     [string]$MacAddress,
     [ipaddress]$CameraIPHint,
-    [switch]$ProbeLocalSubnet
+    [switch]$ProbeLocalSubnet,
+    [switch]$RequireReachable,
+    [switch]$Quiet
 )
 
 $privateIPv4 = '^(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)'
@@ -17,8 +19,9 @@ if ($CameraIPHint -and $CameraIPHint.IPAddressToString -notmatch $privateIPv4) {
 }
 
 function Find-CameraNeighbor($Network) {
+    $neighborStates = if ($RequireReachable) { 'Reachable', 'Permanent' } else { 'Reachable', 'Stale', 'Delay', 'Probe', 'Permanent' }
     try {
-        Get-NetNeighbor -AddressFamily IPv4 -State Reachable, Stale, Delay, Probe, Permanent -ErrorAction Stop |
+        Get-NetNeighbor -AddressFamily IPv4 -State $neighborStates -ErrorAction Stop |
             Where-Object {
                 if (($_.LinkLayerAddress -replace '[:-]') -ne $normalizedMac) { return $false }
                 if (-not $Network) { return $true }
@@ -99,7 +102,7 @@ if ($addresses.Count -eq 0 -and $CameraIPHint) {
 if ($addresses.Count -eq 0 -and $ProbeLocalSubnet) {
     $network = Find-PrivateSubnet
     if ($network) {
-        Write-Host 'Looking for the saved camera MAC on the local IPv4 network...'
+        if (-not $Quiet) { Write-Host 'Looking for the saved camera MAC on the local IPv4 network...' }
         Update-LocalNeighbors $network
         $addresses = @(Find-CameraNeighbor $network)
     }

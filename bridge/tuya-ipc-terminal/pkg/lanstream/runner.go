@@ -48,26 +48,28 @@ func stallTimeoutForClarity(clarity int) time.Duration {
 // Task / Issue: #1
 // Objective: Supply the inputs for an end-to-end local Tuya IPC stream.
 type Config struct {
-	settings        *cameraSettings
-	CameraIP        string
-	TCPPort         int
-	DeviceID        string
-	AccountUID      string
-	LocalKey        []byte
-	CameraPassword  string
-	NativeMQTT      *tuya.MQTTCredentials
-	MotoID          string
-	SubDeviceID     string
-	P2PSkill        int
-	StreamType      int
-	Clarity         int
-	SpeakerProbe    bool
-	RecordingMonth  time.Time
-	RecordingDays   func([]int)
-	TokenJSON       json.RawMessage
-	TCPTokenJSON    json.RawMessage
-	LogJSON         json.RawMessage
-	MediaMTXRTPAddr string
+	settings          *cameraSettings
+	nextAddressLookup time.Time
+	CameraIP          string
+	ResolveCameraIP   func(context.Context, string) (string, error)
+	TCPPort           int
+	DeviceID          string
+	AccountUID        string
+	LocalKey          []byte
+	CameraPassword    string
+	NativeMQTT        *tuya.MQTTCredentials
+	MotoID            string
+	SubDeviceID       string
+	P2PSkill          int
+	StreamType        int
+	Clarity           int
+	SpeakerProbe      bool
+	RecordingMonth    time.Time
+	RecordingDays     func([]int)
+	TokenJSON         json.RawMessage
+	TCPTokenJSON      json.RawMessage
+	LogJSON           json.RawMessage
+	MediaMTXRTPAddr   string
 }
 
 // [AI-CONTRIBUTION]
@@ -303,15 +305,38 @@ func buildLANOfferConfig(config Config, endpoint *lanmedia.Endpoint, stunURL str
 // Task / Issue: #4
 // Objective: Restart failed LAN stream attempts until the owner cancels the service context.
 func RunWithReconnect(ctx context.Context, config Config) error {
+	return runWithReconnect(ctx, &config, run)
+}
+
+func runWithReconnect(ctx context.Context, config *Config, attempt func(context.Context, Config, func()) error) error {
 	if err := config.validate(); err != nil {
 		return err
 	}
 	initial, maximum := reconnectBackoff()
+	failedStarts := 0
 	return retryUntilCancelled(ctx, initial, maximum, func() (bool, error) {
 		stable := false
-		err := run(ctx, config, func() { stable = true })
+		err := attempt(ctx, *config, func() { stable = true })
+		if stable {
+			failedStarts = 0
+		} else if failedStarts < 3 {
+			failedStarts++
+		}
 		return stable, err
 	}, func(err error, delay time.Duration) {
+		if config.ResolveCameraIP != nil && failedStarts == 3 && !time.Now().Before(config.nextAddressLookup) {
+			lookup, stop := context.WithTimeout(ctx, 13*time.Second)
+			address, lookupErr := config.ResolveCameraIP(lookup, config.CameraIP)
+			stop()
+			config.nextAddressLookup = time.Now().Add(30 * time.Second)
+			if ctx.Err() == nil && lookupErr == nil {
+				ip := net.ParseIP(address)
+				if ip.To4() != nil && ip.IsPrivate() && ip.String() != config.CameraIP {
+					config.CameraIP = ip.String()
+					log.Print("The saved camera moved to a new LAN address; reconnecting")
+				}
+			}
+		}
 		log.Printf("LAN camera stream stopped: %v; retrying in %s", err, delay)
 	})
 }

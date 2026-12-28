@@ -64,6 +64,12 @@ override, replacing the example with the camera's current address.
 
 When saving a MAC address, you can also supply `-CameraIPHint` with the camera's last known private IPv4 address. If the cache has no match, the launcher probes that one address and checks the cache again. It proceeds only if Windows reports exactly one address for the saved MAC.
 
+After repeated failed connections with a MAC-based profile, the bridge checks
+Windows for a reachable address for that MAC and, when possible, refreshes
+neighbors on the local subnet. If the camera moved, the bridge reconnects to
+the new address while the portal stays open. A saved IP or one-time IP override
+continues to use the supplied address.
+
 To save a corrected IP or switch to the camera's known MAC address, repeat the camera setup command with the new address and add `-UseSavedCredentials`. Use the same device ID, account UID and P2P skill. Setup checks both entries in Windows Credential Manager before saving the new profile, so you can keep the existing keys without entering them again.
 
 If you already have authorized Tuya cloud access to this specific camera, you

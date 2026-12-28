@@ -117,7 +117,7 @@ func RunControlled(ctx context.Context, config Config, address string) error {
 	for {
 		sessionCtx, cancel := context.WithCancel(ctx)
 		result := make(chan error, 1)
-		go func(c Config) { result <- RunWithReconnect(sessionCtx, c) }(config)
+		go func() { result <- runWithReconnect(sessionCtx, &config, run) }()
 		select {
 		case <-ctx.Done():
 			cancel()

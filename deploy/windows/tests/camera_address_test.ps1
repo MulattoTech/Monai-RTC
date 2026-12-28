@@ -12,7 +12,7 @@ function Get-NetNeighbor {
     if ($neighbors.Count -eq 0) {
         Write-Error 'No matching neighbors' -ErrorId 'CmdletizationQuery_NotFound'
     }
-    $neighbors
+    $neighbors | Where-Object { -not $_.State -or $_.State -in $State }
 }
 
 $probe = [pscustomobject]@{ Count = 0; Neighbors = @(); Targets = @() }
@@ -100,6 +100,16 @@ if ((& $lookup -MacAddress '020000000001' -ProbeLocalSubnet) -ne '192.168.5.4') 
 $expectedProbes = '192.168.5.1', '192.168.5.3', '192.168.5.4', '192.168.5.5', '192.168.5.6'
 if (($probe.Targets -join ',') -ne ($expectedProbes -join ',')) {
     throw "Unexpected probes for the selected on-link subnet: $($probe.Targets -join ',')."
+}
+
+$neighbors = @(
+    [pscustomobject]@{ LinkLayerAddress='02-00-00-00-00-01'; IPAddress='192.168.5.3'; InterfaceIndex=7; State='Stale' }
+)
+$foundNeighbors = @(
+    [pscustomobject]@{ LinkLayerAddress='02-00-00-00-00-01'; IPAddress='192.168.5.4'; InterfaceIndex=7; State='Reachable' }
+)
+if ((& $lookup -MacAddress '020000000001' -ProbeLocalSubnet -RequireReachable -Quiet) -ne '192.168.5.4') {
+    throw 'Reconnect did not discard the old stale address for the same camera.'
 }
 
 $probe.Targets = @()

@@ -71,8 +71,10 @@ try {
         $env:MONAI_CAMERA_LOCAL_KEY = $null
         $env:MONAI_CAMERA_PASSWORD = $null
     }
-    & $bridge rtsp lan-start `
-        --camera-ip $CameraIP.IPAddressToString --device-id $DeviceID --p2p-skill $P2PSkill --clarity $Clarity
+    $connection = @('--camera-ip', $CameraIP.IPAddressToString, '--device-id', $DeviceID,
+        '--p2p-skill', $P2PSkill, '--clarity', $Clarity)
+    if ($CameraMacAddress) { $connection += '--camera-mac', $CameraMacAddress }
+    & $bridge rtsp lan-start @connection
     if ($LASTEXITCODE -ne 0) { throw "Monai bridge exited with code $LASTEXITCODE." }
 } finally {
     $env:MONAI_ACCOUNT_UID = $originalUID

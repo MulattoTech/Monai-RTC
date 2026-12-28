@@ -47,6 +47,8 @@ func lanStartCmd(allowMQTT bool) *cobra.Command {
 	cmd.Flags().String("camera-ip", "", "camera IPv4 address")
 	if allowMQTT {
 		cmd.Flags().String("signaling", "lan", "signaling transport: lan (verified native camera path) or mqtt")
+	} else {
+		cmd.Flags().String("camera-mac", "", "saved camera MAC for Windows preview reconnect discovery")
 	}
 	cmd.Flags().Int("clarity", 4, "camera clarity: 2 SD, 4 HD, 8 UHD (actual dimensions depend on hardware)")
 	cmd.Flags().String("control-address", "127.0.0.1:10001", "local desktop quality control address; empty disables")
@@ -148,6 +150,20 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 		signaling = "lan"
 	}
 	once, _ := cmd.Flags().GetBool("once")
+	var resolveCameraIP func(context.Context, string) (string, error)
+	if cmd.Flags().Lookup("camera-mac") != nil {
+		mac, _ := cmd.Flags().GetString("camera-mac")
+		if mac != "" {
+			if once {
+				return errors.New("camera MAC discovery is available only when reconnecting")
+			}
+			var err error
+			resolveCameraIP, err = previewCameraResolver(mac)
+			if err != nil {
+				return err
+			}
+		}
+	}
 	probe, _ := cmd.Flags().GetBool("probe-speaker")
 	calendar, _ := cmd.Flags().GetString("probe-recordings")
 	clarity, _ := cmd.Flags().GetInt("clarity")
@@ -201,6 +217,7 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	defer stop()
 	config := lanstream.Config{
 		CameraIP:        cameraIP,
+		ResolveCameraIP: resolveCameraIP,
 		TCPPort:         tcpPort,
 		DeviceID:        deviceID,
 		AccountUID:      accountUID,

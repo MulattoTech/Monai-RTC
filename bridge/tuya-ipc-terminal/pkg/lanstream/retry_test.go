@@ -3,11 +3,65 @@ package lanstream
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"tuya-ipc-terminal/pkg/lanmedia"
 )
+
+func TestReconnectLocatesCameraAfterRepeatedFailedStarts(t *testing.T) {
+	config := Config{
+		CameraIP: "192.168.5.7", DeviceID: "test", AccountUID: "test",
+		CameraPassword: "test", LocalKey: make([]byte, 16), P2PSkill: 1,
+	}
+	lookups := 0
+	config.ResolveCameraIP = func(_ context.Context, current string) (string, error) {
+		lookups++
+		if current != "192.168.5.7" {
+			t.Fatalf("unexpected address hint: %s", current)
+		}
+		return "192.168.5.8", nil
+	}
+	var attempts []string
+	ctx, stop := context.WithTimeout(context.Background(), 8*time.Second)
+	defer stop()
+	err := runWithReconnect(ctx, &config, func(_ context.Context, active Config, stable func()) error {
+		attempts = append(attempts, active.CameraIP)
+		if active.CameraIP == "192.168.5.8" {
+			stable()
+			return nil
+		}
+		return errors.New("unreachable")
+	})
+	want := []string{"192.168.5.7", "192.168.5.7", "192.168.5.7", "192.168.5.8"}
+	if err != nil || lookups != 1 || !slices.Equal(attempts, want) || config.CameraIP != want[3] {
+		t.Fatalf("address recovery did not reach the new endpoint: attempts=%v, lookups=%d, err=%v", attempts, lookups, err)
+	}
+}
+
+func TestReconnectDoesNotResolveAfterAHealthySessionReturnsPromptly(t *testing.T) {
+	config := Config{
+		CameraIP: "192.168.5.7", DeviceID: "test", AccountUID: "test",
+		CameraPassword: "test", LocalKey: make([]byte, 16), P2PSkill: 1,
+		ResolveCameraIP: func(context.Context, string) (string, error) {
+			t.Fatal("an isolated outage triggered discovery")
+			return "", nil
+		},
+	}
+	attempts := 0
+	err := runWithReconnect(context.Background(), &config, func(_ context.Context, _ Config, stable func()) error {
+		attempts++
+		stable()
+		if attempts == 1 {
+			return errors.New("brief interruption")
+		}
+		return nil
+	})
+	if err != nil || attempts != 2 {
+		t.Fatalf("did not reconnect to the same address: attempts=%d, err=%v", attempts, err)
+	}
+}
 
 // [AI-CONTRIBUTION]
 // Agent / Persona: Codex
