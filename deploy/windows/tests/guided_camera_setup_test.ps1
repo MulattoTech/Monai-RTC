@@ -18,7 +18,9 @@ function Get-NetNeighbor {
     [CmdletBinding()]
     param([string]$AddressFamily, [string[]]$State)
     if ($cameraFound) {
-        [pscustomobject]@{ LinkLayerAddress = '02-00-00-00-00-01'; IPAddress = '192.168.5.4' }
+        if ($cameraState -in $State) {
+            [pscustomobject]@{ LinkLayerAddress = '02-00-00-00-00-01'; IPAddress = '192.168.5.4' }
+        }
     } else {
         Write-Error 'Fixture camera absent' -ErrorId 'CmdletizationQuery_NotFound'
     }
@@ -33,6 +35,7 @@ function Set-Answers([string[]]$Values) {
 $answers = [Collections.Generic.Queue[string]]::new()
 $prompts = [Collections.Generic.List[string]]::new()
 $cameraFound = $true
+$cameraState = 'Reachable'
 try {
     New-Item -ItemType Directory -Path "$stage\bridge\tuya-ipc-terminal", "$stage\scripts" | Out-Null
     Copy-Item -LiteralPath (Join-Path $source 'setup_camera.ps1') -Destination $setup
@@ -71,8 +74,14 @@ func main() {
     catch { if ($_.Exception.Message -notlike 'A camera profile already exists.*') { throw } }
 
     Move-Item -LiteralPath $profile -Destination (Join-Path $stage 'confirmed-mac.json')
-    $cameraFound = $false
     $manualAnswers = @('02:00:00:00:00:01', '192.168.5.9', 'fixture-camera', 'fixture-account', '123', 'yes')
+    $cameraState = 'Stale'
+    Set-Answers ($manualAnswers[0..3] + @($manualAnswers[4], 'no'))
+    & $setup
+    if ((Test-Path -LiteralPath $profile) -or $prompts[-1] -notmatch 'fixture-camera at 192\.168\.5\.9') {
+        throw 'A stale match did not fall back to the manual address.'
+    }
+    $cameraFound = $false
     $failPassword = Join-Path $stage 'fail-password'
     New-Item -ItemType File -Path $failPassword | Out-Null
     Set-Answers $manualAnswers

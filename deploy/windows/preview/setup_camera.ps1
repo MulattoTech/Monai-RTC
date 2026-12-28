@@ -27,7 +27,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($DiscoverAddress) {
-    $lookup = @{ MacAddress = $CameraMacAddress; ProbeLocalSubnet = $true; RequireReachable = $true }
+    $lookup = @{ MacAddress = $CameraMacAddress; ProbeLocalSubnet = $true; RequireReachable = $true; PrivateOnly = $true }
     if ($CameraIPHint) { $lookup.CameraIPHint = $CameraIPHint }
     & "$PSScriptRoot\scripts\find_camera_address.ps1" @lookup
     return
@@ -45,7 +45,7 @@ if ($creating) {
     $mac = (Read-Host 'Camera MAC from the label or router (Enter to use an IP address)').Trim()
     if ($mac) {
         try {
-            $found = & "$PSScriptRoot\scripts\find_camera_address.ps1" -MacAddress $mac -ProbeLocalSubnet -RequireReachable
+            $found = & "$PSScriptRoot\scripts\find_camera_address.ps1" -MacAddress $mac -ProbeLocalSubnet -RequireReachable -PrivateOnly
             $location = @{ CameraMacAddress = $mac; CameraIPHint = [ipaddress]$found }
         } catch {
             Write-Host 'No single address could be confirmed for that MAC. Enter the current IP from your router.'

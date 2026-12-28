@@ -32,7 +32,7 @@ func previewCameraResolver(mac string) (func(context.Context, string) (string, e
 	powershell := filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 	return func(ctx context.Context, current string) (string, error) {
 		args := []string{"-NoProfile", "-NonInteractive", "-File", script,
-			"-MacAddress", hardware.String(), "-ProbeLocalSubnet", "-RequireReachable", "-Quiet"}
+			"-MacAddress", hardware.String(), "-ProbeLocalSubnet", "-RequireReachable", "-PrivateOnly", "-Quiet"}
 		if ip := net.ParseIP(current); ip.To4() != nil && ip.IsPrivate() {
 			args = append(args, "-CameraIPHint", ip.String())
 		}

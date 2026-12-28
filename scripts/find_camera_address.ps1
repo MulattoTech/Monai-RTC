@@ -5,6 +5,7 @@ param(
     [ipaddress]$CameraIPHint,
     [switch]$ProbeLocalSubnet,
     [switch]$RequireReachable,
+    [switch]$PrivateOnly,
     [switch]$Quiet
 )
 
@@ -23,7 +24,7 @@ function Find-CameraNeighbor($Network) {
     try {
         Get-NetNeighbor -AddressFamily IPv4 -State $neighborStates -ErrorAction Stop |
             Where-Object {
-                if ($_.IPAddress -notmatch $privateIPv4 -or
+                if (($PrivateOnly -and $_.IPAddress -notmatch $privateIPv4) -or
                     ($_.LinkLayerAddress -replace '[:-]') -ne $normalizedMac) { return $false }
                 if (-not $Network) { return $true }
                 $neighbor = Get-IPv4Number ([ipaddress]$_.IPAddress)

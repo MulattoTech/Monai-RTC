@@ -41,7 +41,7 @@ if ($fromProfile) {
     }
 }
 if ($CameraMacAddress) {
-    $lookup = @{ MacAddress = $CameraMacAddress; ProbeLocalSubnet = $true }
+    $lookup = @{ MacAddress = $CameraMacAddress; ProbeLocalSubnet = $true; PrivateOnly = $true }
     if ($fromProfile -and $settings.PSObject.Properties['cameraIpHint']) {
         $parsedHint = $null
         if ($settings.cameraIpHint -isnot [string] -or -not [ipaddress]::TryParse($settings.cameraIpHint, [ref]$parsedHint)) {

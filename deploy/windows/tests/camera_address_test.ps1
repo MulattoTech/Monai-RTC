@@ -43,6 +43,12 @@ $neighbors = @(
     [pscustomobject]@{ LinkLayerAddress = '02-00-00-00-00-02'; IPAddress = '192.0.2.8' }
 )
 if ((& $lookup -MacAddress '02:00:00:00:00:01') -ne '192.0.2.7') { throw 'Incorrect camera selection.' }
+Assert-Throws { & $lookup -MacAddress '020000000001' -RequireReachable -PrivateOnly } 'absent from the Windows neighbor cache'
+$neighbors += [pscustomobject]@{ LinkLayerAddress = '02-00-00-00-00-01'; IPAddress = '192.168.5.8'; State = 'Reachable' }
+if ((& $lookup -MacAddress '020000000001' -RequireReachable -PrivateOnly) -ne '192.168.5.8') {
+    throw 'The preview did not select the private match.'
+}
+$neighbors = $neighbors[0..2]
 Assert-Throws { & $lookup -MacAddress '020000000003' } 'absent from the Windows neighbor cache'
 Assert-Throws { & $lookup -MacAddress 'FF:FF:FF:FF:FF:FF' } 'unicast hardware address'
 Assert-Throws { & $bridge -CameraMacAddress '020000000001' } 'device ID and P2P skill'
