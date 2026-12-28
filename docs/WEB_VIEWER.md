@@ -79,7 +79,8 @@ the managed buffer is active. Direct MP4 playback remains the fallback when
 the browser cannot use the buffer.
 [WebKit guidance for Safari 17.1](https://webkit.org/blog/14735/)
 
-Direct MP4 playback also reconnects if the browser receives no first frame.
+Direct MP4 and WebRTC reconnect if an open connection sends no first video frame.
+If the browser blocks autoplay, the viewer waits for Play.
 The viewer can reopen a stale stream on either playback path, including after a
 playing tab returns from the background. If you paused the viewer, press Play
 to resume after recovery. While the page is visible, a confirmed loss of the camera feed

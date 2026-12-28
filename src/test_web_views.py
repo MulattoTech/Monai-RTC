@@ -1257,6 +1257,55 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_webrtc_retries_when_no_first_frame_arrives(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page()
+                    page.add_init_script("""(() => {
+                      const now = Date.now;
+                      let elapsed = 0;
+                      Date.now = () => now() + elapsed;
+                      window.advanceStartupClock = () => { elapsed += 20000; };
+                    })();""")
+                    serve_ready_camera(page, READER + """
+                      const PlayingReader = window.MediaMTXWebRTCReader;
+                      window.readerAttempts = 0;
+                      window.closedReaders = 0;
+                      window.MediaMTXWebRTCReader = class {
+                        constructor(options) {
+                          if (++window.readerAttempts > 1) this.reader = new PlayingReader(options);
+                        }
+                        close() {
+                          window.closedReaders++;
+                          this.reader?.close();
+                        }
+                      };
+                    """)
+                    page.route('**/api/detections', lambda route: route.fulfill(
+                        json={'online': True, 'ttl': 0, 'boxes': []}))
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.wait_for_function('window.readerAttempts === 1')
+                    page.evaluate('advanceStartupClock()')
+                    page.get_by_text('No video frames arrived.', exact=False).wait_for(timeout=4000)
+                    page.wait_for_function("window.readerAttempts === 2 && document.querySelector('video').currentTime > .1")
+                    self.assertEqual(page.evaluate('window.closedReaders'), 1)
+
+                    page.evaluate("""() => {
+                      const video = document.querySelector('video');
+                      video.removeAttribute('autoplay');
+                      video.play = () => Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'));
+                      reloadStream();
+                    }""")
+                    page.get_by_text('Tap play to start video', exact=True).wait_for()
+                    page.evaluate('advanceStartupClock()')
+                    page.wait_for_timeout(1750)
+                    self.assertEqual(page.evaluate('window.readerAttempts'), 3)
+                    self.assertEqual(page.locator('#status').text_content(), 'PAUSED')
+            finally:
+                server.shutdown()
+
     def test_direct_mp4_retries_when_no_first_frame_arrives_but_waits_for_autoplay_permission(self):
         try:
             ffmpeg = find_media_tool('ffmpeg')

@@ -1588,8 +1588,8 @@ body.player-expanded{overflow:hidden}
     let playbackPaused = false;
     let playingWhenHidden = false;
     const liveLagLimit = 8000;
-    const directStartupTimeout = 15000;
-    let directStartupDeadline = 0;
+    const firstFrameTimeout = 15000;
+    let firstFrameDeadline = 0;
     let rtcPlayout = null;
     let rtcRecoveredForLag = false;
 
@@ -1632,7 +1632,7 @@ body.player-expanded{overflow:hidden}
 
     function retryStream(reason) {
       if (leaving || !signInLink.hidden || retryTimer || retryOnReturn) return;
-      directStartupDeadline = 0;
+      firstFrameDeadline = 0;
       const attempt = generation;
       video.dispatchEvent(new Event('monai-reset'));
       if (!lastFrameAt && video.dataset.view) timedFailures++;
@@ -1740,13 +1740,13 @@ body.player-expanded{overflow:hidden}
         const current = generation;
         video.play().catch(error => {
           if (current === generation && !leaving && error.name !== 'AbortError') {
-            if (error.name === 'NotAllowedError') directStartupDeadline = 0;
+            if (error.name === 'NotAllowedError') firstFrameDeadline = 0;
             setStatus('PAUSED', 'Unable to play. Try reconnecting.');
           }
         });
       } else {
         playbackPaused = true;
-        directStartupDeadline = 0;
+        firstFrameDeadline = 0;
         video.pause();
       }
     });
@@ -1761,8 +1761,9 @@ body.player-expanded{overflow:hidden}
     });
     video.addEventListener('play', () => {
       playbackPaused = false;
-      if (!lastFrameAt && !directStartupDeadline && transport.value === 'http' && !stopBuffered &&
-          video.hasAttribute('src')) directStartupDeadline = Date.now() + directStartupTimeout;
+      if (!lastFrameAt && !firstFrameDeadline && (reader || (!stopBuffered && video.hasAttribute('src')))) {
+        firstFrameDeadline = Date.now() + firstFrameTimeout;
+      }
       const stalePause = pausedAt && Date.now() - pausedAt > liveLagLimit;
       pausedAt = null;
       if (stalePause && transport.value === 'http' && !document.hidden) returnToLive();
@@ -1770,7 +1771,7 @@ body.player-expanded{overflow:hidden}
     function frameSeen() {
       if (video.paused || (!video.srcObject && !video.src) || video.readyState < 2) return;
       cameraFeedReturned();
-      directStartupDeadline = 0;
+      firstFrameDeadline = 0;
       lastFrameAt = Date.now();
       if (transport.value === 'http' && !playClock) playClock = [lastFrameAt, video.currentTime];
       retryDelay = 1500;
@@ -1924,10 +1925,15 @@ body.player-expanded{overflow:hidden}
     setInterval(() => {
       if (document.hidden || leaving || retryTimer || retryOnReturn) return;
       if (!lastFrameAt) {
-        if (directStartupDeadline && Date.now() >= directStartupDeadline) {
-          // An open media response may neither produce a frame nor report an error.
-          video.removeAttribute('src');
-          video.load();
+        if (firstFrameDeadline && Date.now() >= firstFrameDeadline) {
+          // A transport can stay open without delivering a frame or reporting an error.
+          reader?.close();
+          reader = null;
+          video.srcObject = null;
+          if (video.hasAttribute('src')) {
+            video.removeAttribute('src');
+            video.load();
+          }
           retryStream('No video frames arrived.');
         }
         return;
@@ -2013,7 +2019,7 @@ body.player-expanded{overflow:hidden}
       clearTimeout(retryTimer);
       retryTimer = null;
       retryOnReturn = false;
-      directStartupDeadline = 0;
+      firstFrameDeadline = 0;
       if (!automatic) {
         playbackPaused = false;
         rtcRecoveredForLag = false;
@@ -2113,12 +2119,12 @@ body.player-expanded{overflow:hidden}
           });
           return;
         }
-        directStartupDeadline = Date.now() + directStartupTimeout;
+        firstFrameDeadline = Date.now() + firstFrameTimeout;
         video.src = url;
         video.play().catch(error => {
           if (current !== generation || leaving || retryTimer || !video.hasAttribute('src')) return;
           if (error.name === 'NotAllowedError') {
-            directStartupDeadline = 0;
+            firstFrameDeadline = 0;
             setStatus('PAUSED', 'Tap play to start video.');
           } else if (video.error) retryStream();
         });
@@ -2133,6 +2139,7 @@ body.player-expanded{overflow:hidden}
         return;
       }
 
+      firstFrameDeadline = Date.now() + firstFrameTimeout;
       reader = new MediaMTXWebRTCReader({
         url: `${base}/${quality.value}/whep`,
         onError: async error => {
@@ -2162,7 +2169,11 @@ body.player-expanded{overflow:hidden}
           }, {once:true});
           refreshPlaybackButton();
           video.play().catch(error => {
-            if (current === generation) setStatus('PAUSED', 'Tap play to start video');
+            if (current !== generation || leaving || retryTimer || stream !== video.srcObject) return;
+            if (error.name === 'NotAllowedError') {
+              firstFrameDeadline = 0;
+              setStatus('PAUSED', 'Tap play to start video');
+            }
           });
         },
       });
