@@ -1169,6 +1169,7 @@ body.player-expanded{overflow:hidden}
       let shownClips = null;
       let calendarRead = null;
       let calendarCameraOffline = false, cardChecking = false, cardUnavailable = false;
+      let monthNeedsRead = true;
       const calendarTimeoutMessage = 'The camera did not reply in time. Try again.';
       function calendarBusy(busy) {
         monthInput.disabled = busy;
@@ -1210,9 +1211,11 @@ body.player-expanded{overflow:hidden}
         if (calendarCameraOffline) {
           stopCalendarRead('Stopped waiting for the camera reply.');
           clearCalendar();
+          monthNeedsRead = true;
         }
         monthStatus.textContent = calendarCameraOffline ? 'Waiting for the camera to reconnect.' : '';
         calendarBusy(Boolean(calendarRead));
+        readMonthWhenOpen();
       });
       video.addEventListener('monai-card-state', event => {
         const {checking, state, label} = event.detail;
@@ -1226,9 +1229,11 @@ body.player-expanded{overflow:hidden}
             stopCalendarRead('Stopped waiting for the camera reply.');
             clearCalendar();
             monthStatus.textContent = '';
+            monthNeedsRead = true;
           }
         }
         calendarBusy(Boolean(calendarRead));
+        readMonthWhenOpen();
       });
       async function readCalendar(query, status, messages, render) {
         const controller = new AbortController();
@@ -1352,8 +1357,13 @@ body.player-expanded{overflow:hidden}
         monthStatus.textContent = '';
         calendarBusy(false);
       });
+      function readMonthWhenOpen() {
+        if (records.open && monthNeedsRead) readMonth();
+      }
+      records.addEventListener('toggle', readMonthWhenOpen);
       function readMonth() {
         if (monthButton.disabled) return;
+        monthNeedsRead = false;
         const month = monthInput.value;
         clearCalendar();
         readCalendar('month=' + encodeURIComponent(month), monthStatus, {

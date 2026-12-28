@@ -607,6 +607,7 @@ class WebViews(unittest.TestCase):
                     clock_change = int(datetime.fromisoformat('2026-11-01T09:00:00+00:00').timestamp())
                     timed_out = False
                     calendar_requests = []
+                    first_month = None
 
                     def calendar(route):
                         query = route.request.url.split('?', 1)[1]
@@ -628,6 +629,8 @@ class WebViews(unittest.TestCase):
                             ]})
                         elif query == 'month=2025-12':
                             route.fulfill(status=502)
+                        elif query == 'month=' + first_month and first_month != '2026-01':
+                            route.fulfill(json={'month': first_month, 'days': []})
                         else:
                             self.assertEqual(query, 'month=2026-01')
                             route.fulfill(json={'month': '2026-01', 'days': []})
@@ -635,8 +638,11 @@ class WebViews(unittest.TestCase):
                     page.route('**/api/recordings?*', calendar)
                     page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
                     page.locator('[data-panel="camera"]').click()
-                    page.get_by_text('SD card calendar', exact=True).click()
                     month = page.locator('#recording-month')
+                    first_month = month.input_value()
+                    with page.expect_response(lambda reply: f'/api/recordings?month={first_month}' in reply.url):
+                        page.get_by_text('SD card calendar', exact=True).click()
+                    self.assertEqual(calendar_requests, ['month=' + first_month])
                     month.fill('2026-02')
                     page.get_by_role('button', name='Read dates').click()
                     date = page.get_by_role('button', name='Feb 1, 2026')
@@ -661,8 +667,10 @@ class WebViews(unittest.TestCase):
                     self.assertEqual(month.input_value(), '2026-02')
 
                     ready = True
+                    reads_before_reconnect = len(calendar_requests)
                     page.evaluate('reloadStream()')
-                    page.get_by_role('button', name='Read dates').click()
+                    date.wait_for()
+                    self.assertEqual(calendar_requests[reads_before_reconnect:], ['month=2026-02'])
                     page.evaluate("""() => {
                       const fetchResponse = window.fetch;
                       window.fetch = async (url, options) => {
@@ -688,7 +696,6 @@ class WebViews(unittest.TestCase):
                       window.finishOldDay();
                     }""")
                     self.assertEqual(clip.count(), 0)
-                    page.get_by_role('button', name='Read dates').click()
                     date.click()
                     clip.wait_for()
                     timed_out = True
