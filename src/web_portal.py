@@ -866,7 +866,7 @@ def advertise_lan_view(address, port, hostname):
     return publisher
 
 
-def main():
+def main(argv=None, *, poll_lan_address=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--access-team')
@@ -884,7 +884,7 @@ def main():
     parser.add_argument('--lan-webrtc', action='store_true')
     parser.add_argument('--timed-encoder', choices=('h264_amf', 'libx264'), default='h264_amf',
                         help='Encoder for synchronized buffered playback and detection overlays')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     local_controls = args.local_controls or args.camera_ip is not None
     if args.camera_ip is not None and not args.camera_ip.is_private:
         parser.error('Controls require a private camera address.')
@@ -930,7 +930,15 @@ def main():
                     publisher = advertise_lan_view(bind, server.server_port, args.lan_hostname)
                 except Exception as exc:
                     print(f'LAN discovery is unavailable ({type(exc).__name__}); the IP address still works.', flush=True)
-            server.serve_forever()
+            if poll_lan_address is None:
+                server.serve_forever()
+            else:
+                server.timeout = 1
+                while True:
+                    server.handle_request()
+                    address = poll_lan_address()
+                    if address is not None and address != args.lan_address and address in args.lan_network:
+                        return address
         except KeyboardInterrupt:
             pass
         finally:

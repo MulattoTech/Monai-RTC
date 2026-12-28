@@ -1,10 +1,14 @@
+import http.client
 import ipaddress
 import json
 from pathlib import Path
 import runpy
 import socket
+import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+import web_portal
 
 
 startup = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'deploy/windows/start_viewer_task.py'))
@@ -65,3 +69,101 @@ class LanStartup(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     select(conf, network)
         self.assertEqual(str(select(conf | {'lanAutoAddress': False}, network)), '192.168.1.243')
+
+
+    def test_running_lan_rebinds_to_the_new_address_and_keeps_viewer_only_access(self):
+        old, new, other = '127.0.0.2', '127.0.0.3', '127.0.0.4'
+        network = ipaddress.IPv4Network('127.0.0.0/24')
+        name = 'monai-fixture.local'
+        with socket.socket() as reservation:
+            reservation.bind((old, 0))
+            port = reservation.getsockname()[1]
+        args = ['--port', str(port), '--lan-address', old, '--lan-network', str(network),
+                '--lan-hostname', name, '--lan-advertise']
+        config = {'lanAutoAddress': True, 'lanNetwork': str(network)}
+        selected = [old]
+        stop = threading.Event()
+        bound = threading.Event()
+        looked_up = threading.Event()
+        advertisements = []
+        errors = []
+
+        real_resolve = socket.getaddrinfo
+
+        def lookup(host, port, *rest, **kwargs):
+            if host != socket.gethostname():
+                return real_resolve(host, port, *rest, **kwargs)
+            result = [(socket.AF_INET, socket.SOCK_STREAM, 0, '', (address, 0)) for address in selected]
+            looked_up.set()
+            return result
+
+        def advertise(address, bound_port, hostname):
+            publisher = Mock()
+            advertisements.append((address, bound_port, hostname, publisher))
+            bound.set()
+            return publisher
+
+        class Server(web_portal.ThreadingHTTPServer):
+            def handle_request(self):
+                if stop.is_set():
+                    raise KeyboardInterrupt
+                super().handle_request()
+
+        def request(address, method='GET', path='/camera.html'):
+            connection = http.client.HTTPConnection(address, port, timeout=2)
+            try:
+                connection.request(method, path, body='"up"' if method == 'POST' else None,
+                                   headers={'Host': f'{name}:{port}', 'Content-Type': 'application/json',
+                                            'X-Monai-Control': 'local', 'Origin': f'http://{name}:{port}'})
+                response = connection.getresponse()
+                return response.status, response.read()
+            finally:
+                connection.close()
+
+        def run():
+            try:
+                startup['serve_automatic_lan'](web_portal.main, args, config, interval=0)
+            except Exception as error:
+                errors.append(error)
+                bound.set()
+
+        with patch.object(web_portal, 'LAN_RANGES', (network,)), \
+                patch.object(web_portal, 'ThreadingHTTPServer', Server), \
+                patch.object(web_portal, 'Metadata'), \
+                patch.object(web_portal, 'find_media_tool', return_value='fixture'), \
+                patch.object(web_portal, 'has_1080p_relay', return_value=False), \
+                patch.object(web_portal, 'advertise_lan_view', side_effect=advertise), \
+                patch.object(socket, 'getfqdn', side_effect=lambda host: host), \
+                patch.object(socket, 'getaddrinfo', side_effect=lookup):
+            worker = threading.Thread(target=run, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(bound.wait(3))
+                self.assertEqual(errors, [])
+                for unavailable in ([], [new, other]):
+                    selected[:] = unavailable
+                    looked_up.clear()
+                    self.assertEqual(request(old)[0], 200)
+                    self.assertTrue(looked_up.wait(3))
+                    self.assertEqual(len(advertisements), 1)
+                bound.clear()
+                selected[:] = [new]
+                self.assertTrue(bound.wait(3))
+                self.assertEqual(errors, [])
+                self.assertEqual([(address, p, host) for address, p, host, _ in advertisements],
+                                 [(old, port, name), (new, port, name)])
+                advertisements[0][3].close.assert_called_once_with()
+                status, page = request(new)
+                self.assertEqual(status, 200)
+                root = page.split(b'<html', 1)[1].split(b'>', 1)[0]
+                self.assertIn(b'data-lan-view', root)
+                self.assertNotIn(b'data-controls', root)
+                self.assertEqual(request(new, 'POST', '/api/control')[0], 403)
+                with self.assertRaises(OSError):
+                    request(old)
+            finally:
+                stop.set()
+                worker.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(errors, [])
+            advertisements[1][3].close.assert_called_once_with()

@@ -85,8 +85,12 @@ port. Use the numeric LAN URL on clients that cannot resolve .local names.
 
     %LOCALAPPDATA%\Monai-RTC\viewer-env\Scripts\python.exe -m pip install zeroconf==0.154.1
 
-The scheduled task reselects the address when it starts. Restart the LAN task
-after an address change during an existing Windows session.
+With automatic addressing enabled, the scheduled LAN viewer also checks for a
+new address while running. It rebinds when exactly one address on the configured
+subnet is available and announces the configured .local name again when
+advertising is enabled. Open the same .local URL after the lease changes.
+Clients using a numeric URL need the new IP. The separate local and remote
+viewers and the camera stream continue independently.
 
 ## Windows sign-in startup
 
