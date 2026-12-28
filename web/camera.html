@@ -1480,6 +1480,7 @@ body.player-expanded{overflow:hidden}
     const signInLink = document.getElementById('reauth-link');
     const playbackButton = document.getElementById('playback-btn');
     let playClock, pausedAt, hiddenAt, hiddenPosition;
+    let playbackPaused = false;
     let playingWhenHidden = false;
     const liveLagLimit = 8000;
     let rtcPlayout = null;
@@ -1592,15 +1593,16 @@ body.player-expanded{overflow:hidden}
       refreshListeningVolume();
     });
     function refreshPlaybackButton() {
-      playbackButton.disabled = !video.srcObject && !video.hasAttribute('src');
+      const hasSource = video.srcObject || video.hasAttribute('src');
+      playbackButton.disabled = !signInLink.hidden || (!hasSource && !playbackPaused);
       playbackButton.textContent = video.paused || video.ended ? 'Play' : 'Pause';
     }
     for (const event of ['loadstart', 'loadedmetadata', 'play', 'pause', 'emptied', 'ended']) {
       video.addEventListener(event, refreshPlaybackButton);
     }
     playbackButton.addEventListener('click', () => {
-      if (video.ended || video.error) {
-        reloadStream(true);
+      if (video.ended || video.error || (!video.srcObject && !video.hasAttribute('src'))) {
+        reloadStream();
       } else if (video.paused) {
         const current = generation;
         video.play().catch(error => {
@@ -1609,16 +1611,21 @@ body.player-expanded{overflow:hidden}
           }
         });
       } else {
+        playbackPaused = true;
         video.pause();
       }
     });
     video.addEventListener('pause', () => {
+      if (lastFrameAt && !document.hidden && !leaving && !retryTimer && !video.ended && !video.error) {
+        playbackPaused = true;
+      }
       resetRtcSample();
       pausedAt = playClock ? Date.now() : null;
       playClock = null;
       if (!retryTimer && !video.ended && !video.error && (video.srcObject || video.src)) setStatus('PAUSED', 'Tap play to resume.');
     });
     video.addEventListener('play', () => {
+      playbackPaused = false;
       const stalePause = pausedAt && Date.now() - pausedAt > liveLagLimit;
       pausedAt = null;
       if (stalePause && transport.value === 'http' && !document.hidden) returnToLive();
@@ -1831,6 +1838,7 @@ body.player-expanded{overflow:hidden}
       retryTimer = null;
       retryOnReturn = false;
       if (!automatic) {
+        playbackPaused = false;
         rtcRecoveredForLag = false;
         plainHttp = false;
         bufferedFallback = false;
@@ -1838,6 +1846,7 @@ body.player-expanded{overflow:hidden}
         retryDelay = 1500;
       }
       const current = ++generation;
+      lastFrameAt = 0;
       rtcPlayout = null;
       playClock = pausedAt = null;
       stopBuffered?.();
@@ -1851,12 +1860,11 @@ body.player-expanded{overflow:hidden}
         video.removeAttribute('src');
         video.load();
       }
+      signInLink.hidden = true;
       refreshPlaybackButton();
-      lastFrameAt = 0;
       captureMessage.textContent = '';
       resolution.textContent = 'Negotiating…';
       reconnectButton.hidden = false;
-      signInLink.hidden = true;
       setStatus('CONNECTING', detail);
 
       if (!base) {
@@ -1870,6 +1878,7 @@ body.player-expanded{overflow:hidden}
         if (ready === 'sign-in') {
           reconnectButton.hidden = true;
           signInLink.hidden = false;
+          refreshPlaybackButton();
           resolution.textContent = 'Access required';
           setStatus('SIGN IN', 'Sign in again to resume live video.');
           return;
@@ -1886,6 +1895,11 @@ body.player-expanded{overflow:hidden}
         }
         if (ready === true) cameraFeedReturned();
         if (timedFailures >= 2) plainHttp = true;
+      }
+      if (automatic && playbackPaused) {
+        resolution.textContent = '';
+        setStatus('PAUSED', 'Tap play to resume live video.');
+        return;
       }
       const timed = buffered && !plainHttp && timedMetadata;
       const withoutBoxes = buffered && !timed;
@@ -2051,7 +2065,7 @@ body.player-expanded{overflow:hidden}
     });
     window.addEventListener('pageshow', event => {
       leaving = false;
-      if (event.persisted) reloadStream();
+      if (event.persisted) reloadStream(true);
     });
   </script>
 

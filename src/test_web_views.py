@@ -73,6 +73,53 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_recovery_preserves_deliberate_pause_until_viewer_presses_play(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page(viewport={'width': 390, 'height': 844})
+                    reader = READER.replace("this.canvas =",
+                        "window.readerSessions = (window.readerSessions || 0) + 1; this.canvas =")
+                    serve_ready_camera(page, reader=reader)
+                    ready = True
+                    page.route('**/api/stream-state', lambda route: route.fulfill(json={'ready': ready}))
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    live = page.get_by_text('LIVE', exact=True)
+                    live.wait_for()
+                    toggle = page.locator('#playback-btn')
+                    toggle.click()
+                    page.get_by_text('PAUSED', exact=True).wait_for()
+                    ready = False
+                    page.get_by_text('The bridge is waiting for the camera.', exact=False).wait_for()
+                    ready = True
+                    page.evaluate("window.dispatchEvent(new Event('online'))")
+                    page.wait_for_function("""() => document.querySelector('#status').textContent === 'LIVE' ||
+                      document.body.innerText.includes('Tap play to resume live video.')""", timeout=5000)
+                    self.assertEqual(page.evaluate('readerSessions'), 1)
+                    self.assertTrue(toggle.is_enabled())
+                    toggle.click()
+                    live.wait_for()
+                    self.assertEqual(page.evaluate('readerSessions'), 2)
+
+                    # Native media controls can also pause without using the portal button.
+                    page.locator('#camera-video').evaluate('(video) => video.pause()')
+                    page.get_by_text('PAUSED', exact=True).wait_for()
+                    page.evaluate("""() => {
+                      window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}));
+                      window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
+                    }""")
+                    page.wait_for_function("""() => document.querySelector('#status').textContent === 'LIVE' ||
+                      document.body.innerText.includes('Tap play to resume live video.')""", timeout=5000)
+                    self.assertTrue(page.locator('#camera-video').evaluate('(video) => video.paused'))
+                    self.assertEqual(page.evaluate('readerSessions'), 2)
+                    toggle.click()
+                    live.wait_for()
+                    self.assertEqual(page.evaluate('readerSessions'), 3)
+            finally:
+                server.shutdown()
+
     def test_webrtc_recovers_sustained_playout_delay_without_reopen_loop(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
@@ -930,6 +977,9 @@ class WebViews(unittest.TestCase):
                         'video => video.srcObject === null && !video.hasAttribute("src")'))
                     self.assertEqual(page.evaluate('window.readerAttempts'), 1)
                     ready = True
+                    page.get_by_text('Tap play to resume live video.', exact=True).wait_for()
+                    self.assertEqual(page.evaluate('window.readerAttempts'), 1)
+                    page.locator('#playback-btn').click()
                     page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.2")
                     self.assertEqual(page.locator('#status').text_content(), 'LIVE')
                     self.assertEqual(page.evaluate('window.readerAttempts'), 2)

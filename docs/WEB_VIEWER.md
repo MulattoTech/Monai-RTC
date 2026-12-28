@@ -74,6 +74,8 @@ skip ahead within its existing video buffer while keeping frame timestamps.
 The viewer falls back to direct MP4 playback if the browser cannot use that
 buffer. It can still reopen a stale stream on either playback path, including
 when a playing tab returns after a long time in the background.
+If you paused the viewer, automatic recovery leaves playback paused until you
+press Play.
 
 On Windows, the sign-in task can select the current address automatically
 within the configured home subnet. It refuses to start if zero or more than
