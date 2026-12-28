@@ -16,13 +16,22 @@ $fromProfile = $PSCmdlet.ParameterSetName -eq 'Profile'
 if ($fromProfile) {
     $profilePath = Join-Path $PSScriptRoot 'camera-settings.json'
     if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) { throw 'Run .\setup_camera.ps1 with your camera settings first.' }
-    $settings = Get-Content -LiteralPath $profilePath -Raw | ConvertFrom-Json
-    if ([string]::IsNullOrWhiteSpace($settings.deviceId) -or [string]::IsNullOrWhiteSpace($settings.accountUid) -or
+    try {
+        $settings = Get-Content -LiteralPath $profilePath -Raw | ConvertFrom-Json
+    } catch {
+        throw 'Unable to read the saved camera profile. Run camera setup or import a verified profile.'
+    }
+    if ($settings.deviceId -isnot [string] -or [string]::IsNullOrWhiteSpace($settings.deviceId) -or
+        $settings.accountUid -isnot [string] -or [string]::IsNullOrWhiteSpace($settings.accountUid) -or
         ([bool]$settings.cameraIp -eq [bool]$settings.cameraMacAddress)) {
         throw 'Invalid camera profile. Supply a device, account, and exactly one camera address through setup.'
     }
+    $skill = 0
+    if (-not [int]::TryParse([string]$settings.p2pSkill, [ref]$skill) -or $skill -lt 1) {
+        throw 'Invalid camera P2P skill in the saved profile. Run camera setup with a supported positive integer.'
+    }
     $DeviceID = $settings.deviceId
-    $P2PSkill = $settings.p2pSkill
+    $P2PSkill = $skill
     $CameraMacAddress = $settings.cameraMacAddress
     if ($settings.cameraIp) { $CameraIP = [ipaddress]$settings.cameraIp }
     if ($ProfileCameraIP) {
