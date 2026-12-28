@@ -593,6 +593,62 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_access_denial_prompts_for_sign_in_instead_of_retrying_media(self):
+        checks, media_requests = [], []
+        status = 403
+
+        class AccessFixture(Portal):
+            def do_GET(self):
+                if self.path != '/api/stream-state':
+                    return super().do_GET()
+                checks.append(self.headers.get('X-Requested-With'))
+                self.send_response(status or 200)
+                if status == 302:
+                    self.send_header('Location', '/fixture-login')
+                if not status:
+                    self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                if not status:
+                    self.wfile.write(b'{"ready":false}')
+
+        with ThreadingHTTPServer(('127.0.0.1', 0), AccessFixture) as server, sync_playwright() as pw:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page(service_workers='block')
+                    page.set_default_timeout(5000)
+
+                    def access_page(route):
+                        response = route.fetch()
+                        source = response.text().replace('data-local-gateway', 'data-local-gateway data-buffered-only', 1)
+                        route.fulfill(body=source, content_type='text/html; charset=utf-8')
+
+                    def no_media(route):
+                        media_requests.append(route.request.url)
+                        route.abort()
+
+                    page.route('**/camera.html', access_page)
+                    page.route('**/fixture-login', no_media)
+                    page.route('**/live/**', no_media)
+                    url = f'http://127.0.0.1:{server.server_port}/camera.html'
+                    sign_in = page.get_by_role('link', name='Sign in again')
+                    for status in (403, 302, 401):
+                        with self.subTest(status=status):
+                            before = len(checks)
+                            page.goto(url)
+                            sign_in.wait_for()
+                            self.assertFalse(page.get_by_role('button', name='Reconnect').is_visible())
+                            self.assertEqual(checks[before:], ['XMLHttpRequest'])
+                            self.assertTrue(page.locator('#camera-video').evaluate(
+                                'video => video.srcObject === null && !video.hasAttribute("src")'))
+                    status = 0
+                    sign_in.click()
+                    page.get_by_text('The bridge is waiting for the camera.', exact=False).wait_for()
+                    self.assertFalse(sign_in.is_visible())
+                    self.assertEqual(media_requests, [])
+            finally:
+                server.shutdown()
+
     def test_buffered_viewer_preserves_overlays_after_ingest_recovers(self):
         try:
             ffmpeg = find_media_tool('ffmpeg')

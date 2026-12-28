@@ -162,7 +162,8 @@ body.player-expanded{overflow:hidden}
         <button type="button" class="btn" id="share-snapshot" hidden>Share snapshot</button>
       </div>
       <div class="stream-info"><strong id="resolution">Waiting for frames</strong><span id="message" role="status">Connecting to the camera…</span>
-      <button class="btn" onclick="reloadStream()">Reconnect</button></div>
+      <button class="btn" id="reconnect-btn" onclick="reloadStream()">Reconnect</button>
+      <a class="btn" href="/camera.html" id="reauth-link" hidden>Sign in again</a></div>
       <section hidden aria-label="Local recording">
         <video id="clip" playsinline controls></video>
         <a class="btn" id="save-clip">Save clip</a>
@@ -550,6 +551,7 @@ body.player-expanded{overflow:hidden}
     const sameOrigin = document.documentElement.hasAttribute('data-local-gateway');
     const transport = document.getElementById('transport');
     const lanView = document.documentElement.hasAttribute('data-lan-view');
+    const accessView = sameOrigin && !lanView && document.documentElement.hasAttribute('data-buffered-only');
     if (lanView) {
       const link = document.querySelector('.back-btn');
       link.href = 'https://babycam.m-techlabs.com/';
@@ -1130,6 +1132,8 @@ body.player-expanded{overflow:hidden}
     let leaving = false;
     let waitForCamera = false;
     let checkingPausedFeed = false;
+    const reconnectButton = document.getElementById('reconnect-btn');
+    const signInLink = document.getElementById('reauth-link');
     let playClock, pausedAt, hiddenAt, hiddenPosition;
     let playingWhenHidden = false;
     const liveLagLimit = 8000;
@@ -1370,8 +1374,12 @@ body.player-expanded{overflow:hidden}
     async function cameraReady() {
       try {
         const reply = await fetch('/api/stream-state', {
-          cache: 'no-store', signal: AbortSignal.timeout(2200)
+          cache: 'no-store', signal: AbortSignal.timeout(2200),
+          ...(accessView ? {redirect:'manual', headers:{'X-Requested-With':'XMLHttpRequest'}} : {})
         });
+        if (accessView && (reply.type === 'opaqueredirect' || reply.status === 401 || reply.status === 403)) {
+          return 'sign-in';
+        }
         if (reply.ok) return (await reply.json()).ready;
       } catch {}
       return null;
@@ -1383,7 +1391,8 @@ body.player-expanded{overflow:hidden}
       checkingPausedFeed = true;
       const ready = await cameraReady();
       checkingPausedFeed = false;
-      if (ready === false && current === generation && !leaving && !retryTimer && video.paused) {
+      if ((ready === false || ready === 'sign-in') && current === generation && !leaving &&
+          !retryTimer && video.paused) {
         reloadStream(true);
       }
     }
@@ -1426,12 +1435,21 @@ body.player-expanded{overflow:hidden}
       lastFrameAt = 0;
       captureMessage.textContent = '';
       resolution.textContent = 'Negotiating…';
+      reconnectButton.hidden = false;
+      signInLink.hidden = true;
       setStatus('CONNECTING', detail);
 
       const buffered = transport.value === 'http';
       if (sameOrigin) {
         const ready = await cameraReady();
         if (current !== generation || leaving) return;
+        if (ready === 'sign-in') {
+          reconnectButton.hidden = true;
+          signInLink.hidden = false;
+          resolution.textContent = 'Access required';
+          setStatus('SIGN IN', 'Sign in again to resume live video.');
+          return;
+        }
         if (ready === null && buffered) {
           retryStream('The camera portal is unreachable.');
           return;
