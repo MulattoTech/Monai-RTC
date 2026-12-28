@@ -1918,7 +1918,7 @@ body.player-expanded{overflow:hidden}
           video.dataset.view = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
         }
         const url = '/live/' + quality.value + '.mp4' + (timed ? '?view=' + video.dataset.view : '');
-        if (timed && !bufferedFallback && window.MediaSource && window.MonaiBufferedPlayback) {
+        if (timed && !bufferedFallback && window.MonaiBufferedPlayback) {
           stopBuffered = window.MonaiBufferedPlayback(video, url, retry => {
             if (current !== generation || leaving) return;
             if (retry) {

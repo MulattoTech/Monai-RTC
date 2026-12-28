@@ -1042,6 +1042,69 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_managed_media_source_only_uses_timed_buffer_and_restores_direct_fallback(self):
+        try:
+            ffmpeg = find_media_tool('ffmpeg')
+        except FileNotFoundError:
+            self.skipTest('Requires FFmpeg')
+        clip = subprocess.check_output([
+            ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=15',
+            '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '6',
+            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+            '-movflags', 'empty_moov+default_base_moof+frag_keyframe',
+            '-frag_duration', '250000', '-f', 'mp4', 'pipe:1',
+        ], timeout=10)
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.lan_network = ipaddress.IPv4Network('127.0.0.0/8')
+            server.metadata = object()
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page(viewport={'width': 390, 'height': 844})
+                    page.add_init_script("""(() => {
+                      const NativeSource = window.MediaSource;
+                      window.MediaSource = undefined;
+                      window.ManagedMediaSource = class extends NativeSource {
+                        static isTypeSupported(codec) {
+                          return !window.rejectManagedSource && NativeSource.isTypeSupported(codec);
+                        }
+                      };
+                    })();""")
+                    serve_ready_camera(page)
+
+                    def frames(route):
+                        position = int(route.request.url.rsplit('=', 1)[1])
+                        rendered = [[round(i * 1000 / 15), [[1000, 1500, 3400, 5100]], []] for i in range(90)]
+                        route.fulfill(json={'frames': rendered, 'latest': position + 1000})
+
+                    requests = []
+
+                    def media(route):
+                        requests.append(route.request.resource_type)
+                        route.fulfill(body=clip, content_type='video/mp4')
+
+                    page.route('**/api/frames/**', frames)
+                    page.route('**/live/*.mp4?*', media)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    video = page.locator('#camera-video')
+                    page.wait_for_function("""() => {
+                      const video = document.querySelector('#camera-video');
+                      return video.currentTime > 0.15 && document.querySelector('.baby-outline');
+                    }""", timeout=7000)
+                    self.assertEqual(requests, ['fetch'])
+                    self.assertTrue(video.evaluate('video => video.src.startsWith("blob:") && video.disableRemotePlayback'))
+                    previous_view = video.get_attribute('data-view')
+                    page.evaluate('window.rejectManagedSource = true; reloadStream()')
+                    page.wait_for_function("""old => {
+                      const video = document.querySelector('#camera-video');
+                      return video.dataset.view && video.dataset.view !== old && !video.src.startsWith('blob:') &&
+                        video.currentTime > 0.15 && !video.disableRemotePlayback && document.querySelector('.baby-outline');
+                    }""", arg=previous_view, timeout=7000)
+                    self.assertEqual(requests[:2], ['fetch', 'fetch'])
+                    self.assertIn('media', requests[2:])
+            finally:
+                server.shutdown()
+
     def test_buffered_viewer_preserves_overlays_after_ingest_recovers(self):
         try:
             ffmpeg = find_media_tool('ffmpeg')

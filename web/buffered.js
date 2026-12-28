@@ -26,15 +26,23 @@
     return null;
   }
 
+  const managed = typeof window.MediaSource !== 'function';
+  const MediaBuffer = managed ? window.ManagedMediaSource : window.MediaSource;
+  if (typeof MediaBuffer !== 'function') return;
+
   // The raw HTML media element remains the fallback for engines that cannot
   // append the timed MP4. Both paths use the same server presentation clock.
   window.MonaiBufferedPlayback = function (video, url, onFailure, onPlayBlocked) {
     const controller = new AbortController();
     const {signal} = controller;
-    const source = new MediaSource();
+    const source = new MediaBuffer();
     const objectURL = URL.createObjectURL(source);
-    video.src = objectURL;
+    const remotePlaybackDisabled = video.disableRemotePlayback;
     let startup, displayed = false, awaitingGesture = false;
+    // Safari requires an alternate AirPlay source or remote playback disabled
+    // while using ManagedMediaSource. Restore the direct player's preference on close.
+    if (managed) video.disableRemotePlayback = true;
+    video.src = objectURL;
 
     function watchStartup() {
       if (signal.aborted || displayed || awaitingGesture) return;
@@ -58,6 +66,7 @@
       clearTimeout(startup);
       controller.abort();
       URL.revokeObjectURL(objectURL);
+      if (managed) video.disableRemotePlayback = remotePlaybackDisabled;
     }
 
     function fail(retry = false) {
@@ -94,7 +103,7 @@
           initial = combined;
           codec = initializationCodec(initial);
         }
-        if (!MediaSource.isTypeSupported(codec)) throw new Error('Camera media format unavailable');
+        if (!MediaBuffer.isTypeSupported(codec)) throw new Error('Camera media format unavailable');
         const buffer = source.addSourceBuffer(codec);
         const update = operation => new Promise((resolve, reject) => {
           if (signal.aborted) {

@@ -69,13 +69,16 @@ and restart the LAN viewer. Choose **Low latency (WebRTC)** under **View →
 Connection**. This requires the browser to reach the media transport on the
 LAN. **Buffered HTTP** remains the initial selection and matches boxes to
 the displayed frame. WebRTC boxes use a separate metadata reader.
-On browsers with compatible Media Source support, the buffered player can
-skip ahead within its existing video buffer while keeping frame timestamps.
-The viewer falls back to direct MP4 playback if the browser cannot use that
-buffer. It can still reopen a stale stream on either playback path, including
-when a playing tab returns after a long time in the background.
-If you paused the viewer, automatic recovery leaves playback paused until you
-press Play.
+On browsers with compatible Media Source or Managed Media Source support,
+the buffered player can catch up while keeping frame timestamps. On Safari
+devices that require Managed Media Source, this mode disables AirPlay while
+the managed buffer is active. Direct MP4 playback remains the fallback when
+the browser cannot use the buffer.
+[WebKit guidance for Safari 17.1](https://webkit.org/blog/14735/)
+
+The viewer can reopen a stale stream on either playback path, including after a
+playing tab returns from the background. If you paused the viewer, press Play
+to resume after recovery.
 
 On Windows, the sign-in task can select the current address automatically
 within the configured home subnet. It refuses to start if zero or more than
