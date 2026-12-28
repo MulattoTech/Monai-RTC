@@ -91,6 +91,7 @@ p{font-size:14px;color:var(--muted);line-height:1.5;margin:9px 0 15px}
 .listen-level output{min-width:3ch;text-align:right;font-variant-numeric:tabular-nums}
 
 .text-action{padding-right:0}
+#sync-boxes{min-width:0;text-align:right}
 .reported-values{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
 .reported-values dt{padding-top:10px;font-size:14px}
 .reported-values dd{margin:2px 0 9px}
@@ -204,6 +205,9 @@ body.player-expanded{overflow:hidden}
         <label class="line switch"><span>Baby box</span><input type="checkbox" id="show-baby" checked></label>
         <label class="line switch"><span>Blue detection box</span><input type="checkbox" id="show-person" checked></label>
         <span id="box-state" role="status"></span>
+        <div class="line" id="box-timing" hidden>
+          <span>Approximate timing</span><button class="text-action" id="sync-boxes" type="button">Sync boxes with video</button>
+        </div>
         <label class="line" id="listen-level-row">
           <span>Listening volume</span>
           <span class="listen-level">
@@ -610,6 +614,11 @@ body.player-expanded{overflow:hidden}
     const host = window.location.hostname;
     const sameOrigin = document.documentElement.hasAttribute('data-local-gateway');
     const transport = document.getElementById('transport');
+    const boxTiming = document.getElementById('box-timing');
+    document.getElementById('sync-boxes').addEventListener('click', () => {
+      transport.value = 'http';
+      transport.dispatchEvent(new Event('change'));
+    });
     const lanView = document.documentElement.hasAttribute('data-lan-view');
     const accessView = sameOrigin && !lanView && document.documentElement.hasAttribute('data-buffered-only');
     if (lanView) {
@@ -2000,6 +2009,7 @@ body.player-expanded{overflow:hidden}
 
     async function reloadStream(automatic = false, detail = 'Connecting to camera…', accessDenied = false) {
       if (!signInLink.hidden) return;
+      boxTiming.hidden = !timedMetadata || transport.hidden || transport.value !== 'rtc';
       clearTimeout(retryTimer);
       retryTimer = null;
       retryOnReturn = false;
