@@ -336,6 +336,8 @@ class WebViews(unittest.TestCase):
                             })
 
                     page.route('**/api/settings', settings)
+                    page.route('**/api/recordings?*', lambda route: route.fulfill(
+                        json={'month': route.request.url.rsplit('=', 1)[1], 'days': []}))
                     page.route('**/api/recordings?month=2026-02', lambda route: route.fulfill(json={'month':'2026-02','days':[1]}))
                     page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
                     page.locator('[data-panel="camera"]').click()
@@ -349,9 +351,15 @@ class WebViews(unittest.TestCase):
                     page.get_by_text('Card status · No card', exact=True).wait_for()
                     self.assertTrue(page.get_by_role('button', name='Read dates').is_disabled())
                     self.assertEqual(page.locator('#recording-dates li').count(), 0)
+                    status = None
+                    page.get_by_role('button', name='Read card status').click()
+                    page.get_by_text('Card status unavailable. Read again before browsing recordings.', exact=True).wait_for()
+                    self.assertTrue(page.get_by_role('button', name='Read dates').is_disabled())
+                    self.assertEqual(page.locator('#recording-dates li').count(), 0)
                     status = 3
                     page.get_by_role('button', name='Read card status').click()
                     page.get_by_text('Card status · Low space', exact=True).wait_for()
+                    page.get_by_role('button', name='Feb 1, 2026').wait_for()
                     self.assertTrue(page.get_by_role('button', name='Read dates').is_enabled())
                     status = None
                     page.get_by_role('button', name='Read card status').click()

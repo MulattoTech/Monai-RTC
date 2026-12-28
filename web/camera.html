@@ -1233,8 +1233,13 @@ body.player-expanded{overflow:hidden}
         if (checking) {
           cardNote.textContent = 'Reading card status…';
         } else {
-          cardUnavailable = [2, 4, 5, 7].includes(state);
-          cardNote.textContent = label ? 'Card status · ' + label : 'Card status unavailable.';
+          if (label) {
+            cardUnavailable = [2, 4, 5, 7].includes(state);
+            cardNote.textContent = 'Card status · ' + label;
+          } else {
+            cardNote.textContent = cardUnavailable ? 'Card status unavailable. Read again before browsing recordings.'
+              : 'Card status unavailable.';
+          }
           if (cardUnavailable) {
             stopCalendarRead('Stopped waiting for the camera reply.');
             clearCalendar();

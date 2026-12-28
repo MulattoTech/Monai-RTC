@@ -164,7 +164,10 @@ def filter_snapshot(payload):
     editable = data.get('editable')
     card_status = data['values'].get('cardStatus')
     card_ready = type(card_status) is int and card_status in (1, 3)
+    hide_capacity = 'cardStatus' in data['values'] and not card_ready
     for name, value in data['values'].items():
+        if hide_capacity and name in CARD_CAPACITY:
+            continue
         field = setting_field(name, value)
         if field is not None:
             values[name] = value
