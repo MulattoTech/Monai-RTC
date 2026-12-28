@@ -212,6 +212,57 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_confirmed_rotation_refreshes_video_and_preserves_pause(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.camera_ip = '192.168.1.2'
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page()
+                    page.set_default_timeout(5000)
+                    serve_ready_camera(page, READER.replace('this.canvas =',
+                        'window.rotationViews = (window.rotationViews || 0) + 1; this.canvas ='))
+                    rotated, reject = False, True
+
+                    def settings(route):
+                        nonlocal rotated
+                        edit = route.request.post_data_json
+                        if edit:
+                            if reject:
+                                route.fulfill(status=409)
+                                return
+                            rotated = edit['value']
+                        route.fulfill(json={'at':'2026-02-02T10:00:00Z', 'values':{'rotate':rotated},
+                            'fields':{'rotate':{'label':'Rotate image','type':'boolean','editable':True}}})
+
+                    page.route('**/api/settings', settings)
+                    page.route('**/api/quality', lambda route: route.fulfill(json={'requestedClarity':4}))
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.get_by_text('LIVE', exact=True).wait_for()
+                    page.locator('[data-panel="camera"]').click()
+                    page.locator('#device-summary > summary').click()
+                    rotation = page.get_by_role('checkbox', name='Rotate image')
+                    save = page.locator('#setting-rotate + dd').get_by_role('button', name='Save')
+                    rotation.check()
+                    save.click()
+                    page.locator('#reported-at').get_by_text('Save rejected. Current camera settings are shown.').wait_for()
+                    self.assertEqual(page.evaluate('window.rotationViews'), 1)
+
+                    reject = False
+                    rotation.check()
+                    save.click()
+                    page.wait_for_function('window.rotationViews === 2 && video.currentTime > 0')
+                    self.assertTrue(rotation.is_checked())
+                    page.locator('#playback-btn').click()
+                    rotation.uncheck()
+                    save.click()
+                    page.wait_for_function('!video.srcObject && video.paused')
+                    self.assertFalse(rotation.is_checked())
+                    self.assertEqual(page.evaluate('window.rotationViews'), 2)
+            finally:
+                server.shutdown()
+
     def test_1080p_is_a_viewer_preference_and_requires_the_relay(self):
         available, ready = True, True
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw, \

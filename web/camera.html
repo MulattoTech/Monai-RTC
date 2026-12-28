@@ -1046,8 +1046,12 @@ body.player-expanded{overflow:hidden}
           }
           renderSettings(snapshot);
           haveSettings = true;
-          if (edit) settingsMessage('Saved and confirmed by the camera.');
-          else if (interruptedSave) settingsMessage('Save unconfirmed. Current camera settings are shown.');
+          if (edit) {
+            settingsMessage('Saved and confirmed by the camera.');
+            if (edit.field === 'rotate' && edit.expected !== edit.value) {
+              reloadStream(true, 'Refreshing camera orientation…');
+            }
+          } else if (interruptedSave) settingsMessage('Save unconfirmed. Current camera settings are shown.');
           else if (!aiFields.childElementCount) {
             document.querySelector('#ai-reported-at').textContent = 'The camera reported no AI settings.';
           }
