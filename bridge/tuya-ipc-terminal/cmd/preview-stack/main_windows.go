@@ -92,7 +92,7 @@ func run(address string) error {
 		return err
 	}
 	defer windows.CloseHandle(bridge)
-	viewer, err := start("start_runtime.ps1", "-Service", "Viewer")
+	viewer, err := start("start_runtime.ps1", "-Service", "Viewer", "-EnableLocalControls")
 	if err != nil {
 		return err
 	}

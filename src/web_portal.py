@@ -466,7 +466,7 @@ class Portal(BaseHTTPRequestHandler):
     do_PATCH = do_DELETE = do_OPTIONS = forward_whep
 
     def local_controls(self):
-        return (getattr(self.server, 'camera_ip', None) and
+        return ((getattr(self.server, 'local_controls_enabled', False) or getattr(self.server, 'camera_ip', None)) and
                 self.headers.get('Host') == f'127.0.0.1:{self.server.server_port}' and
                 not any(key.lower().startswith(('cf-', 'x-forwarded-', 'forwarded'))
                         for key in self.headers))
@@ -757,6 +757,8 @@ def main():
     parser.add_argument('--access-controls', action='store_true')
     parser.add_argument('--camera-ip', type=ipaddress.IPv4Address,
                         help='Enable direct loopback-only camera controls for this LAN address')
+    parser.add_argument('--local-controls', action='store_true',
+                        help='Enable direct loopback-only controls for the running local bridge')
     parser.add_argument('--binary', type=Path, default=WEB.parent / 'bridge/tuya-ipc-terminal/tuya-ipc-terminal.exe')
     parser.add_argument('--lan-address', type=ipaddress.IPv4Address)
     parser.add_argument('--lan-network', type=ipaddress.IPv4Network)
@@ -766,6 +768,11 @@ def main():
     parser.add_argument('--timed-encoder', choices=('h264_amf', 'libx264'), default='h264_amf',
                         help='Encoder for synchronized buffered playback and detection overlays')
     args = parser.parse_args()
+    local_controls = args.local_controls or args.camera_ip is not None
+    if args.camera_ip is not None and not args.camera_ip.is_private:
+        parser.error('Controls require a private camera address.')
+    if local_controls and (args.access_team is not None or args.access_audience is not None):
+        parser.error('Local controls require the loopback viewer.')
     if args.access_controls and not (args.access_team and args.access_audience):
         parser.error('Remote controls require a Cloudflare Access application.')
     if args.lan_advertise and not (args.lan_hostname and args.lan_hostname.endswith('.local')):
@@ -779,7 +786,7 @@ def main():
                 or not any(args.lan_network.subnet_of(block) for block in LAN_RANGES)
                 or args.lan_address not in args.lan_network
                 or args.access_team is not None or args.access_audience is not None
-                or args.camera_ip is not None):
+                or local_controls):
             parser.error('LAN viewing requires a private IPv4 address and its subnet, without controls or Access options.')
     bind = str(args.lan_address) if args.lan_address is not None else '127.0.0.1'
     with ThreadingHTTPServer((bind, args.port), Portal) as server:
@@ -787,16 +794,14 @@ def main():
         server.lan_hostname = args.lan_hostname
         server.lan_webrtc = args.lan_webrtc
         if args.access_team is not None or args.access_audience is not None:
-            if not args.access_team or not args.access_audience or args.camera_ip:
+            if not args.access_team or not args.access_audience:
                 parser.error('Use both Access arguments on a separate viewer without controls.')
             server.access = Access(args.access_team, args.access_audience)
             server.access_controls = args.access_controls
             if args.access_controls:
                 server.control_lock = threading.Lock()
-        if args.camera_ip:
-            if not args.camera_ip.is_private:
-                parser.error('Controls require a private camera address.')
-            server.camera_ip = args.camera_ip
+        if local_controls:
+            server.local_controls_enabled = True
             server.control_lock = threading.Lock()
         server.metadata = Metadata(find_media_tool('ffmpeg'), args.timed_encoder)
         print(f'http://{bind}:{server.server_port}/camera.html', flush=True)

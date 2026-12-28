@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Media', 'Viewer')][string]$Service,
-    [ValidateRange(0, 65535)][int]$ViewerPort = 8765
+    [ValidateRange(0, 65535)][int]$ViewerPort = 8765,
+    [switch]$EnableLocalControls
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,7 +19,9 @@ try {
         $env:MONAI_RELAY_ENCODER = 'libx264'
         & $program '.\mediamtx.yml'
     } else {
-        & $program '.\src\web_portal.py' --port $ViewerPort --timed-encoder libx264
+        $viewerArgs = @('.\src\web_portal.py', '--port', $ViewerPort, '--timed-encoder', 'libx264')
+        if ($EnableLocalControls) { $viewerArgs += '--local-controls' }
+        & $program @viewerArgs
     }
     if ($LASTEXITCODE -ne 0) { throw "Monai $Service exited with code $LASTEXITCODE." }
 } finally {

@@ -89,6 +89,15 @@ class OriginTests(unittest.TestCase):
                 self.assertEqual(request('/', Host=REMOTE_HOST)[0], 403)
                 self.assertEqual(request('/', **{'CF-Ray': 'test'})[0], 403)
                 self.assertEqual(request('/live/other.mp4')[0], 404)
+                server.local_controls_enabled = True
+                code, source = request('/camera.html')
+                self.assertEqual(code, 200)
+                self.assertIn(b'data-local-gateway data-controls>', source)
+                code, source = request('/camera.html', Host=f'localhost:{server.server_port}')
+                self.assertEqual(code, 200)
+                self.assertNotIn(b'data-controls>', source)
+                self.assertEqual(request('/api/settings', 'POST', Host=f'localhost:{server.server_port}')[0], 403)
+                server.local_controls_enabled = False
                 server.access = Mock()
                 server.access.expiry.return_value = 0
                 self.assertEqual(request('/', Host=REMOTE_HOST)[0], 403)

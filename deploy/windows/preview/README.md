@@ -41,7 +41,7 @@ Start the saved camera profile, media server and viewer together.
 .\monai-preview.exe
 ```
 
-Open [the camera viewer](http://127.0.0.1:8765/camera.html) once the launcher reports it is listening. Select **Buffered HTTP** under **Connection** to use frame-synchronized detection data. Use 480p if the PC cannot encode full resolution in real time. Ctrl+C in the launcher stops the services it started. The preview binds its media and viewer ports to loopback. If the launcher reports a port conflict, leave the existing deployment running unless you intend to replace it.
+Open [the camera viewer](http://127.0.0.1:8765/camera.html) once the launcher reports it is listening. The preview launcher enables camera controls on that loopback page. Select **Buffered HTTP** under **Connection** to use frame-synchronized detection data. Use 480p if the PC cannot encode full resolution in real time. Ctrl+C in the launcher stops the services it started. The preview binds its media and viewer ports to loopback. If the launcher reports a port conflict, leave the existing deployment running unless you intend to replace it.
 
 During setup, you can save `-CameraMacAddress` in place of `-CameraIP`. The camera launcher then looks up the MAC address in the Windows IPv4 neighbor cache. If the lookup fails or DHCP changes a saved IP, check the current address in the router client list. Use `./monai-preview.exe -camera-ip 192.0.2.10` for a one-time override, replacing the example with the camera's current address.
 
@@ -55,7 +55,7 @@ To troubleshoot individual components, start each service in a separate PowerShe
 # Second session
 .\start_camera.ps1 -ProfileCameraIP '192.0.2.10'
 # Third session
-.\start_runtime.ps1 -Service Viewer
+.\start_runtime.ps1 -Service Viewer -EnableLocalControls
 ```
 
 `start_camera.ps1 -CheckOnly` verifies the profile and confirms both vault entries without opening a camera connection.
