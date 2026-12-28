@@ -855,6 +855,7 @@ body.player-expanded{overflow:hidden}
       const position = document.querySelector('#reported-position');
       const positionButton = document.querySelector('#read-position');
       const pad = controls.querySelector('.pad');
+      const controlTimeout = 12000;
       let held = null;
       let controlling = false;
 
@@ -865,7 +866,7 @@ body.player-expanded{overflow:hidden}
         try {
           const reply = await fetch('/api/settings', {
             method:'POST', headers:{'Content-Type':'application/json', 'X-Monai-Control':'local'},
-            body:'{}', cache:'no-store'
+            body:'{}', cache:'no-store', signal:AbortSignal.timeout(controlTimeout)
           });
           if (!reply.ok || reply.status === 204) throw new Error();
           const {values} = await reply.json();
@@ -891,7 +892,7 @@ body.player-expanded{overflow:hidden}
         for (const button of qualityButtons) button.removeAttribute('aria-pressed');
         requestedQuality.textContent = 'Reading camera resolution…';
         try {
-          const reply = await fetch('/api/quality', {cache:'no-store'});
+          const reply = await fetch('/api/quality', {cache:'no-store', signal:AbortSignal.timeout(controlTimeout)});
           if (!reply.ok) throw new Error();
           const data = await reply.json();
           if (sequence !== qualitySequence) return;
@@ -1113,7 +1114,7 @@ body.player-expanded{overflow:hidden}
           do {
             const response = await fetch('/api/control', {
               method: 'POST', headers: {'Content-Type': 'application/json', 'X-Monai-Control': 'local'},
-              body: JSON.stringify(action)
+              body: JSON.stringify(action), signal:AbortSignal.timeout(controlTimeout)
             });
             if (response.status === 503) {
               feedback.textContent = 'The bridge is waiting for the camera.';

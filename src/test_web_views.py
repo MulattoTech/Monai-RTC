@@ -589,6 +589,37 @@ class WebViews(unittest.TestCase):
                         self.assertEqual(len(moves), stopped, interrupt)
                         page.mouse.up()
                         page.get_by_text('Camera acknowledged movement and stop.').wait_for()
+
+                    page.evaluate("""() => {
+                      window.stallControlPath = '/api/control';
+                      window.stalledRequests = 0;
+                      const fetchNormally = window.fetch;
+                      const timeoutNormally = AbortSignal.timeout.bind(AbortSignal);
+                      AbortSignal.timeout = ms => timeoutNormally(ms === 12000 ? 150 : ms);
+                      window.fetch = (url, options) => {
+                        if (url !== window.stallControlPath) return fetchNormally(url, options);
+                        window.stalledRequests++;
+                        return new Promise((resolve, reject) => {
+                          options?.signal?.addEventListener('abort', () => reject(options.signal.reason), {once:true});
+                        });
+                      };
+                    }""")
+                    left.hover()
+                    page.mouse.down()
+                    try:
+                        page.get_by_text('Camera control unconfirmed. Check the live view.').wait_for(timeout=3000)
+                        self.assertTrue(page.get_by_role('button', name='Pan right').is_enabled())
+                        page.wait_for_timeout(300)
+                        self.assertEqual(page.evaluate('window.stalledRequests'), 1)
+                    finally:
+                        page.mouse.up()
+
+                    count = len(moves)
+                    page.evaluate("window.stallControlPath = '/api/settings'")
+                    left.click()
+                    page.get_by_text('Camera position unavailable. Try reading it again.').wait_for(timeout=3000)
+                    self.assertTrue(page.get_by_role('button', name='Pan right').is_enabled())
+                    self.assertEqual(len(moves), count + 1)
             finally:
                 server.shutdown()
 
