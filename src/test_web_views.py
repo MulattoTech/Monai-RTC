@@ -195,11 +195,18 @@ class WebViews(unittest.TestCase):
             try:
                 with pw.chromium.launch(channel='chrome') as browser:
                     page = browser.new_page(has_touch=True, is_mobile=True, viewport={'width': 390, 'height': 844})
+                    page.set_default_timeout(5000)
+                    page.add_init_script("""(() => {
+                      Object.defineProperty(document, 'fullscreenEnabled', {value:false});
+                      if (!localStorage.getItem('monai-views')) {
+                        localStorage.setItem('monai-views', JSON.stringify([{name:'Legacy view', zoom:2, x:0.1, y:0.1}]));
+                      }
+                    })();""")
                     serve_ready_camera(page)
                     page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
                     page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.2", timeout=5000)
                     box = page.locator('.video-wrapper').bounding_box()
-                    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+                    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 3
                     cdp = page.context.new_cdp_session(page)
 
                     def touch(kind, spread=None):
@@ -214,11 +221,27 @@ class WebViews(unittest.TestCase):
                     touch('touchEnd')
                     zoom = page.locator('#zoom-btn')
                     page.wait_for_function("document.querySelector('#zoom-btn').textContent === 'Zoom 1.6×'", timeout=3000)
+                    transform_y = """() => {
+                      const plane = document.querySelector('.camera-plane');
+                      return new DOMMatrixReadOnly(getComputedStyle(plane).transform).f;
+                    }"""
+                    original_y = page.evaluate(transform_y)
+                    self.assertGreater(original_y, 10)
                     page.once('dialog', lambda dialog: dialog.accept('Pinched view'))
                     page.locator('#save-view').click()
+                    page.get_by_role('button', name='Fullscreen', exact=True).click()
+                    page.wait_for_function(f'() => Math.abs(({transform_y})()) < 1')
+                    page.get_by_role('button', name='Exit fullscreen', exact=True).click()
+                    page.wait_for_function("!document.querySelector('.player-container').hasAttribute('data-expanded')", timeout=5000)
+                    page.wait_for_function(f'y => Math.abs(({transform_y})() - y) < 1', arg=original_y, timeout=5000)
                     page.reload()
+                    page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.2", timeout=5000)
                     page.get_by_role('button', name='Pinched view · 1.6×').click()
                     self.assertEqual(zoom.text_content(), 'Zoom 1.6×')
+                    self.assertAlmostEqual(page.evaluate(transform_y), original_y, delta=1)
+                    page.get_by_role('button', name='Legacy view · 2×').click()
+                    plane_height = page.locator('.camera-plane').evaluate('plane => plane.clientHeight')
+                    self.assertAlmostEqual(page.evaluate(transform_y), plane_height * .1, delta=1)
             finally:
                 server.shutdown()
 

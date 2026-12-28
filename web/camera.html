@@ -279,13 +279,23 @@ body.player-expanded{overflow:hidden}
     const plane = video.parentElement;
     const touches = new Map();
     let zoom = 1, offsetX = 0, offsetY = 0, drag, pinch;
-    function positionVideo() {
-      const width = plane.clientWidth, height = plane.clientHeight;
-      const scale = Math.min(width / video.videoWidth, height / video.videoHeight);
-      const x = video.videoWidth ? Math.max(0, (video.videoWidth * scale * zoom - width) / 2) : 0;
-      const y = video.videoHeight ? Math.max(0, (video.videoHeight * scale * zoom - height) / 2) : 0;
-      offsetX = Math.min(x, Math.max(-x, offsetX));
-      offsetY = Math.min(y, Math.max(-y, offsetY));
+    let sourceX = 0, sourceY = 0;
+    function fittedVideo() {
+      const scale = video.videoWidth && video.videoHeight
+        ? Math.min(plane.clientWidth / video.videoWidth, plane.clientHeight / video.videoHeight) : 0;
+      return {width:video.videoWidth * scale, height:video.videoHeight * scale};
+    }
+    function positionVideo(requestX, requestY) {
+      const {width, height} = fittedVideo();
+      const limitX = Math.max(0, (width * zoom - plane.clientWidth) / 2);
+      const limitY = Math.max(0, (height * zoom - plane.clientHeight) / 2);
+      offsetX = Math.min(limitX, Math.max(-limitX, requestX ?? sourceX * width));
+      offsetY = Math.min(limitY, Math.max(-limitY, requestY ?? sourceY * height));
+      if (requestX !== undefined) {
+        // Layout can temporarily clamp a crop. Only a framing action replaces it.
+        sourceX = width ? offsetX / width : 0;
+        sourceY = height ? offsetY / height : 0;
+      }
       plane.style.transform = 'translate(' + offsetX + 'px,' + offsetY + 'px) scale(' + zoom + ')';
     }
     function touchGeometry() {
@@ -334,9 +344,7 @@ body.player-expanded{overflow:hidden}
         drag.offsetY = offsetY;
         manual();
       }
-      offsetX = drag.offsetX + dx;
-      offsetY = drag.offsetY + dy;
-      positionVideo();
+      positionVideo(drag.offsetX + dx, drag.offsetY + dy);
     });
     function finishPointer(event) {
       if (event.type === 'lostpointercapture' && event.target !== plane) return;
@@ -349,16 +357,12 @@ body.player-expanded{overflow:hidden}
     let previousWidth = 0, previousHeight = 0;
     new ResizeObserver(() => {
       if (!plane.clientWidth || !plane.clientHeight) return;
-      if (plane.clientWidth !== previousWidth || plane.clientHeight !== previousHeight) pinch = null;
-      if (previousWidth && previousHeight) {
-        offsetX *= plane.clientWidth / previousWidth;
-        offsetY *= plane.clientHeight / previousHeight;
-      }
+      if (plane.clientWidth !== previousWidth || plane.clientHeight !== previousHeight) pinch = drag = null;
       previousWidth = plane.clientWidth;
       previousHeight = plane.clientHeight;
       positionVideo();
     }).observe(plane);
-    video.addEventListener('resize', positionVideo);
+    video.addEventListener('resize', () => positionVideo());
     const follow = document.querySelector('#follow');
     const followStatus = document.querySelector('#follow-status');
     const boxToggle = document.querySelector('#show-baby');
@@ -366,15 +370,19 @@ body.player-expanded{overflow:hidden}
     const wide = document.querySelector('#wide');
     const closeup = document.querySelector('#closeup');
     const zoomLabel = factor => Number(factor.toFixed(2)) + '×';
-    function frameView(factor, x = 0, y = 0) {
+    function frameView(factor, x = 0, y = 0, space = 'pixels') {
       zoom = factor;
-      offsetX = x;
-      offsetY = y;
       plane.toggleAttribute('data-zoom', zoom > 1);
       zoomButton.textContent = 'Zoom ' + zoomLabel(zoom);
       wide.setAttribute('aria-pressed', String(zoom === 1));
       closeup.setAttribute('aria-pressed', String(zoom > 1));
-      positionVideo();
+      if (space === 'video') {
+        sourceX = x;
+        sourceY = y;
+        positionVideo();
+      } else {
+        positionVideo(x, y);
+      }
     }
     function manual() {
       follow.checked = false;
@@ -430,7 +438,8 @@ body.player-expanded{overflow:hidden}
         view.textContent = item.name + ' · ' + zoomLabel(item.zoom);
         view.onclick = () => {
           manual();
-          frameView(item.zoom, item.x * plane.clientWidth, item.y * plane.clientHeight);
+          if (item.space === 'video') frameView(item.zoom, item.x, item.y, item.space);
+          else frameView(item.zoom, item.x * plane.clientWidth, item.y * plane.clientHeight);
         };
         const remove = document.createElement('button');
         remove.textContent = '×';
@@ -451,7 +460,7 @@ body.player-expanded{overflow:hidden}
     saveView.onclick = () => {
       const name = window.prompt('Name this view', 'View ' + (presets.length + 1))?.trim();
       if (!name || presets.length >= 6) return;
-      presets.push({name:name.slice(0,24), zoom, x:offsetX/plane.clientWidth, y:offsetY/plane.clientHeight});
+      presets.push({name:name.slice(0,24), zoom, space:'video', x:sourceX, y:sourceY});
       storeViews();
     };
     showViews();
