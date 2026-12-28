@@ -104,7 +104,16 @@ func TestPreviewJobClosesLauncherAndItsDescendant(t *testing.T) {
 	}
 }
 
-func TestPreviewRestartsViewerWithoutStoppingMediaOrBridge(t *testing.T) {
+func TestPreviewRestartsOneServiceWithoutStoppingTheOthers(t *testing.T) {
+	for _, service := range []string{"Camera bridge", "Viewer"} {
+		t.Run(service, func(t *testing.T) {
+			testPreviewServiceRestart(t, service)
+		})
+	}
+}
+
+func testPreviewServiceRestart(t *testing.T, failing string) {
+	t.Helper()
 	root := t.TempDir()
 	powershell := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 	startFixture := func(job windows.Handle) (windows.Handle, error) {
@@ -120,56 +129,70 @@ func TestPreviewRestartsViewerWithoutStoppingMediaOrBridge(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer windows.CloseHandle(media)
-	bridge, err := startFixture(stackJob)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer windows.CloseHandle(bridge)
 
 	ready := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer ready.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
-	viewer, err := openViewer(ctx, ready.Client(), ready.URL, startFixture)
+	startBridge := func() (*previewProcess, error) { return openPreviewProcess(startFixture) }
+	startViewer := func() (*previewProcess, error) { return openViewer(ctx, ready.Client(), ready.URL, startFixture) }
+	bridge, err := startBridge()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := windows.TerminateProcess(viewer.process, 1); err != nil {
+	viewer, err := startViewer()
+	if err != nil {
+		bridge.close()
+		t.Fatal(err)
+	}
+	services := []previewService{
+		{name: "Camera bridge", process: bridge, open: startBridge, started: time.Now()},
+		{name: "Viewer", process: viewer, open: startViewer, started: time.Now()},
+	}
+	failedIndex := 0
+	if failing == "Viewer" {
+		failedIndex = 1
+	}
+	healthy := services[1-failedIndex].process.process
+	if err := windows.TerminateProcess(services[failedIndex].process.process, 1); err != nil {
 		viewer.close()
+		bridge.close()
 		t.Fatal(err)
 	}
 
 	restarted := make(chan int, 1)
 	finished := make(chan error, 1)
+	open := services[failedIndex].open
+	attempts := 0
+	services[failedIndex].open = func() (*previewProcess, error) {
+		attempts++
+		if attempts == 1 {
+			return nil, errors.New("fixture launch failure")
+		}
+		replacement, err := open()
+		if err == nil {
+			restarted <- attempts
+		}
+		return replacement, err
+	}
 	go func() {
-		attempts := 0
-		finished <- supervisePreview(ctx, media, bridge, viewer, func() (*viewerProcess, error) {
-			attempts++
-			if attempts == 1 {
-				return nil, errors.New("fixture viewer launch failure")
-			}
-			replacement, err := openViewer(ctx, ready.Client(), ready.URL, startFixture)
-			if err == nil {
-				restarted <- attempts
-			}
-			return replacement, err
-		}, func() {})
+		finished <- supervisePreview(ctx, media, services, func() {})
 	}()
 	select {
 	case attempts := <-restarted:
 		if attempts != 2 {
-			t.Fatalf("viewer restarted after %d attempts, want 2", attempts)
+			t.Fatalf("%s restarted after %d attempts, want 2", failing, attempts)
 		}
 	case err := <-finished:
-		t.Fatalf("preview stopped during a viewer failure: %v", err)
+		t.Fatalf("preview stopped during %s recovery: %v", failing, err)
 	case <-ctx.Done():
-		t.Fatal("viewer was not restarted")
+		t.Fatalf("%s was not restarted", failing)
 	}
-	for _, process := range []windows.Handle{media, bridge} {
+	for _, process := range []windows.Handle{media, healthy} {
 		if done, err := processExited(process); err != nil || done {
-			t.Fatalf("a healthy service stopped during viewer recovery: %v", err)
+			t.Fatalf("a healthy service stopped during %s recovery: %v", failing, err)
 		}
 	}
 	cancel()
@@ -180,5 +203,35 @@ func TestPreviewRestartsViewerWithoutStoppingMediaOrBridge(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("preview did not shut down after cancellation")
+	}
+}
+
+func TestPreviewServiceRetriesAtOneTwoAndFourSecondsThenReportsFailure(t *testing.T) {
+	cause := errors.New("fixture launch failure")
+	attempts := 0
+	start := time.Unix(100, 0)
+	service := previewService{name: "Camera bridge", open: func() (*previewProcess, error) {
+		attempts++
+		return nil, cause
+	}}
+	if err := service.check(start); err != nil {
+		t.Fatal(err)
+	}
+	for index, offset := range []time.Duration{time.Second, 3 * time.Second, 7 * time.Second} {
+		at := start.Add(offset)
+		if err := service.check(at.Add(-time.Millisecond)); err != nil || attempts != index {
+			t.Fatalf("bridge retried too early: count %d, error %v", attempts, err)
+		}
+		if err := service.check(at); err != nil || attempts != index+1 {
+			t.Fatalf("bridge did not retry at %v: count %d, error %v", offset, attempts, err)
+		}
+		if index < 2 {
+			if err := service.check(at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := service.check(start.Add(8 * time.Second)); !errors.Is(err, cause) || attempts != 3 {
+		t.Fatalf("retry budget did not stop: count %d, error %v", attempts, err)
 	}
 }

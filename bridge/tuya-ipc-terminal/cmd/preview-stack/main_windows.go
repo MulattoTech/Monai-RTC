@@ -89,19 +89,24 @@ func run(address string) error {
 	if err := waitForHTTP(ctx, client, media, "MediaMTX", "http://127.0.0.1:9997/v3/config/global/get"); err != nil {
 		return err
 	}
-	bridge, err := start(job, "start_camera.ps1", cameraArgs...)
+	startBridge := func() (*previewProcess, error) {
+		return openPreviewProcess(func(bridgeJob windows.Handle) (windows.Handle, error) {
+			return start(bridgeJob, "start_camera.ps1", cameraArgs...)
+		})
+	}
+	bridge, err := startBridge()
 	if err != nil {
 		return err
 	}
-	defer windows.CloseHandle(bridge)
 	const streamState = "http://127.0.0.1:8765/api/stream-state"
-	startViewer := func() (*viewerProcess, error) {
+	startViewer := func() (*previewProcess, error) {
 		return openViewer(ctx, client, streamState, func(viewerJob windows.Handle) (windows.Handle, error) {
 			return start(viewerJob, "start_runtime.ps1", "-Service", "Viewer", "-EnableLocalControls")
 		})
 	}
 	viewer, err := startViewer()
 	if err != nil {
+		bridge.close()
 		return err
 	}
 	fmt.Println("Preview listening at http://127.0.0.1:8765/camera.html. Press Ctrl+C to stop.")
@@ -113,82 +118,102 @@ func run(address string) error {
 			lastStatus = status
 		}
 	}
-	return supervisePreview(ctx, media, bridge, viewer, startViewer, reportIngest)
+	services := []previewService{
+		{name: "Camera bridge", process: bridge, open: startBridge, started: time.Now()},
+		{name: "Viewer", process: viewer, open: startViewer, started: time.Now()},
+	}
+	return supervisePreview(ctx, media, services, reportIngest)
 }
 
-func supervisePreview(ctx context.Context, media, bridge windows.Handle, viewer *viewerProcess,
-	startViewer func() (*viewerProcess, error), reportIngest func()) error {
-	defer func() { viewer.close() }()
+func supervisePreview(ctx context.Context, media windows.Handle, services []previewService, reportIngest func()) error {
+	defer func() {
+		for i := range services {
+			services[i].process.close()
+		}
+	}()
 	reportIngest()
 	statusTicker := time.NewTicker(2 * time.Second)
 	defer statusTicker.Stop()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
-	viewerStarted := time.Now()
-	viewerRestarts := 0
-	var restartErr error
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-statusTicker.C:
 			reportIngest()
-		case <-ticker.C:
-			for _, service := range []struct {
-				name string
-				h    windows.Handle
-			}{{"MediaMTX", media}, {"camera bridge", bridge}} {
-				if done, err := processExited(service.h); err != nil || done {
-					return fmt.Errorf("%s stopped; the preview is shutting down", service.name)
+		case now := <-ticker.C:
+			if done, err := processExited(media); err != nil || done {
+				return errors.New("MediaMTX stopped; the preview is shutting down")
+			}
+			for i := range services {
+				if err := services[i].check(now); err != nil {
+					return err
 				}
-			}
-			if viewer != nil {
-				if done, err := processExited(viewer.process); err != nil {
-					return fmt.Errorf("checking the viewer process: %w", err)
-				} else if !done {
-					continue
+				if ctx.Err() != nil {
+					return nil
 				}
-				if time.Since(viewerStarted) >= time.Minute {
-					viewerRestarts = 0
-				}
-				viewer.close()
-				viewer = nil
-			}
-			if viewerRestarts == 3 {
-				if restartErr != nil {
-					return fmt.Errorf("the viewer did not stay running after three restart attempts: %w", restartErr)
-				}
-				return errors.New("the viewer did not stay running after three restart attempts")
-			}
-			delay := time.Second << viewerRestarts
-			viewerRestarts++
-			fmt.Printf("Viewer stopped. Restarting it in %s.\n", delay)
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return nil
-			case <-timer.C:
-			}
-			viewer, restartErr = startViewer()
-			if ctx.Err() != nil {
-				return nil
-			}
-			if viewer != nil {
-				viewerStarted = time.Now()
-				fmt.Println("Viewer available again.")
-				reportIngest()
 			}
 		}
 	}
 }
 
-type viewerProcess struct {
+type previewService struct {
+	name      string
+	process   *previewProcess
+	open      func() (*previewProcess, error)
+	started   time.Time
+	nextStart time.Time
+	attempts  int
+	failure   error
+}
+
+func (s *previewService) check(now time.Time) error {
+	if s.process != nil {
+		done, err := processExited(s.process.process)
+		if err != nil {
+			return fmt.Errorf("checking %s: %w", s.name, err)
+		}
+		if !done {
+			return nil
+		}
+		if now.Sub(s.started) >= time.Minute {
+			s.attempts = 0
+		}
+		s.process.close()
+		s.process = nil
+	}
+	if s.nextStart.IsZero() {
+		if s.attempts == 3 {
+			if s.failure != nil {
+				return fmt.Errorf("%s did not stay running after three restart attempts: %w", s.name, s.failure)
+			}
+			return fmt.Errorf("%s did not stay running after three restart attempts", s.name)
+		}
+		delay := time.Second << s.attempts
+		s.nextStart = now.Add(delay)
+		s.attempts++
+		fmt.Printf("%s stopped. Restarting it in %s.\n", s.name, delay)
+		return nil
+	}
+	if now.Before(s.nextStart) {
+		return nil
+	}
+	s.nextStart = time.Time{}
+	s.process, s.failure = s.open()
+	if s.process != nil {
+		s.started = time.Now()
+		fmt.Printf("%s running again.\n", s.name)
+	}
+	return nil
+}
+
+type previewProcess struct {
 	job     windows.Handle
 	process windows.Handle
 }
 
-func openViewer(ctx context.Context, client *http.Client, url string, launch func(windows.Handle) (windows.Handle, error)) (*viewerProcess, error) {
+func openPreviewProcess(launch func(windows.Handle) (windows.Handle, error)) (*previewProcess, error) {
 	job, err := createJob()
 	if err != nil {
 		return nil, err
@@ -198,15 +223,22 @@ func openViewer(ctx context.Context, client *http.Client, url string, launch fun
 		windows.CloseHandle(job)
 		return nil, err
 	}
-	viewer := &viewerProcess{job: job, process: process}
-	if err := waitForHTTP(ctx, client, process, "viewer", url); err != nil {
+	return &previewProcess{job: job, process: process}, nil
+}
+
+func openViewer(ctx context.Context, client *http.Client, url string, launch func(windows.Handle) (windows.Handle, error)) (*previewProcess, error) {
+	viewer, err := openPreviewProcess(launch)
+	if err != nil {
+		return nil, err
+	}
+	if err := waitForHTTP(ctx, client, viewer.process, "viewer", url); err != nil {
 		viewer.close()
 		return nil, err
 	}
 	return viewer, nil
 }
 
-func (p *viewerProcess) close() {
+func (p *previewProcess) close() {
 	if p != nil {
 		windows.CloseHandle(p.job)
 		windows.CloseHandle(p.process)

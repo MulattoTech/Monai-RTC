@@ -115,7 +115,7 @@ The launcher reports the camera feed separately from the viewer. **Camera feed r
 
 The viewer offers **Full resolution**, **Up to 1080p**, and **480p**. These settings apply to the current browser and leave camera source quality unchanged.
 
-If the web viewer stops, the preview tries to restart it while the camera bridge and MediaMTX continue running. After three failed attempts the preview exits and reports the failure. Press Ctrl+C to stop the launcher during a retry.
+If the web viewer or camera bridge stops, the preview tries to restart that service while the other services continue running. After three failed attempts the preview exits and reports the failure. Press Ctrl+C to stop the launcher during a retry.
 
 ## Upgrade or remove the preview
 
