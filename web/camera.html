@@ -162,6 +162,7 @@ body.player-expanded{overflow:hidden}
         <button type="button" class="btn" id="share-snapshot" hidden>Share snapshot</button>
       </div>
       <div class="stream-info"><strong id="resolution">Waiting for frames</strong><span id="message" role="status">Connecting to the camera…</span>
+      <button class="btn" type="button" id="playback-btn" disabled>Play</button>
       <button class="btn" id="reconnect-btn" onclick="reloadStream()">Reconnect</button>
       <a class="btn" href="/camera.html" id="reauth-link" hidden>Sign in again</a></div>
       <section hidden aria-label="Local recording">
@@ -1161,6 +1162,7 @@ body.player-expanded{overflow:hidden}
     let checkingPausedFeed = false;
     const reconnectButton = document.getElementById('reconnect-btn');
     const signInLink = document.getElementById('reauth-link');
+    const playbackButton = document.getElementById('playback-btn');
     let playClock, pausedAt, hiddenAt, hiddenPosition;
     let playingWhenHidden = false;
     const liveLagLimit = 8000;
@@ -1229,6 +1231,27 @@ body.player-expanded{overflow:hidden}
     video.addEventListener('volumechange', () => {
       muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
       refreshListeningVolume();
+    });
+    function refreshPlaybackButton() {
+      playbackButton.disabled = !video.srcObject && !video.hasAttribute('src');
+      playbackButton.textContent = video.paused || video.ended ? 'Play' : 'Pause';
+    }
+    for (const event of ['loadstart', 'loadedmetadata', 'play', 'pause', 'emptied', 'ended']) {
+      video.addEventListener(event, refreshPlaybackButton);
+    }
+    playbackButton.addEventListener('click', () => {
+      if (video.ended || video.error) {
+        reloadStream(true);
+      } else if (video.paused) {
+        const current = generation;
+        video.play().catch(error => {
+          if (current === generation && !leaving && error.name !== 'AbortError') {
+            setStatus('PAUSED', 'Unable to play. Try reconnecting.');
+          }
+        });
+      } else {
+        video.pause();
+      }
     });
     video.addEventListener('pause', () => {
       pausedAt = playClock ? Date.now() : null;
@@ -1464,6 +1487,7 @@ body.player-expanded{overflow:hidden}
         video.removeAttribute('src');
         video.load();
       }
+      refreshPlaybackButton();
       lastFrameAt = 0;
       captureMessage.textContent = '';
       resolution.textContent = 'Negotiating…';
@@ -1554,11 +1578,13 @@ body.player-expanded{overflow:hidden}
           reader = null;
           video.srcObject = null;
           lastFrameAt = 0;
+          refreshPlaybackButton();
           waitForCameraFeed();
         },
         onTrack: event => {
           if (current !== generation) return;
           video.srcObject = event.streams[0] || new MediaStream([event.track]);
+          refreshPlaybackButton();
           video.play().catch(error => {
             if (current === generation) setStatus('PAUSED', 'Tap play to start video');
           });

@@ -323,11 +323,18 @@ class WebViews(unittest.TestCase):
                     self.assertFalse(page.locator('#camera-video').evaluate('video => video.paused'))
                     page.get_by_role('button', name='Mute', exact=True).click()
                     self.assertTrue(page.evaluate("document.querySelector('#camera-video').muted"))
-                    page.locator('#camera-video').evaluate('video => video.pause()')
+                    page.get_by_role('button', name='Close-up', exact=True).click()
+                    self.assertEqual(page.locator('#camera-video').evaluate(
+                        'video => getComputedStyle(video).pointerEvents'), 'none')
+                    page.get_by_role('button', name='Pause', exact=True).click(timeout=5000)
+                    page.get_by_role('button', name='Play', exact=True).wait_for(timeout=5000)
+                    self.assertTrue(page.locator('#camera-video').evaluate('video => video.paused'))
                     page.get_by_role('button', name='Unmute', exact=True).click()
                     self.assertTrue(page.locator('#camera-video').evaluate('video => video.paused && !video.muted'))
-                    page.locator('#camera-video').evaluate('video => video.play()')
-                    self.assertTrue(page.locator('#camera-video').evaluate('video => !video.paused && !video.muted'))
+                    page.get_by_role('button', name='Play', exact=True).click()
+                    page.wait_for_function("!document.querySelector('#camera-video').paused", timeout=5000)
+                    self.assertFalse(page.locator('#camera-video').evaluate('video => video.muted'))
+                    self.assertTrue(page.locator('#closeup').evaluate("button => button.getAttribute('aria-pressed') === 'true'"))
             finally:
                 server.shutdown()
 
