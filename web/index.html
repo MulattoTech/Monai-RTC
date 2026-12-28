@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>MulattoTechBox - Monai Baby Monitor</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
@@ -11,6 +11,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#090d16">
   <script src="/reader.js"></script>
+  <script src="/detections.js" defer></script>
   <style>
     :root {
       --bg: #090d16;
@@ -28,6 +29,7 @@
       background-color: var(--bg);
       color: var(--text);
       min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -100,6 +102,16 @@
       padding-top: 56.25%; /* 16:9 Aspect Ratio */
       background: #000;
     }
+    .video-wrapper { overflow: hidden; }
+    .camera-plane { position: absolute; inset: 0; }
+    .control-actions select { color-scheme: dark; }
+    #box-state:empty { display: none; }
+    #status:not([data-live]), #status-badge:not([data-live]) {
+      background: #202b3c; color: #cbd5e1; border-color: #475569;
+    }
+    #status-badge:not([data-live]) .dot { background: currentColor; animation: none; }
+    body:has(:fullscreen) { padding: 0; }
+    .control-actions input { accent-color: var(--primary); width: 1.15rem; height: 1.15rem; }
     .video-wrapper video {
       position: absolute;
       top: 0;
@@ -125,11 +137,18 @@
       color: var(--muted);
       font-size: 0.9rem;
     }
+    .control-actions {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
     .btn {
       background: rgba(255, 255, 255, 0.1);
       color: #fff;
       border: 1px solid #374151;
-      padding: 0.5rem 0.9rem;
+      min-height: 44px;
+      padding: 0.5rem 0.75rem;
       border-radius: 8px;
       font-size: 0.85rem;
       cursor: pointer;
@@ -152,7 +171,7 @@
     }
     .cards-container {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
       gap: 1.5rem;
     }
     .card {
@@ -203,11 +222,38 @@
       font-size: 0.85rem;
       text-align: center;
     }
+    .player-card:fullscreen {
+      display: flex;
+      flex-direction: column;
+      max-width: none;
+      border: none;
+      border-radius: 0;
+    }
+    .player-card:fullscreen .video-wrapper { flex: 1; padding: 0; }
+    @media (orientation: landscape) and (max-height: 500px) {
+      :fullscreen .controls { padding: .35rem; gap: .25rem; }
+      :fullscreen .controls-left { display: none; }
+      :fullscreen .control-actions { flex-wrap: nowrap; overflow-x: auto; width: 100%; }
+      :fullscreen .control-actions > * { flex-shrink: 0; white-space: nowrap; }
+    }
     @media (max-width: 640px) {
-      body { padding: 0.75rem 0.5rem; }
+      body {
+        padding: max(0.75rem, env(safe-area-inset-top))
+          max(0.5rem, env(safe-area-inset-right))
+          max(0.75rem, env(safe-area-inset-bottom))
+          max(0.5rem, env(safe-area-inset-left));
+      }
+      .card { padding: 1rem; }
       header h1 { font-size: 1.4rem; }
       .controls { flex-direction: column; align-items: stretch; }
-      .controls > div { display: flex; justify-content: space-between; width: 100%; }
+      .controls { padding: 0.75rem; }
+      .controls-left { flex-wrap: wrap; gap: 0.25rem 0.5rem; }
+      .control-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .control-actions .btn { min-width: 0; justify-content: center; }
+      .control-actions select { grid-column: 1 / -1; font-size: 1rem; }
     }
   </style>
 </head>
@@ -227,7 +273,9 @@
     <!-- Live Video Player -->
     <div class="player-card">
       <div class="video-wrapper">
-        <video id="camera-video" autoplay muted playsinline controls style="object-fit:contain"></video>
+        <div class="camera-plane">
+          <video id="camera-video" autoplay muted playsinline controls controlslist="nofullscreen" style="object-fit:contain"></video>
+        </div>
       </div>
       <div class="controls">
         <div class="controls-left">
@@ -235,7 +283,11 @@
           <span>&bull;</span>
           <span id="detail-msg">WebRTC · Low Latency</span>
         </div>
-        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        <span id="box-state" role="status" style="font-size: .85rem; color: var(--muted)"></span>
+        <div class="control-actions">
+          <label class="btn"><input type="checkbox" id="show-baby" checked> Baby box</label>
+          <label class="btn"><input type="checkbox" id="show-person" checked> Blue detection box</label>
+          <button type="button" class="btn" id="zoom-btn" aria-label="Digital zoom">Zoom 1×</button>
           <select id="quality" class="btn" aria-label="Stream quality">
             <option value="MonaiBabyCameraBrowser">Full Resolution (HD/4K)</option>
             <option value="MonaiBabyCamera480">480p · Low Bandwidth</option>
@@ -300,11 +352,20 @@
     const statusText = document.getElementById('status-text');
     const resolution = document.getElementById('resolution');
     const quality = document.getElementById('quality');
+    const zoomButton = document.getElementById('zoom-btn');
+    let zoom = 1;
+    zoomButton.addEventListener('click', () => {
+      zoom = zoom === 4 ? 1 : zoom * 2;
+      video.parentElement.style.transform = 'scale(' + zoom + ')';
+      zoomButton.textContent = 'Zoom ' + zoom + '×';
+    });
     const muteBtn = document.getElementById('mute-btn');
     const detailMsg = document.getElementById('detail-msg');
 
     const host = window.location.hostname || '192.168.1.243';
-    let base = `${window.location.protocol}//${host}:9889`;
+    const sameOrigin = document.documentElement.hasAttribute('data-local-gateway');
+    if (sameOrigin) document.querySelector('.cards-container')?.remove();
+    let base = sameOrigin ? window.location.origin : `${window.location.protocol}//${host}:9889`;
     let reader, lastFrameAt = 0, generation = 0;
 
     const savedQuality = localStorage.getItem('monai-view-quality');
@@ -313,7 +374,8 @@
     }
 
     function setStatus(text, detail = '') {
-      statusText.textContent = text;
+      document.querySelector('#status, #status-badge').toggleAttribute('data-live', text === 'LIVE');
+      if (statusText.textContent !== text) statusText.textContent = text;
       if (detail) detailMsg.textContent = detail;
     }
 
@@ -325,36 +387,48 @@
       }
     }
 
+    video.addEventListener('volumechange', () => {
+      muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
+    });
+    video.addEventListener('pause', () => {
+      if (video.srcObject) setStatus('PAUSED', 'Tap play to resume.');
+    });
     function frameSeen() {
+      if (video.paused || !video.srcObject || video.readyState < 2) return;
       lastFrameAt = Date.now();
       if (video.videoWidth) {
-        resolution.textContent = `${video.videoWidth} × ${video.videoHeight}`;
-        setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? '480p low bandwidth' : 'Full HD · Ultra-low latency');
+        const dimensions = `${video.videoWidth} × ${video.videoHeight}`;
+        if (resolution.textContent !== dimensions) resolution.textContent = dimensions;
+        setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? '480p low bandwidth' : 'Full camera feed');
       }
     }
 
-    if ('requestVideoFrameCallback' in video) {
-      const onFrame = () => { frameSeen(); video.requestVideoFrameCallback(onFrame); };
-      video.requestVideoFrameCallback(onFrame);
-    } else {
-      video.addEventListener('timeupdate', frameSeen);
-    }
+    video.addEventListener('monai-frame', frameSeen);
+    video.addEventListener('dblclick', event => {
+      event.preventDefault();
+      toggleFullScreen();
+    });
 
     video.addEventListener('waiting', () => setStatus('BUFFERING', 'Buffering camera frames…'));
     video.addEventListener('error', () => setStatus('ERROR', 'Playback failed. Trying reconnect…'));
 
     setInterval(() => {
-      if (lastFrameAt && Date.now() - lastFrameAt > 9000) reloadStream();
+      if (!document.hidden && !video.paused && lastFrameAt && Date.now() - lastFrameAt > 9000) reloadStream();
     }, 1500);
 
     function reloadStream() {
       const current = ++generation;
       if (reader) reader.close();
+      video.dispatchEvent(new Event('monai-reset'));
       video.srcObject = null;
       lastFrameAt = 0;
       resolution.textContent = 'Negotiating…';
       setStatus('CONNECTING', 'Establishing WebRTC session…');
 
+      if (!window.MediaMTXWebRTCReader && sameOrigin) {
+        setStatus('OFFLINE', 'Player unavailable. Reload the page.');
+        return;
+      }
       if (!window.MediaMTXWebRTCReader) {
         loadReaderScript(() => reloadStream());
         return;
@@ -363,13 +437,15 @@
       reader = new MediaMTXWebRTCReader({
         url: `${base}/${quality.value}/whep`,
         onError: error => {
-          if (current === generation) setStatus('RECONNECTING', error);
+          if (current !== generation) return;
+          video.dispatchEvent(new Event('monai-reset'));
+          setStatus('RECONNECTING', error);
         },
         onTrack: event => {
           if (current !== generation) return;
           video.srcObject = event.streams[0] || new MediaStream([event.track]);
           video.play().catch(error => {
-            if (current === generation) setStatus('LIVE (MUTED)', 'Tap Unmute for audio');
+            if (current === generation) setStatus('PAUSED', 'Tap play to start video');
           });
         },
       });
@@ -382,10 +458,14 @@
 
     function toggleFullScreen() {
       const target = document.querySelector('.player-card');
-      if (!document.fullscreenElement) {
-        target.requestFullscreen().catch(() => {});
-      } else {
+      if (document.fullscreenElement) {
         document.exitFullscreen();
+      } else if (target.requestFullscreen) {
+        target.requestFullscreen().catch(() => { detailMsg.textContent = 'Fullscreen is unavailable.'; });
+      } else if (video.webkitEnterFullscreen && video.readyState >= 2) {
+        video.webkitEnterFullscreen();
+      } else {
+        detailMsg.textContent = 'Fullscreen is unavailable.';
       }
     }
 
@@ -408,7 +488,7 @@
       script.onload = onSuccess;
       script.onerror = () => {
         // Fallback to IP address if hostname lookup failed on mobile
-        if (!base.includes('192.168.1.243')) {
+        if (!sameOrigin && !base.includes('192.168.1.243')) {
           base = `${window.location.protocol}//192.168.1.243:9889`;
           const fallbackScript = document.createElement('script');
           fallbackScript.src = `${base}/reader.js`;
@@ -422,8 +502,11 @@
       document.head.appendChild(script);
     }
 
-    loadReaderScript(() => reloadStream());
+    reloadStream();
     window.addEventListener('pagehide', () => reader?.close());
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) reloadStream();
+    });
   </script>
 
 </body>

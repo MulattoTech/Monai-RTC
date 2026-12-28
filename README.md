@@ -1,5 +1,7 @@
 # Monai-RTC
 
+See [the responsive viewer](docs/WEB_VIEWER.md) for local startup, detection metadata, browser recording and private remote access requirements.
+
 ### A local camera bridge for a shared baby-monitoring dashboard
 
 [![Video](https://img.shields.io/badge/video-4K%20%2B%20480p-22c55e)](#what-works)

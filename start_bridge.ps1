@@ -9,20 +9,22 @@ param(
     [string]$DeviceID = 'ebbf5f6d98fba329a5ia3j',
     [ValidateRange(1, 2147483647)][int]$P2PSkill = 1603,
     [ValidateSet('lan', 'mqtt')][string]$Signaling = 'lan',
-    [ValidateSet(2, 4, 8)][int]$Clarity = 8
+    [ValidateSet(2, 4, 8)][int]$Clarity = 8,
+    [string]$CameraMacAddress
 )
 
 $ErrorActionPreference = 'Stop'
+if ($CameraMacAddress -and -not $PSBoundParameters.ContainsKey('CameraIP')) {
+    if (-not $PSBoundParameters.ContainsKey('DeviceID') -or -not $PSBoundParameters.ContainsKey('P2PSkill')) {
+        throw 'Supply the device ID and P2P skill for the camera when using -CameraMacAddress.'
+    }
+    $CameraIP = & "$PSScriptRoot\scripts\find_camera_address.ps1" -MacAddress $CameraMacAddress
+}
 foreach ($name in @('MONAI_CAMERA_LOCAL_KEY', 'MONAI_ACCOUNT_UID',
         'MONAI_MOTO_ID', 'MONAI_MQTT_BROKER_URL', 'MONAI_MQTT_CLIENT_ID',
         'MONAI_MQTT_USERNAME', 'MONAI_MQTT_PASSWORD')) {
     if (-not [Environment]::GetEnvironmentVariable($name, 'Process')) {
         [Environment]::SetEnvironmentVariable($name, [Environment]::GetEnvironmentVariable($name, 'User'), 'Process')
-    }
-}
-foreach ($name in @('MONAI_CAMERA_LOCAL_KEY')) {
-    if (-not [Environment]::GetEnvironmentVariable($name, 'Process')) {
-        throw "Missing $name. Provision this camera's paired Monai session locally; do not paste secrets in chat or command arguments."
     }
 }
 

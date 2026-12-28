@@ -34,17 +34,27 @@ import (
 // Task / Issue: #1
 // Objective: Expose the local LAN 302 media pipeline as a long-running CLI command.
 func newLANStartCmd() *cobra.Command {
+	return lanStartCmd(true)
+}
+
+func lanStartCmd(allowMQTT bool) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "lan-start",
 		Short: "Stream a Tuya IPC camera over the local LAN",
-		Long:  "Negotiate MQTT Protocol 302 (or legacy LAN TCP), receive direct LAN AES/KCP media, and publish RTP to MediaMTX.",
+		Long:  "Receive media from the paired camera on the local network and publish RTP to MediaMTX.",
 		RunE:  runLANStart,
 	}
 	cmd.Flags().String("camera-ip", "", "camera IPv4 address")
-	cmd.Flags().String("signaling", "lan", "signaling transport: lan (verified native camera path) or mqtt")
+	if allowMQTT {
+		cmd.Flags().String("signaling", "lan", "signaling transport: lan (verified native camera path) or mqtt")
+	} else {
+		cmd.Flags().String("camera-mac", "", "saved camera MAC for Windows preview reconnect discovery")
+	}
 	cmd.Flags().Int("clarity", 4, "camera clarity: 2 SD, 4 HD, 8 UHD (actual dimensions depend on hardware)")
 	cmd.Flags().String("control-address", "127.0.0.1:10001", "local desktop quality control address; empty disables")
 	cmd.Flags().Bool("once", false, "perform one bounded stream attempt without reconnecting")
+	cmd.Flags().Bool("probe-speaker", false, "diagnose speaker start and stop without sending audio (LAN and --once only)")
+	cmd.Flags().String("probe-recordings", "", "query SD recording dates for YYYY-MM (LAN and --once only)")
 	cmd.Flags().Int("tcp-port", 6668, "camera LAN signaling TCP port")
 	cmd.Flags().String("device-id", "", "Tuya device identifier")
 	cmd.Flags().String("account-uid", "", "Tuya account UID (or MONAI_ACCOUNT_UID)")
@@ -75,6 +85,7 @@ func newPTZCmd() *cobra.Command {
 	cmd.Flags().String("value", "", "data point value")
 	cmd.Flags().Duration("duration", 250*time.Millisecond, "maximum PTZ movement, 100ms to 2s")
 	cmd.Flags().Bool("stop-on-stdin", false, "stop movement when stdin receives data or closes")
+	cmd.Flags().String("device-id", "", "Tuya device identifier for Windows credential lookup")
 	cmd.Flags().String("local-key-env", "MONAI_CAMERA_LOCAL_KEY", "environment variable containing the 16-byte local key")
 	_ = cmd.MarkFlagRequired("camera-ip")
 	_ = cmd.MarkFlagRequired("value")
@@ -104,9 +115,10 @@ func runPTZ(cmd *cobra.Command, _ []string) error {
 		go func() { var b [1]byte; _, _ = cmd.InOrStdin().Read(b[:]); close(stop) }()
 	}
 	localKeyEnv, _ := cmd.Flags().GetString("local-key-env")
-	localKey := os.Getenv(localKeyEnv)
-	if localKey == "" {
-		return fmt.Errorf("local key environment variable %q is not set", localKeyEnv)
+	deviceID, _ := cmd.Flags().GetString("device-id")
+	localKey, err := resolveCameraLocalKey(deviceID, localKeyEnv, camerasecrets.ReadLocalKey)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
@@ -134,7 +146,26 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	p2pSkill, _ := cmd.Flags().GetInt("p2p-skill")
 	mediamtxRTP, _ := cmd.Flags().GetString("mediamtx-rtp")
 	signaling, _ := cmd.Flags().GetString("signaling")
+	if cmd.Flags().Lookup("signaling") == nil {
+		signaling = "lan"
+	}
 	once, _ := cmd.Flags().GetBool("once")
+	var resolveCameraIP func(context.Context, string) (string, error)
+	if cmd.Flags().Lookup("camera-mac") != nil {
+		mac, _ := cmd.Flags().GetString("camera-mac")
+		if mac != "" {
+			if once {
+				return errors.New("camera MAC discovery is available only when reconnecting")
+			}
+			var err error
+			resolveCameraIP, err = previewCameraResolver(mac)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	probe, _ := cmd.Flags().GetBool("probe-speaker")
+	calendar, _ := cmd.Flags().GetString("probe-recordings")
 	clarity, _ := cmd.Flags().GetInt("clarity")
 	if clarity != 2 && clarity != 4 && clarity != 8 {
 		return errors.New("clarity must be 2, 4 or 8")
@@ -142,15 +173,29 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	if signaling != "mqtt" && signaling != "lan" {
 		return errors.New("signaling must be mqtt or lan")
 	}
+	if probe && (!once || signaling != "lan") {
+		return errors.New("the speaker check requires --once and --signaling lan")
+	}
+	var month time.Time
+	if calendar != "" {
+		if probe || !once || signaling != "lan" {
+			return errors.New("the recording calendar check requires --once and --signaling lan, without another probe")
+		}
+		var err error
+		month, err = time.Parse("2006-01", calendar)
+		if err != nil || month.IsZero() || month.Format("2006-01") != calendar {
+			return errors.New("set --probe-recordings to a valid YYYY-MM")
+		}
+	}
 	if accountUID == "" {
 		accountUID = os.Getenv("MONAI_ACCOUNT_UID")
 	}
 	if accountUID == "" && signaling == "lan" {
 		return errors.New("set --account-uid or MONAI_ACCOUNT_UID")
 	}
-	localKey := os.Getenv(localKeyEnv)
-	if localKey == "" {
-		return fmt.Errorf("local key environment variable %q is not set", localKeyEnv)
+	localKey, err := resolveCameraLocalKey(deviceID, localKeyEnv, camerasecrets.ReadLocalKey)
+	if err != nil {
+		return err
 	}
 	cameraPassword, err := resolveCameraPassword(deviceID, cameraPasswordEnv, camerasecrets.ReadPassword)
 	if err != nil {
@@ -172,6 +217,7 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	defer stop()
 	config := lanstream.Config{
 		CameraIP:        cameraIP,
+		ResolveCameraIP: resolveCameraIP,
 		TCPPort:         tcpPort,
 		DeviceID:        deviceID,
 		AccountUID:      accountUID,
@@ -182,10 +228,16 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 		P2PSkill:        p2pSkill,
 		StreamType:      0,
 		Clarity:         clarity,
+		SpeakerProbe:    probe,
 		TokenJSON:       tokenJSON,
 		TCPTokenJSON:    tcpTokenJSON,
 		LogJSON:         logJSON,
 		MediaMTXRTPAddr: mediamtxRTP,
+	}
+	var days []int
+	if calendar != "" {
+		config.RecordingMonth = month
+		config.RecordingDays = func(result []int) { days = result }
 	}
 	if signaling == "mqtt" {
 		config.NativeMQTT, err = readNativeMQTTCredentials(accountUID)
@@ -212,6 +264,25 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 		return lanstream.RunMQTT(ctx, config, session)
 	}
 	if once {
+		if probe || calendar != "" {
+			limited, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			err := lanstream.Run(limited, config)
+			if err != nil {
+				return err
+			}
+			if limited.Err() != nil {
+				return limited.Err()
+			}
+			if probe {
+				cmd.Println("Camera acknowledged speaker start and stop. No audio was sent.")
+			} else if days != nil {
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"month": calendar, "days": days})
+			} else {
+				return errors.New("camera did not return a recording calendar")
+			}
+			return nil
+		}
 		return lanstream.Run(ctx, config)
 	}
 	controlAddress, _ := cmd.Flags().GetString("control-address")

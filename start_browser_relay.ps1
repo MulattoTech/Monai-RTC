@@ -7,10 +7,18 @@
 param(
     [string]$FFmpegPath = $env:MONAI_FFMPEG,
     [ValidateSet('h264_amf', 'libx264')][string]$Encoder = 'h264_amf',
-    [ValidateSet('both', 'full', '480p')][string]$Variant = 'both',
+    [ValidateSet('both', 'full', '1080p', '480p')][string]$Variant = 'both',
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
+if (-not $PSBoundParameters.ContainsKey('Encoder') -and $env:MONAI_RELAY_ENCODER) {
+    $Encoder = $env:MONAI_RELAY_ENCODER
+}
+$rtspPort = 8554
+if ($env:RTSP_PORT -and (-not [int]::TryParse($env:RTSP_PORT, [ref]$rtspPort) -or $rtspPort -lt 1 -or $rtspPort -gt 65535)) {
+    throw 'RTSP_PORT must be a valid TCP port number.'
+}
+$rtspBase = "rtsp://127.0.0.1:$rtspPort"
 if (-not $FFmpegPath) {
     $command = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
     if ($command) { $FFmpegPath = $command.Source }
@@ -24,7 +32,7 @@ if (-not $FFmpegPath -or -not (Test-Path -LiteralPath $FFmpegPath)) {
 }
 $common = @('-nostdin', '-hide_banner', '-loglevel', 'error',
     '-rtsp_transport', 'tcp', '-timeout', '15000000',
-    '-i', 'rtsp://127.0.0.1:8554/MonaiBabyCamera')
+    '-i', "$rtspBase/MonaiBabyCamera")
 $codec = @('-c:a', 'libopus', '-ar', '48000', '-ac', '1', '-b:a', '32k',
     '-c:v', $Encoder, '-pix_fmt', 'yuv420p', '-bf', '0', '-g', '20',
     '-force_key_frames', 'expr:gte(t,n_forced*1)', '-fps_mode', 'vfr')
@@ -36,17 +44,24 @@ if ($Encoder -eq 'h264_amf') {
 }
 $arguments = @($common)
 if ($Variant -in @('both', 'full')) {
-    $arguments += @('-map', '0:v:0', '-map', '0:a:0') + $codec +
+    $arguments += @('-map', '0:v:0', '-map', '0:a:0?') + $codec +
         @('-b:v', '6M', '-maxrate', '8M', '-bufsize', '1M',
           '-f', 'rtsp', '-rtsp_transport', 'tcp',
-          'rtsp://127.0.0.1:8554/MonaiBabyCameraBrowser')
+          "$rtspBase/MonaiBabyCameraBrowser")
+}
+if ($Variant -eq '1080p') {
+    $arguments += @('-map', '0:v:0', '-map', '0:a:0?',
+        '-vf', 'scale=-2:trunc(min(1080\,ih)/2)*2:flags=fast_bilinear') + $codec +
+        @('-b:v', '4M', '-maxrate', '4M', '-bufsize', '1M',
+          '-f', 'rtsp', '-rtsp_transport', 'tcp',
+          "$rtspBase/MonaiBabyCamera1080")
 }
 if ($Variant -in @('both', '480p')) {
-    $arguments += @('-map', '0:v:0', '-map', '0:a:0',
-        '-vf', 'scale=-2:480:flags=fast_bilinear') + $codec +
+    $arguments += @('-map', '0:v:0', '-map', '0:a:0?',
+        '-vf', 'scale=-2:trunc(min(480\,ih)/2)*2:flags=fast_bilinear') + $codec +
         @('-b:v', '1200k', '-maxrate', '1200k', '-bufsize', '300k',
           '-f', 'rtsp', '-rtsp_transport', 'tcp',
-          'rtsp://127.0.0.1:8554/MonaiBabyCamera480')
+          "$rtspBase/MonaiBabyCamera480")
 }
 if ($DryRun) {
     Write-Output ($arguments -join ' ')

@@ -61,6 +61,11 @@ type lanFrame struct {
 // Task / Issue: #1
 // Objective: Own the authenticated TCP session used for IPC_LAN_302 signaling.
 type Lan302Session struct {
+	// OnInitialStatus consumes the existing DP_QUERY reply during setup only.
+	OnInitialStatus func(json.RawMessage)
+	// OnStatus receives status reports while the single IPC reader is running.
+	OnStatus          func(json.RawMessage)
+	live              *LiveDeviceControls
 	offerSessionID    string
 	conn              net.Conn
 	sessionKey        []byte
@@ -380,7 +385,14 @@ func BuildLan302Offer(config Lan302OfferConfig) ([]byte, error) {
 // Task / Issue: #6
 // Objective: Build a Tuya 3.5 DP control request for local camera controls.
 func BuildLanDPControl(dpID string, value any) ([]byte, error) {
-	if dpID == "" {
+	return buildLanDPControls(map[string]any{dpID: value})
+}
+
+func buildLanDPControls(points map[string]any) ([]byte, error) {
+	if len(points) == 0 {
+		return nil, errors.New("at least one DP is required")
+	}
+	if _, emptyID := points[""]; emptyID {
 		return nil, errors.New("DP identifier is required")
 	}
 	return json.Marshal(struct {
@@ -388,7 +400,7 @@ func BuildLanDPControl(dpID string, value any) ([]byte, error) {
 		Type     string                    `json:"t"`
 		Data     map[string]map[string]any `json:"data"`
 	}{Protocol: 5, Type: "int", Data: map[string]map[string]any{
-		"dps": {dpID: value},
+		"dps": points,
 	}})
 }
 
@@ -524,6 +536,9 @@ func (s *Lan302Session) Prime(ctx context.Context) error {
 	if !json.Valid(response) {
 		return errors.New("camera DP_QUERY primer response is not valid JSON")
 	}
+	if s.OnInitialStatus != nil {
+		s.OnInitialStatus(response)
+	}
 	return nil
 }
 
@@ -618,8 +633,18 @@ func (s *Lan302Session) ReadIPC302(ctx context.Context) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if frame.Command == lanCmdStatus || frame.Command == lanCmdHeartbeat {
-			// Tuya cameras may push status or heartbeat replies while IPC_LAN_302 is active.
+		if s.live != nil && s.live.accept(frame) {
+			continue
+		}
+		if frame.Command == lanCmdStatus {
+			if s.OnStatus != nil {
+				if data, err := stripLanReturnCode(frame.Payload); err == nil && len(data) > 0 {
+					s.OnStatus(data)
+				}
+			}
+			continue
+		}
+		if frame.Command == lanCmdHeartbeat {
 			continue
 		}
 		if frame.Command != lanCmdIPC302 {
@@ -816,14 +841,17 @@ func (s *Lan302Session) writeCommand(ctx context.Context, command uint32, payloa
 	if s.conn == nil || len(s.sessionKey) != 16 {
 		return errors.New("LAN signaling session is closed")
 	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if deadline, ok := ctx.Deadline(); ok {
 		if err := s.conn.SetWriteDeadline(deadline); err != nil {
 			return err
 		}
 		defer s.conn.SetWriteDeadline(time.Time{})
 	}
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
 	request := lanFrame{Sequence: s.sequence, Command: command, Payload: v35CommandPayload(command, payload)}
 	if err := writeV35Frame(s.conn, request, s.sessionKey); err != nil {
 		return err

@@ -22,6 +22,10 @@ import (
 // The desktop uses loopback JSON only. Browser controls select derived viewing
 // paths and do not change the camera quality for every other viewer.
 func qualityHandler(initial int, updates chan int) http.Handler {
+	return controlHandler(initial, updates, &cameraSettings{})
+}
+
+func controlHandler(initial int, updates chan int, settings *cameraSettings) http.Handler {
 	var mu sync.Mutex
 	requested := initial
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -32,14 +36,35 @@ func qualityHandler(initial int, updates chan int) http.Handler {
 			http.Error(w, "local desktop access only", http.StatusForbidden)
 			return
 		}
-		if r.URL.Path != "/quality" {
+		if r.URL.Path == "/settings" && r.Method == "GET" {
+			settings.serve(w)
+			return
+		}
+		if r.URL.Path == "/capabilities" && r.Method == http.MethodGet && r.Header.Get("X-Monai-Control") == "desktop" {
+			settings.inspect(w)
+			return
+		}
+		switch r.URL.Path {
+		case "/quality", "/settings", "/nudge", "/recordings", "/calibrate", "/speaker-check":
+		default:
 			http.NotFound(w, r)
 			return
 		}
-		mu.Lock()
+		if !mu.TryLock() {
+			http.Error(w, "another camera command is active", http.StatusConflict)
+			return
+		}
 		defer mu.Unlock()
-		if r.Method == "GET" {
+		if r.Method == "GET" && r.URL.Path == "/quality" {
 			json.NewEncoder(w).Encode(map[string]any{"requestedClarity": requested})
+			return
+		}
+		if r.URL.Path == "/recordings" {
+			if r.Method != http.MethodGet || r.Header.Get("X-Monai-Control") != "desktop" {
+				http.Error(w, "calendar access requires local viewer authorization", http.StatusForbidden)
+				return
+			}
+			settings.serveCalendar(w, r)
 			return
 		}
 		if r.Method != "POST" {
@@ -49,6 +74,14 @@ func qualityHandler(initial int, updates chan int) http.Handler {
 		contentType, _, typeErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if typeErr != nil || contentType != "application/json" || r.Header.Get("X-Monai-Control") != "desktop" {
 			http.Error(w, "JSON required", 415)
+			return
+		}
+		if r.URL.Path == "/speaker-check" {
+			settings.serveSpeakerCheck(w, r)
+			return
+		}
+		if r.URL.Path != "/quality" {
+			settings.handle(w, r)
 			return
 		}
 		var body struct {
@@ -82,14 +115,15 @@ func RunControlled(ctx context.Context, config Config, address string) error {
 		return err
 	}
 	updates := make(chan int, 1)
-	server := &http.Server{Handler: qualityHandler(config.Clarity, updates), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second, IdleTimeout: 10 * time.Second}
+	config.settings = &cameraSettings{}
+	server := &http.Server{Handler: controlHandler(config.Clarity, updates, config.settings), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second, WriteTimeout: 9 * time.Second, IdleTimeout: 10 * time.Second}
 	serverErr := make(chan error, 1)
 	go func() { serverErr <- server.Serve(listener) }()
 	defer server.Close()
 	for {
 		sessionCtx, cancel := context.WithCancel(ctx)
 		result := make(chan error, 1)
-		go func(c Config) { result <- RunWithReconnect(sessionCtx, c) }(config)
+		go func() { result <- runWithReconnect(sessionCtx, &config, run) }()
 		select {
 		case <-ctx.Done():
 			cancel()

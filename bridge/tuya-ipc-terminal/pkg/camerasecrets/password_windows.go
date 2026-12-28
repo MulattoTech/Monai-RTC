@@ -36,7 +36,15 @@ type credential struct {
 }
 
 func ReadPassword(deviceID string) (string, error) {
-	target, err := targetName(deviceID)
+	return readCredential(passwordPrefix, deviceID, validatePassword)
+}
+
+func ReadLocalKey(deviceID string) (string, error) {
+	return readCredential(localKeyPrefix, deviceID, ValidateLocalKey)
+}
+
+func readCredential(prefix, deviceID string, validate func(string) error) (string, error) {
+	target, err := targetName(prefix, deviceID)
 	if err != nil {
 		return "", err
 	}
@@ -58,19 +66,30 @@ func ReadPassword(deviceID string) (string, error) {
 		return "", errors.New("stored camera credential has an invalid size")
 	}
 	blob := unsafe.Slice(saved.Blob, int(saved.BlobSize))
-	password := string(blob)
+	value := string(blob)
 	clear(blob)
-	return password, nil
+	if err := validate(value); err != nil {
+		return "", err
+	}
+	return value, nil
 }
 
 // SavePassword is called only by the explicit provisioning command. The vault
 // entry persists for this Windows user on this computer, not other accounts.
 func SavePassword(deviceID, password string) error {
-	target, err := targetName(deviceID)
+	return saveCredential(passwordPrefix, deviceID, password, validatePassword)
+}
+
+func SaveLocalKey(deviceID, key string) error {
+	return saveCredential(localKeyPrefix, deviceID, key, ValidateLocalKey)
+}
+
+func saveCredential(prefix, deviceID, value string, validate func(string) error) error {
+	target, err := targetName(prefix, deviceID)
 	if err != nil {
 		return err
 	}
-	if err := validatePassword(password); err != nil {
+	if err := validate(value); err != nil {
 		return err
 	}
 	name, err := windows.UTF16PtrFromString(target)
@@ -78,7 +97,7 @@ func SavePassword(deviceID, password string) error {
 		return errors.New("invalid credential target")
 	}
 	user, _ := windows.UTF16PtrFromString(deviceID)
-	blob := []byte(password)
+	blob := []byte(value)
 	defer clear(blob)
 	saved := credential{Type: credentialGeneric, TargetName: name, BlobSize: uint32(len(blob)), Blob: &blob[0], Persist: 2, UserName: user}
 	ok, _, callErr := credWrite.Call(uintptr(unsafe.Pointer(&saved)), 0)

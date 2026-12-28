@@ -4,7 +4,7 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Monai Baby Camera - Live Feed</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
@@ -12,209 +12,300 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#090d16">
+  <script>
+    if (window.isSecureContext && 'serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/viewer-sw.js').catch(() => {});
+      });
+    }
+  </script>
   <script src="/reader.js"></script>
+  <script src="/buffered.js"></script>
+  <script src="/detections.js" defer></script>
+  <script src="/recording.js" defer></script>
   <style>
-    :root {
-      --bg: #090d16;
-      --card: #111827;
-      --border: #1f2937;
-      --primary: #38bdf8;
-      --primary-hover: #0284c7;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --success: #22c55e;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body {
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
-    header {
-      background: var(--card);
-      padding: 0.85rem 1.5rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 1px solid var(--border);
-      flex-wrap: wrap;
-      gap: 0.5rem;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      font-weight: 700;
-      font-size: 1.15rem;
-      color: var(--primary);
-    }
-    .back-btn {
-      color: var(--muted);
-      text-decoration: none;
-      font-size: 0.95rem;
-      display: flex;
-      align-items: center;
-      gap: 0.35rem;
-      transition: color 0.2s;
-    }
-    .back-btn:hover { color: #ffffff; }
-    .status-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-      font-size: 0.8rem;
-      background: rgba(34, 197, 94, 0.15);
-      color: var(--success);
-      padding: 0.25rem 0.65rem;
-      border-radius: 9999px;
-      font-weight: 600;
-      border: 1px solid rgba(34, 197, 94, 0.25);
-    }
-    .dot {
-      width: 7px;
-      height: 7px;
-      background: var(--success);
-      border-radius: 50%;
-      animation: pulse 1.5s infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.4; }
-    }
-    main {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 1.25rem;
-      gap: 1rem;
-      width: 100%;
-    }
-    .player-container {
-      width: 100%;
-      max-width: 1150px;
-      background: #000;
-      border-radius: 14px;
-      overflow: hidden;
-      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.7);
-      border: 1px solid var(--border);
-      position: relative;
-    }
-    .video-wrapper {
-      position: relative;
-      padding-top: 56.25%; /* 16:9 Aspect Ratio */
-      background: #000;
-    }
-    .video-wrapper video {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      border: none;
-    }
-    .controls {
-      background: var(--card);
-      padding: 0.85rem 1.25rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 0.75rem;
-      border-top: 1px solid var(--border);
-    }
-    .controls-left {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      color: var(--muted);
-      font-size: 0.9rem;
-    }
-    .btn {
-      background: rgba(255, 255, 255, 0.1);
-      color: #fff;
-      border: 1px solid #374151;
-      padding: 0.5rem 0.9rem;
-      border-radius: 8px;
-      font-size: 0.85rem;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-      transition: background 0.2s;
-    }
-    .btn:hover { background: rgba(255, 255, 255, 0.2); }
-    .network-bar {
-      font-size: 0.82rem;
-      color: var(--muted);
-      text-align: center;
-      background: rgba(255, 255, 255, 0.04);
-      padding: 0.5rem 1rem;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.05);
-      max-width: 1150px;
-      width: 100%;
-    }
-    .network-bar a {
-      color: var(--primary);
-      text-decoration: none;
-    }
-    .network-bar a:hover {
-      text-decoration: underline;
-    }
-    @media (max-width: 640px) {
-      main { padding: 0.5rem; }
-      header { padding: 0.75rem 1rem; }
-      .controls { flex-direction: column; align-items: stretch; }
-      .controls > div { display: flex; justify-content: space-between; width: 100%; }
-    }
+[hidden],.line:has(select[hidden]),.notice:empty{display:none!important}
+:root{color-scheme:dark;--bg:#111723;--surface:#1b2434;--line:#303c50;--muted:#afbed2;--accent:#b4caff;--ink:#f3f6fc}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+button,select,.btn{font:inherit;cursor:pointer;color:inherit;border:0;background:none;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:9px;text-decoration:none;border-radius:12px;padding:0 13px;font-weight:550}
+button:hover,.btn:hover{background:#ffffff0d}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.55;cursor:default}
+header,main{width:min(1480px,94%);margin:auto}
+header,.identity,.title,.toolbar,.stream-info,.line,.row,nav,.view-choices{display:flex;align-items:center}
+header{height:84px;gap:22px;border-bottom:1px solid var(--line)}
+.identity{font-size:23px;letter-spacing:-.7px;font-weight:700;gap:8px}
+.back-btn{color:var(--muted);text-decoration:none;font-size:14px}
+#awake-btn{margin-left:auto;background:var(--surface);font-size:14px}
+#awake-btn:before{content:"";width:13px;height:13px;border-radius:100%;box-shadow:inset 4px -3px 0 #f4bc91;transform:rotate(-18deg)}
+#awake-btn[aria-pressed=true]{color:#f4bc91}
+.title{gap:18px;margin:30px 0 22px}
+h1,h2,h3,p,dl{margin:0}
+h1{font:600 clamp(30px,3vw,42px)/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-1.5px}
+#status{display:flex;align-items:center;gap:7px;font-size:14px;text-transform:lowercase;color:var(--muted)}
+#status:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+#status[data-live]{color:#87dec2}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,26vw,386px);align-items:start;gap:26px;padding-bottom:40px}
+.monitor,aside{min-width:0}
+.player-container,aside,section[aria-label]{background:var(--surface);border-radius:23px;overflow:hidden}
+.video-wrapper{position:relative;aspect-ratio:16/9;overflow:hidden;background:#06080d}
+.camera-plane,.camera-plane video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.camera-plane{touch-action:none}
+.camera-plane[data-zoom]{cursor:grab}
+.camera-plane[data-zoom] video{pointer-events:none}
+.camera-plane[data-zoom]:active{cursor:grabbing}
+.fence-drawing{position:absolute;z-index:2;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+#fence-tools{padding:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#fence-tools p{flex-basis:100%;margin:0}
+.toolbar{padding:13px 15px;justify-content:space-between;gap:4px}
+.toolbar button{font-size:14px;flex:1;white-space:nowrap}
+.toolbar button:before{content:"";width:20px;height:20px;flex-shrink:0;background:currentColor;mask:var(--glyph) center/contain no-repeat}
+#mute-btn{background:#b4caff;color:#12203b}
+#record-btn:before{background:#fd948c}
+.stream-info{padding:12px 6px;gap:14px;color:var(--muted);font-size:14px}
+.stream-info strong{white-space:nowrap;font-weight:500;color:var(--ink)}
+.stream-info button,.text-action,#float-btn{margin-left:auto;color:var(--accent);font-size:14px}
+.notice,#box-state,#control-result,#follow-status{color:#ffcca5;font-size:14px}
+#box-state{display:block;line-height:1.4;min-block-size:1.4em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.notice{padding:0 20px 13px}
+aside{padding:12px}
+nav{background:#101825;border-radius:15px;padding:4px;gap:3px}
+nav button{flex:1 1 auto;color:var(--muted);font-size:14px;padding:0 8px;white-space:nowrap}
+nav button[aria-pressed=true]{background:#34445f;color:white}
+.panel{padding:22px 12px 6px}
+h2{font-size:21px;font-weight:600;letter-spacing:-.5px;margin-bottom:16px}
+h3{font-size:16px;margin:22px 0 8px}
+p{font-size:14px;color:var(--muted);line-height:1.5;margin:9px 0 15px}
+.view-choices,.row{gap:10px}
+.view-choices button,.row button{flex:1;border:1px solid #405069;background:#212e42}
+.view-choices button{flex-direction:column;padding:16px 0;font-size:14px}
+.view-choices button[aria-pressed=true]{background:#283d5d;color:#cfdeff;border-color:#8eb1f4}
+.view-choices svg{width:34px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.line,summary{border-top:1px solid var(--line);min-height:58px;justify-content:space-between;gap:8px;font-size:15px;font-weight:500}
+.line strong{font-weight:500}
+#camera-controls button[aria-pressed="true"]{background:#33517a;border-color:var(--accent)}
+
+.listen-level{display:flex;align-items:center;gap:8px;min-width:0}
+.listen-level input{width:clamp(66px,12vw,112px);accent-color:var(--accent)}
+.listen-level output{min-width:3ch;text-align:right;font-variant-numeric:tabular-nums}
+
+.text-action{padding-right:0}
+#sync-boxes{min-width:0;text-align:right}
+.reported-values{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+.reported-values dt{padding-top:10px;font-size:14px}
+.reported-values dd{margin:2px 0 9px}
+.setting-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.setting-form input:not([type="checkbox"]){max-width:10em;min-height:36px;color:inherit;background:#121a28;border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+.setting-form .btn{margin-left:auto}
+.setting-form .time-field{display:grid;gap:4px}
+
+#preset-msg{margin-top:-5px}
+#presets .row{padding-bottom:12px}
+#presets .row button:last-child{flex:0 0 auto}
+select{font-size:14px;max-width:58%;padding:0 5px;background:var(--surface);color:var(--accent)}
+.switch{cursor:pointer}
+input[type=checkbox]{appearance:none;width:44px;height:26px;border-radius:20px;background:#48556b;margin:0;padding:4px;cursor:pointer}
+input:checked{background:#9fbffc}
+input:before{content:"";display:block;width:18px;height:18px;border-radius:100%;background:white}
+input:checked:before{transform:translateX(18px);background:#14233e}
+.pad{margin:auto;display:grid;grid-template-columns:repeat(3,54px);grid-template-rows:repeat(3,50px);gap:4px;justify-content:center}
+.pad button{background:#314361;font-size:28px}
+.pad button:nth-child(1){grid-area:2/1}
+.pad button:nth-child(2){grid-area:1/2}
+.pad button:nth-child(3){grid-area:3/2}
+.pad button:nth-child(4){grid-area:2/3}
+.pad:after{content:"";grid-area:2/2;align-self:center;justify-self:center;width:14px;height:14px;border:2px solid #8ca7d2;border-radius:100%}
+.pad button{touch-action:none}
+summary{padding-top:17px;cursor:pointer}
+dl{display:grid;grid-template-columns:1fr auto;gap:8px}
+dd{color:var(--accent)}
+#clip{display:block;width:100%;max-height:45vh}
+section[aria-label]{padding:12px}
+#save-clip{color:var(--accent)}
+.recording-spans{position:relative;height:8px;overflow:hidden;border-radius:4px;background:var(--line)}
+.recording-spans span{position:absolute;height:100%;min-width:1px;background:var(--accent)}
+.recording-axis{display:flex;justify-content:space-between;gap:8px;margin-top:5px;font-size:12px}
+.recording-axis span:last-child{text-align:right}
+#recording-weekdays,#recording-dates{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+#recording-weekdays{color:var(--muted);font-size:12px;overflow-wrap:anywhere;margin-top:10px}
+#recording-dates{list-style:none;margin:4px 0 12px;padding:0}
+#recording-dates li{min-width:0}
+#recording-dates button,#recording-dates time{display:grid;place-items:center;min-height:44px;width:100%;padding:0}
+#recording-dates time{color:var(--muted)}
+#recording-dates button{background:#263752;color:var(--accent);border:1px solid var(--line)}
+#recording-dates button:hover,#recording-dates button[aria-pressed="true"]{background:#354f78;border-color:var(--accent);color:white}
+.player-container:fullscreen{display:flex;flex-direction:column;border-radius:0}
+body.player-expanded{overflow:hidden}
+.player-container[data-expanded]{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;border-radius:0;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.player-container[data-expanded] .video-wrapper{flex:1;min-height:0;aspect-ratio:auto}
+.player-container:fullscreen .video-wrapper{flex:1;aspect-ratio:auto}
+@media(max-width:1170px){.toolbar button{flex-direction:column;font-size:12px;gap:5px;padding:0 4px}.workspace{gap:16px}}
+@media(max-width:920px){.workspace{grid-template-columns:1fr}.stream-info{padding:4px 2px}.title{margin:18px 0 14px}header{height:64px}.panel{padding:18px 10px 6px}aside{border-radius:19px}.view-choices button{flex-direction:row}.stream-info span{font-size:13px}}
+@media(max-width:540px){header,main{width:95%}header{gap:12px}.identity{font-size:20px}.identity svg{width:31px}#awake-btn{font-size:13px;padding:0 10px}.toolbar{padding:10px 3px;gap:0}.toolbar button{font-size:11px;min-width:0;padding:0 1px}.player-container{border-radius:17px}.stream-info{gap:8px;flex-wrap:wrap;font-size:13px}.stream-info span{order:3;width:100%;margin-top:-8px}.stream-info button{padding-right:4px}.workspace{gap:12px}.title{margin:13px 2px}.view-choices svg{width:25px}.view-choices button{font-size:13px}.panel{padding:16px 5px 2px}select{font-size:16px}nav button{font-size:13px;padding:0 5px}.toolbar #record-btn{white-space:normal}}
+@media(orientation:landscape) and (max-height:500px){.player-container:fullscreen .toolbar{padding:4px}.player-container:fullscreen .toolbar button{flex-direction:row}}
+#mute-btn{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M3%209h4l5-5v16l-5-5H3z%20M16%208q4%204%200%208%20M19%205q7%207%200%2014%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#snapshot-btn{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M3%207h5l2-3h4l2%203h5v13H3z%20M16%2013a4%204%200%201%201-8%200%204%204%200%201%201%208%200%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#record-btn{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M21%2012a9%209%200%201%201-18%200%209%209%200%201%201%2018%200%20M15%2012a3%203%200%201%201-6%200%203%203%200%201%201%206%200%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#zoom-btn{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M17%2010a7%207%200%201%201-14%200%207%207%200%201%201%2014%200%20M15%2015l6%206M7%2010h6m-3-3v6%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#full-btn{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M3%209V3h6m6%200h6v6M3%2015v6h6m6%200h6v-6%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#presets button{overflow-wrap:anywhere;min-width:0}
+
   </style>
 </head>
 <body>
-
-  <header>
-    <div class="brand">
-      <a href="/" class="back-btn">&#8592; Portal</a>
-      <span>👶 Satele's Monai Monitor</span>
-      <span class="status-pill" id="status">CONNECTING</span>
-    </div>
-    <div>
-      <span style="color: #64748b; font-size: 0.85rem;">MulattoTechBox Gateway</span>
-    </div>
-  </header>
-
-  <main>
-    <div class="player-container">
-      <div class="video-wrapper">
-        <video id="camera-video" autoplay muted playsinline controls style="object-fit:contain"></video>
-      </div>
-      <div class="controls">
-        <div class="controls-left">
-          <span>Resolution: <strong id="resolution">Waiting for frames</strong></span>
-          <span>&bull;</span>
-          <span id="sub-msg">H.264 · WebRTC</span>
+<header>
+  <div class="identity"><svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><path d="M6 12Q1 0 15 7Q20 5 25 7Q39 0 34 12C46 41 -6 41 6 12" fill="#f4bc91"/><path d="M11 19q3 4 6 0m6 0q3 4 6 0m-11 5q2 3 4 0" fill="none" stroke="#382938" stroke-width="2" stroke-linecap="round"/></svg>Monai</div>
+  <a class="back-btn" href="/">Portal</a>
+  <button hidden class="btn" type="button" id="awake-btn" aria-pressed="false">Keep awake</button>
+</header>
+<main>
+  <div class="title"><h1>Nursery</h1><span id="status">Connecting</span></div>
+  <div class="workspace">
+    <div class="monitor">
+      <div class="player-container">
+        <div class="video-wrapper"><div class="camera-plane"><video id="camera-video" autoplay muted playsinline controls controlslist="nofullscreen"></video></div></div>
+        <div id="fence-tools" hidden>
+          <p id="fence-instructions" role="status"></p>
+          <button class="btn" type="button" id="fence-undo">Remove last point</button>
+          <button class="btn" type="button" id="fence-clear">Clear points</button>
+          <button class="btn" type="button" id="fence-cancel">Cancel</button>
+          <button class="btn" type="button" id="fence-save">Save and turn on fence</button>
         </div>
-        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-          <select id="quality" class="btn" aria-label="Stream quality">
-            <option value="MonaiBabyCameraBrowser">Full Resolution (HD/4K)</option>
-            <option value="MonaiBabyCamera480">480p · Low Bandwidth</option>
-          </select>
-          <button class="btn" onclick="toggleMute()" id="mute-btn">🔊 Unmute</button>
-          <button class="btn" onclick="toggleFullScreen()">⛶ Fullscreen</button>
-          <button class="btn" onclick="reloadStream()">↻ Reconnect</button>
+        <div class="toolbar">
+          <button class="btn" onclick="toggleMute()" id="mute-btn">Unmute</button>
+          <button class="btn" type="button" id="snapshot-btn">Snapshot</button>
+          <button class="btn" id="record-btn" type="button" title="Includes camera audio when available">Record</button>
+          <button type="button" class="btn" id="zoom-btn" aria-label="Digital zoom">Zoom 1×</button>
+          <button class="btn" onclick="toggleFullScreen()" id="full-btn" aria-pressed="false">Fullscreen</button>
         </div>
+        <p class="notice" id="record-state" role="status"></p>
+        <p class="notice" id="capture-message" role="status"></p>
+        <button type="button" class="btn" id="share-snapshot" hidden>Share snapshot</button>
       </div>
+      <div class="stream-info"><strong id="resolution">Waiting for frames</strong><span id="message" role="status">Connecting to the camera…</span>
+      <button class="btn" type="button" id="playback-btn" disabled>Play</button>
+      <button class="btn" id="reconnect-btn" onclick="reloadStream()">Reconnect</button>
+      <a class="btn" href="/camera.html" id="reauth-link" hidden>Sign in again</a></div>
+      <section hidden aria-label="Local recording">
+        <video id="clip" playsinline controls preload="metadata"></video>
+        <a class="btn" id="save-clip">Save clip</a>
+        <button type="button" class="btn" id="share-clip" hidden>Share clip</button>
+        <button type="button" class="btn" id="discard-clip">Discard preview</button>
+      </section>
     </div>
-
-    <div class="network-bar">
-      📱 Phone / Tablet Access: <a href="http://192.168.1.243/camera.html">http://192.168.1.243/camera.html</a> or <a href="http://mulattotechbox/camera.html">http://mulattotechbox/camera.html</a>
-    </div>
-  </main>
-
-  <p id="message" role="status" style="padding:0 1.5rem 1rem;text-align:center;color:#94a3b8;font-size:0.85rem">Connecting to the camera…</p>
+    <aside>
+      <nav aria-label="Monitor settings">
+        <button data-panel="view" aria-pressed="true">View</button>
+        <button data-panel="camera" aria-pressed="false">Camera</button>
+        <button data-panel="ai" aria-pressed="false">AI &amp; tracking</button>
+      </nav>
+      <section id="view" class="panel">
+        <h2>Camera views</h2>
+        <div class="view-choices">
+          <button id="wide" aria-pressed="true"><svg viewBox="0 0 32 24"><rect x="2" y="2" width="28" height="20" rx="4"/><path d="M5 9V5h5m12 0h5v4M5 15v4h5m12 0h5v-4"/></svg>Full room</button>
+          <button id="closeup" aria-pressed="false"><svg viewBox="0 0 32 24"><circle cx="14" cy="10" r="7"/><path d="M19 15l7 7M10 10h8m-4-4v8"/></svg>Close-up</button>
+        </div>
+        <p id="view-tip">Pinch the video to zoom, or choose a close-up and drag to frame a view.</p>
+        <div class="line"><strong>Saved views</strong><button id="save-view" class="text-action">Save current</button></div>
+        <div id="presets"></div><p id="preset-msg" role="status">Saved on this browser only.</p>
+        <label class="line switch"><span>Baby box</span><input type="checkbox" id="show-baby" checked></label>
+        <label class="line switch"><span>Blue detection box</span><input type="checkbox" id="show-person" checked></label>
+        <span id="box-state" role="status"></span>
+        <div class="line" id="box-timing" hidden>
+          <span>Approximate timing</span><button class="text-action" id="sync-boxes" type="button">Sync boxes with video</button>
+        </div>
+        <label class="line" id="listen-level-row">
+          <span>Listening volume</span>
+          <span class="listen-level">
+            <input id="listen-level" type="range" min="0" max="100" value="100">
+            <output for="listen-level" id="listen-level-value">100%</output>
+          </span>
+        </label>
+        <p id="device-volume-tip" role="status" hidden>Use your device volume controls.</p>
+        <p id="audio-track-status" role="status" hidden>No audio track in this stream.</p>
+        <label class="line">Playback quality<select id="quality" aria-label="Stream quality">
+          <option value="MonaiBabyCameraBrowser">Full resolution</option>
+          <option value="MonaiBabyCamera480">Up to 480p</option>
+        </select></label>
+        <p id="quality-note" class="notice" role="status"></p>
+        <label class="line">Connection<select hidden id="transport" aria-label="Video delivery">
+          <option value="rtc">Low latency (WebRTC)</option>
+          <option value="http">Buffered HTTP</option>
+        </select></label>
+        <button hidden class="btn" type="button" id="float-btn" title="Video only, without overlays">Float video</button>
+      </section>
+      <section id="camera" class="panel" hidden>
+        <h2>Camera position</h2>
+        <div id="camera-controls" hidden>
+          <div class="pad">
+            <button data-action="left" aria-label="Pan left">‹</button>
+            <button data-action="up" aria-label="Tilt up">⌃</button>
+            <button data-action="down" aria-label="Tilt down">⌄</button>
+            <button data-action="right" aria-label="Pan right">›</button>
+          </div>
+          <p>Tap for one short step. Hold for several steps.</p>
+          <p id="reported-position" role="status"></p>
+          <button class="btn" type="button" id="read-position">Read camera position</button>
+          <button class="btn" type="button" data-action="calibrate" hidden>Calibrate camera</button>
+          <h3>Camera resolution</h3>
+          <div class="row"><button data-action="2">480p</button><button data-action="4">1080p</button><button data-action="8">4K</button></div>
+          <p id="requested-quality" role="status">Reading camera resolution…</p>
+          <p>Changing camera resolution reconnects everyone watching. Playback quality affects this screen only.</p>
+          <p id="control-result" role="status"></p>
+        </div>
+        <p id="local-only">Sign in to a viewer with camera controls enabled to pan, tilt or change device settings.</p>
+        <details id="device-summary" hidden>
+          <summary>Camera settings</summary>
+          <p id="reported-at" role="status"></p>
+          <dl class="reported-values" id="reported-values"></dl>
+          <button class="btn" type="button" id="reload-settings">Read camera</button>
+        </details>
+        <details id="recording-calendar" hidden>
+          <summary>SD card calendar</summary>
+          <p id="recording-card-status" role="status">Card status unavailable.</p>
+          <button class="btn" id="reload-card-settings" type="button">Read card status</button>
+          <form id="recording-month-form" class="setting-form">
+            <label class="time-field">Month<input id="recording-month" type="month" required min="0001-01" max="9999-12" pattern="[0-9]{4}-(0[1-9]|1[0-2])"></label>
+            <button class="btn" type="submit">Read dates</button>
+            <button class="btn" type="button" id="recording-cancel" hidden>Cancel read</button>
+          </form>
+          <div class="row">
+            <button class="btn" type="button" id="recording-previous">Previous month</button>
+            <button class="btn" type="button" id="recording-next">Next month</button>
+          </div>
+          <p id="recording-calendar-status" role="status"></p>
+          <div id="recording-weekdays" aria-hidden="true" hidden></div>
+          <ul id="recording-dates" aria-label="Recording calendar" hidden></ul>
+          <p id="recording-clips-status" role="status"></p>
+          <label class="line" id="recording-zone-choice" hidden>Clip time zone
+            <select id="recording-zone"><option value="local">This device</option><option value="UTC">UTC</option></select>
+          </label>
+          <div id="recording-timeline" hidden aria-hidden="true">
+            <div class="recording-spans"></div>
+            <div class="recording-axis"><span></span><span></span></div>
+          </div>
+          <ol id="recording-clips" aria-label="Camera recording times"></ol>
+        </details>
+      </section>
+      <section id="ai" class="panel" hidden>
+        <h2>Follow baby</h2>
+        <label class="line switch"><span>Center on baby</span><input id="follow" type="checkbox"></label>
+        <p id="follow-status" role="status"></p>
+        <p>Centers a 2× crop on the baby without moving the camera. Drag the picture to resume manual framing.</p>
+        <p>Green marks baby detections. The camera’s blue detection class is still being verified.</p>
+        <details id="ai-summary" hidden>
+          <summary>Camera AI settings</summary>
+          <p id="ai-reported-at" role="status"></p>
+          <dl class="reported-values" id="ai-reported-values"></dl>
+          <button class="btn" type="button" id="reload-ai-settings">Read camera</button>
+        </details>
+      </section>
+    </aside>
+  </div>
+  <div class="network-bar" hidden></div>
+</main>
 
   <script>
     const video = document.getElementById('camera-video');
@@ -222,119 +313,2032 @@ Objective: Ultra-low latency, zero-lag WebRTC camera stream with resilient IP fa
     const message = document.getElementById('message');
     const resolution = document.getElementById('resolution');
     const quality = document.getElementById('quality');
+    const zoomButton = document.getElementById('zoom-btn');
+    const plane = video.parentElement;
+    const touches = new Map();
+    let zoom = 1, offsetX = 0, offsetY = 0, drag, pinch;
+    let sourceX = 0, sourceY = 0;
+    function fittedVideo() {
+      const scale = video.videoWidth && video.videoHeight
+        ? Math.min(plane.clientWidth / video.videoWidth, plane.clientHeight / video.videoHeight) : 0;
+      return {width:video.videoWidth * scale, height:video.videoHeight * scale};
+    }
+    function positionVideo(requestX, requestY) {
+      const {width, height} = fittedVideo();
+      const limitX = Math.max(0, (width * zoom - plane.clientWidth) / 2);
+      const limitY = Math.max(0, (height * zoom - plane.clientHeight) / 2);
+      offsetX = Math.min(limitX, Math.max(-limitX, requestX ?? sourceX * width));
+      offsetY = Math.min(limitY, Math.max(-limitY, requestY ?? sourceY * height));
+      if (requestX !== undefined) {
+        // Layout can temporarily clamp a crop. Only a framing action replaces it.
+        sourceX = width ? offsetX / width : 0;
+        sourceY = height ? offsetY / height : 0;
+      }
+      plane.style.transform = 'translate(' + offsetX + 'px,' + offsetY + 'px) scale(' + zoom + ')';
+    }
+    function touchGeometry() {
+      const [first, second] = touches.values();
+      const viewport = plane.parentElement.getBoundingClientRect();
+      return {
+        x: (first.x + second.x) / 2 - viewport.left - viewport.width / 2,
+        y: (first.y + second.y) / 2 - viewport.top - viewport.height / 2,
+        distance: Math.hypot(first.x - second.x, first.y - second.y)
+      };
+    }
+    plane.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'touch' && video.videoWidth) {
+        if (touches.size === 2) return;
+        touches.set(event.pointerId, {x:event.clientX, y:event.clientY});
+        if (touches.size === 2) {
+          manual();
+          drag = null;
+          const {x, y, distance} = touchGeometry();
+          pinch = {distance:Math.max(distance, 1), zoom, x:(x - offsetX) / zoom, y:(y - offsetY) / zoom};
+          for (const id of touches.keys()) plane.setPointerCapture(id);
+          return;
+        }
+      }
+      if (zoom === 1 || !event.isPrimary || event.button !== 0) return;
+      plane.setPointerCapture(event.pointerId);
+      drag = {id:event.pointerId, x:event.clientX, y:event.clientY, started:false};
+    });
+    plane.addEventListener('pointermove', event => {
+      if (touches.has(event.pointerId)) {
+        touches.set(event.pointerId, {x:event.clientX, y:event.clientY});
+        if (pinch) {
+          const {x, y, distance} = touchGeometry();
+          const factor = Math.min(4, Math.max(1, pinch.zoom * distance / pinch.distance));
+          frameView(factor, x - pinch.x * factor, y - pinch.y * factor);
+          return;
+        }
+      }
+      if (event.pointerId !== drag?.id) return;
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      if (!drag.started) {
+        if (Math.hypot(dx, dy) < 4 || zoom === 1) return;
+        drag.started = true;
+        drag.offsetX = offsetX;
+        drag.offsetY = offsetY;
+        manual();
+      }
+      positionVideo(drag.offsetX + dx, drag.offsetY + dy);
+    });
+    function finishPointer(event) {
+      if (event.type === 'lostpointercapture' && event.target !== plane) return;
+      if (touches.delete(event.pointerId)) pinch = null;
+      if (event.pointerId === drag?.id) drag = null;
+    }
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      plane.addEventListener(event, finishPointer);
+    }
+    let previousWidth = 0, previousHeight = 0;
+    new ResizeObserver(() => {
+      if (!plane.clientWidth || !plane.clientHeight) return;
+      if (plane.clientWidth !== previousWidth || plane.clientHeight !== previousHeight) pinch = drag = null;
+      previousWidth = plane.clientWidth;
+      previousHeight = plane.clientHeight;
+      positionVideo();
+    }).observe(plane);
+    video.addEventListener('resize', () => positionVideo());
+    const follow = document.querySelector('#follow');
+    const followStatus = document.querySelector('#follow-status');
+    const timedMetadata = document.documentElement.hasAttribute('data-timed');
+    const boxToggle = document.querySelector('#show-baby');
+    const personToggle = document.querySelector('#show-person');
+    const wide = document.querySelector('#wide');
+    const closeup = document.querySelector('#closeup');
+    const zoomLabel = factor => Number(factor.toFixed(2)) + '×';
+    function frameView(factor, x = 0, y = 0, space = 'pixels') {
+      zoom = factor;
+      plane.toggleAttribute('data-zoom', zoom > 1);
+      zoomButton.textContent = 'Zoom ' + zoomLabel(zoom);
+      wide.setAttribute('aria-pressed', String(zoom === 1));
+      closeup.setAttribute('aria-pressed', String(zoom > 1));
+      if (space === 'video') {
+        sourceX = x;
+        sourceY = y;
+        positionVideo();
+      } else {
+        positionVideo(x, y);
+      }
+    }
+    function setFollowStatus(text) {
+      if (followStatus.textContent !== text) followStatus.textContent = text;
+    }
+    function manual() {
+      follow.checked = false;
+      setFollowStatus(follow.disabled ? 'Center on baby requires synchronized detection data.' : '');
+    }
+    follow.disabled = !timedMetadata;
+    if (follow.disabled) manual();
+    wide.onclick = () => { manual(); frameView(1); };
+    closeup.onclick = () => { manual(); frameView(2); };
+    zoomButton.addEventListener('click', () => {
+      manual();
+      const next = zoom < 2 ? 2 : zoom < 4 ? 4 : 1;
+      frameView(next, offsetX * next / zoom, offsetY * next / zoom);
+    });
+    follow.onchange = () => {
+      frameView(1);
+      setFollowStatus(follow.checked ? 'Waiting for one baby in view…' : '');
+      if (follow.checked && transport.value !== 'http') {
+        transport.value = 'http';
+        reloadStream(false, 'Switching to synchronized playback…');
+      }
+    };
+    video.addEventListener('monai-boxes', event => {
+      if (!follow.checked || !video.dataset.view) return;
+      const boxes = event.detail;
+      const target = boxes[0];
+      // One frame can repeat the same placement in more than one metadata record.
+      const multiple = boxes.some(box => box.some((coordinate, index) => coordinate !== target[index]));
+      if (!target || multiple || !video.videoWidth) {
+        frameView(1);
+        setFollowStatus(multiple ? 'Multiple detections. Showing the full room.' : 'Waiting for one baby in view…');
+        return;
+      }
+      const [x, y, right, bottom] = target;
+      // Retain the target in video coordinates when the current layout clamps the crop.
+      frameView(2, 1 - (x + right) / 10000, 1 - (y + bottom) / 10000, 'video');
+      setFollowStatus('Following the detected baby');
+    });
+    const tabs = document.querySelectorAll('[data-panel]');
+    for (const tab of tabs) tab.onclick = () => {
+      for (const other of tabs) {
+        other.setAttribute('aria-pressed', String(other === tab));
+        document.getElementById(other.dataset.panel).hidden = other !== tab;
+      }
+    };
+    const views = document.getElementById('presets');
+    const presetMsg = document.getElementById('preset-msg');
+    const saveView = document.getElementById('save-view');
+    let presets = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem('monai-views'));
+      if (Array.isArray(saved)) presets = saved.filter(item => item && Number.isFinite(item.zoom) && item.zoom >= 1 && item.zoom <= 4
+        && [item.x,item.y].every(Number.isFinite) && typeof item.name === 'string').slice(0,6);
+    } catch {}
+    function showViews() {
+      views.replaceChildren();
+      for (const item of presets) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        const view = document.createElement('button');
+        view.textContent = item.name + ' · ' + zoomLabel(item.zoom);
+        view.onclick = () => {
+          manual();
+          if (item.space === 'video') frameView(item.zoom, item.x, item.y, item.space);
+          else frameView(item.zoom, item.x * plane.clientWidth, item.y * plane.clientHeight);
+        };
+        const remove = document.createElement('button');
+        remove.textContent = '×';
+        remove.setAttribute('aria-label', 'Remove ' + item.name);
+        remove.onclick = () => { presets = presets.filter(v => v !== item); storeViews(); };
+        row.append(view, remove);
+        views.append(row);
+      }
+      saveView.disabled = presets.length >= 6;
+    }
+    function storeViews() {
+      try {
+        localStorage.setItem('monai-views', JSON.stringify(presets));
+        presetMsg.textContent = 'Saved on this browser only.';
+      } catch { presetMsg.textContent = 'Browser storage unavailable. Views last until reload.'; }
+      showViews();
+    }
+    saveView.onclick = () => {
+      const name = window.prompt('Name this view', 'View ' + (presets.length + 1))?.trim();
+      if (!name || presets.length >= 6) return;
+      presets.push({name:name.slice(0,24), zoom, space:'video', x:sourceX, y:sourceY});
+      storeViews();
+    };
+    showViews();
+
+    const floating = document.getElementById('float-btn');
+    const pip = 'picture-in-picture';
+    const standardFloating = () => document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function';
+    const webkitFloating = () => typeof video.webkitSetPresentationMode === 'function' &&
+      video.webkitSupportsPresentationMode?.(pip);
+    const isFloating = () => document.pictureInPictureElement === video || video.webkitPresentationMode === pip;
+    function refreshFloating() {
+      floating.hidden = !isFloating() && !standardFloating() && !webkitFloating();
+      const label = isFloating() ? 'Return video' : 'Float video';
+      if (floating.textContent !== label) floating.textContent = label;
+    }
+    floating.addEventListener('click', async () => {
+      try {
+        if (document.pictureInPictureElement === video) await document.exitPictureInPicture();
+        else if (video.webkitPresentationMode === pip) video.webkitSetPresentationMode('inline');
+        else if (webkitFloating()) video.webkitSetPresentationMode(pip);
+        else if (standardFloating()) await video.requestPictureInPicture();
+      } catch { captureMessage.textContent = 'Floating playback is unavailable. Check video and browser permissions.'; }
+    });
+    for (const event of ['loadedmetadata', 'emptied', 'enterpictureinpicture', 'leavepictureinpicture', 'webkitpresentationmodechanged']) {
+      video.addEventListener(event, refreshFloating);
+    }
+    refreshFloating();
+    const awake = document.getElementById('awake-btn');
+    if (navigator.wakeLock) {
+      awake.hidden = false;
+      let screenLock, requested = false, wakePending = false;
+      let wakeGeneration = 0, pagePresent = true;
+      function renderWakeLock() {
+        awake.setAttribute('aria-pressed', String(Boolean(screenLock)));
+        awake.textContent = screenLock ? 'Staying awake' : requested ? 'Cancel wake request' : 'Keep awake';
+      }
+      function releaseScreenLock() {
+        const lock = screenLock;
+        screenLock = null;
+        renderWakeLock();
+        if (lock && !lock.released) lock.release().catch(() => {});
+      }
+      async function keepAwake() {
+        if (!pagePresent || document.hidden || !requested || screenLock || wakePending) return;
+        const attempt = wakeGeneration;
+        wakePending = true;
+        try {
+          const lock = await navigator.wakeLock.request('screen');
+          if (attempt !== wakeGeneration || document.hidden || !pagePresent) {
+            if (!lock.released) await lock.release();
+            return;
+          }
+          if (lock.released) {
+            requested = false;
+            return;
+          }
+          screenLock = lock;
+          lock.addEventListener('release', () => {
+            if (screenLock !== lock) return;
+            if (!document.hidden) requested = false;
+            releaseScreenLock();
+          }, {once: true});
+        } catch {
+          if (attempt === wakeGeneration && !document.hidden && pagePresent) {
+            requested = false;
+            captureMessage.textContent = 'The device declined the screen wake lock.';
+          }
+        } finally {
+          wakePending = false;
+          renderWakeLock();
+          if (attempt !== wakeGeneration) keepAwake();
+        }
+      }
+      awake.addEventListener('click', () => {
+        requested = !requested;
+        if (requested) {
+          renderWakeLock();
+          keepAwake();
+        } else {
+          suspendWakeLock();
+        }
+      });
+      function suspendWakeLock() {
+        wakeGeneration++;
+        releaseScreenLock();
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) suspendWakeLock();
+        else keepAwake();
+      });
+      window.addEventListener('pagehide', () => {
+        pagePresent = false;
+        suspendWakeLock();
+      });
+      window.addEventListener('pageshow', () => {
+        pagePresent = true;
+        keepAwake();
+      });
+    }
     const muteBtn = document.getElementById('mute-btn');
-    const subMsg = document.getElementById('sub-msg');
+    const captureMessage = document.getElementById('capture-message');
 
-    const host = window.location.hostname || '192.168.1.243';
-    let base = `${window.location.protocol}//${host}:9889`;
-    let reader, lastFrameAt = 0, generation = 0;
-
-    const savedQuality = localStorage.getItem('monai-view-quality');
-    if (['MonaiBabyCameraBrowser', 'MonaiBabyCamera480'].includes(savedQuality)) {
-      quality.value = savedQuality;
+    function readPlaybackPreference(key) {
+      try { return localStorage.getItem(key); } catch { return null; }
+    }
+    function savePlaybackPreference(key, value) {
+      try { localStorage.setItem(key, value); } catch {}
     }
 
-    function setStatus(text, detail = '') {
-      status.textContent = text;
-      if (detail) {
-        message.textContent = detail;
-        subMsg.textContent = detail;
+    const host = window.location.hostname;
+    const sameOrigin = document.documentElement.hasAttribute('data-local-gateway');
+    const transport = document.getElementById('transport');
+    const boxTiming = document.getElementById('box-timing');
+    document.getElementById('sync-boxes').addEventListener('click', () => {
+      transport.value = 'http';
+      transport.dispatchEvent(new Event('change'));
+    });
+    const lanView = document.documentElement.hasAttribute('data-lan-view');
+    const accessView = sameOrigin && !lanView && document.documentElement.hasAttribute('data-buffered-only');
+    if (lanView) {
+      if (document.documentElement.hasAttribute('data-lan-standalone')) {
+        document.getElementById('local-only').textContent = 'Use the viewer on the Monai-RTC host for camera controls.';
+      } else {
+        const link = document.querySelector('.back-btn');
+        link.href = 'https://babycam.m-techlabs.com/';
+        link.textContent = 'Sign in';
       }
+    }
+    if (document.documentElement.hasAttribute('data-buffered-only')) {
+      transport.value = 'http';
+      document.querySelector('.back-btn').hidden = !lanView;
+    } else if (sameOrigin) {
+      transport.hidden = false;
+      const saved = readPlaybackPreference('monai-delivery');
+      if (saved === 'http' || (lanView && saved !== 'rtc')) transport.value = 'http';
+      transport.addEventListener('change', () => {
+        if (transport.value === 'rtc' && follow.checked) {
+          manual();
+          frameView(1);
+        }
+        savePlaybackPreference('monai-delivery', transport.value);
+        reloadStream();
+      });
+    }
+    if (sameOrigin) document.querySelector('.network-bar').hidden = true;
+    if (sameOrigin && !lanView && (!document.documentElement.hasAttribute('data-buffered-only') ||
+        document.documentElement.hasAttribute('data-controls'))) {
+      const canEdit = document.documentElement.hasAttribute('data-controls');
+      const cameraFields = document.querySelector('#reported-values');
+      const aiFields = document.querySelector('#ai-reported-values');
+      const readButtons = document.querySelectorAll('#reload-settings, #reload-ai-settings, #reload-card-settings');
+      const messages = document.querySelectorAll('#reported-at, #ai-reported-at');
+      const settingsPanels = Array.from(document.querySelectorAll('#device-summary, #ai-summary, #recording-calendar'));
+      let haveSettings = false;
+      let settingsRevision = 0, videoUnavailable = false, readingSettings = false;
+      let savingSetting = false, interruptedSave = false;
+      let showFence = false;
+      let fenceDraft;
+      const fenceTools = document.querySelector('#fence-tools');
+      const fenceInstructions = document.querySelector('#fence-instructions');
+      const fenceSave = document.querySelector('#fence-save');
+      const svgNamespace = 'http://www.w3.org/2000/svg';
+      const fenceDrawing = document.createElementNS(svgNamespace, 'svg');
+      fenceDrawing.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+      const fenceLayer = document.createElementNS(svgNamespace, 'g');
+      fenceDrawing.append(fenceLayer);
+      fenceDrawing.setAttribute('aria-hidden', 'true');
+      fenceDrawing.classList.add('fence-drawing');
+      const fenceUndo = document.querySelector('#fence-undo');
+      const fenceClear = document.querySelector('#fence-clear');
+      let fenceDrag = null, skipFenceClick = false;
+      function alignFenceDrawing() {
+        if (!fenceDraft || !video.videoWidth || !video.videoHeight) return;
+        // SVG fits the source aspect ratio in the same viewport as the video.
+        // Its transform maps camera coordinates without caching layout dimensions.
+        fenceDrawing.setAttribute('viewBox', '0 0 ' + video.videoWidth + ' ' + video.videoHeight);
+        fenceLayer.setAttribute('transform', 'scale(' + video.videoWidth / 10000 + ' ' + video.videoHeight / 10000 + ')');
+      }
+      function closeFenceDrawing(restore = false) {
+        if (!fenceDraft) return;
+        if (restore && showFence) video.dispatchEvent(new CustomEvent('monai-fence', {detail:fenceDraft.original.points}));
+        fenceDraft = null;
+        fenceDrag = null;
+        fenceTools.hidden = true;
+        fenceDrawing.remove();
+      }
+      function renderFenceDraft() {
+        const {original, points} = fenceDraft;
+        fenceLayer.replaceChildren();
+        const outline = document.createElementNS(svgNamespace, points.length >= 6 ? 'polygon' : 'polyline');
+        const pairs = [];
+        let area = 0;
+        for (let i = 0; i < points.length; i += 2) {
+          const j = (i + 2) % points.length;
+          pairs.push(points[i] + ',' + points[i + 1]);
+          area += points[i] * points[j + 1] - points[j] * points[i + 1];
+        }
+        outline.setAttribute('points', pairs.join(' '));
+        outline.setAttribute('fill', '#ffd18322');
+        outline.setAttribute('stroke', '#ffd183');
+        outline.setAttribute('stroke-width', '2');
+        outline.setAttribute('vector-effect', 'non-scaling-stroke');
+        fenceLayer.append(outline);
+        for (let i = 0; i < points.length; i += 2) {
+          const point = document.createElementNS(svgNamespace, 'circle');
+          point.setAttribute('cx', points[i]);
+          point.setAttribute('cy', points[i + 1]);
+          point.setAttribute('r', '160');
+          point.setAttribute('fill', '#ffd183');
+          fenceLayer.append(point);
+        }
+        const instructions = 'Tap to add 3–8 points in order. Drag to move a point. ' + points.length / 2 + ' added.';
+        if (fenceInstructions.textContent !== instructions) fenceInstructions.textContent = instructions;
+        fenceUndo.disabled = fenceClear.disabled = Boolean(fenceDrag) || points.length === 0;
+        fenceSave.disabled = Boolean(fenceDrag) || points.length < 6 || area === 0 ||
+          (original.enabled && JSON.stringify(original.points) === JSON.stringify(points));
+      }
+      function startFenceDrawing(original) {
+        if (video.paused || !video.videoWidth || video.readyState < 2) {
+          settingsMessage('Start live video before drawing a boundary.');
+          return;
+        }
+        manual();
+        frameView(1);
+        fenceDraft = {original, points: [...(original.points ?? [])]};
+        skipFenceClick = false;
+        video.dispatchEvent(new CustomEvent('monai-fence', {detail:null}));
+        plane.parentElement.append(fenceDrawing);
+        fenceTools.hidden = false;
+        alignFenceDrawing();
+        renderFenceDraft();
+        fenceDrawing.scrollIntoView({block:'nearest'});
+      }
+      function fencePoint(event) {
+        const transform = fenceLayer.getScreenCTM();
+        if (!transform) return null;
+        const {x, y} = new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse());
+        return x >= 0 && y >= 0 && x <= 10000 && y <= 10000 ? [Math.round(x), Math.round(y)] : null;
+      }
+      fenceDrawing.addEventListener('pointerdown', event => {
+        if (!fenceDraft || fenceDrag || zoom !== 1 || !event.isPrimary || event.button !== 0) return;
+        skipFenceClick = false;
+        const transform = fenceLayer.getScreenCTM();
+        if (!transform) return;
+        const points = fenceDraft.points;
+        let nearest = -1, distance = 16;
+        for (let i = 0; i < points.length; i += 2) {
+          const point = new DOMPoint(points[i], points[i + 1]).matrixTransform(transform);
+          const away = Math.hypot(event.clientX - point.x, event.clientY - point.y);
+          if (away < distance) {
+            nearest = i;
+            distance = away;
+          }
+        }
+        if (nearest < 0) return;
+        fenceDrag = {id:event.pointerId, index:nearest, original:points.slice(nearest, nearest + 2)};
+        skipFenceClick = true;
+        fenceDrawing.setPointerCapture(event.pointerId);
+        renderFenceDraft();
+      });
+      fenceDrawing.addEventListener('pointermove', event => {
+        if (event.pointerId !== fenceDrag?.id || zoom !== 1) return;
+        const point = fencePoint(event);
+        if (!point) return;
+        fenceDraft.points.splice(fenceDrag.index, 2, ...point);
+        renderFenceDraft();
+      });
+      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        fenceDrawing.addEventListener(name, event => {
+          if (event.pointerId !== fenceDrag?.id || (name === 'lostpointercapture' && event.target !== fenceDrawing)) return;
+          if (name !== 'pointerup') fenceDraft.points.splice(fenceDrag.index, 2, ...fenceDrag.original);
+          fenceDrag = null;
+          renderFenceDraft();
+        });
+      }
+      fenceDrawing.addEventListener('click', event => {
+        if (skipFenceClick) {
+          skipFenceClick = false;
+          return;
+        }
+        if (!fenceDraft || zoom !== 1 || fenceDraft.points.length >= 16) return;
+        const point = fencePoint(event);
+        if (!point) return;
+        fenceDraft.points.push(...point);
+        renderFenceDraft();
+      });
+      fenceUndo.onclick = () => { fenceDraft.points.splice(-2); renderFenceDraft(); };
+      fenceClear.onclick = () => { fenceDraft.points.length = 0; renderFenceDraft(); };
+      document.querySelector('#fence-cancel').onclick = () => closeFenceDrawing(true);
+      fenceSave.onclick = () => {
+        if (!fenceDraft || fenceSave.disabled || zoom !== 1) return;
+        const {original, points} = fenceDraft;
+        if (!original.enabled && !window.confirm('Save this boundary and turn on virtual fence detection?')) return;
+        readSettings({field:'fenceRegion', expected:original, value:{...original, points:[...points], enabled:true}});
+      };
+      video.addEventListener('resize', alignFenceDrawing);
+      for (const event of ['monai-reset', 'waiting', 'pause', 'seeking', 'ended', 'error']) {
+        video.addEventListener(event, () => closeFenceDrawing(event === 'pause'));
+      }
+      const aiNames = new Set([
+        'detectionOverlay', 'cry', 'coo', 'soothing', 'soothingPlayback', 'crySensitivity', 'sootheStart', 'sootheEnd',
+        'trackingActive', 'trackingTarget', 'motionTracking', 'covered', 'missing', 'faceMode', 'fenceEnabled',
+        'fenceSensitivity', 'fencePolygon', 'fenceRegion', 'sleepDetection', 'sootheWindow'
+      ]);
+
+      function settingsMessage(text) {
+        for (const message of messages) message.textContent = text;
+      }
+
+      function clearReportedSettings(checking = false) {
+        closeFenceDrawing();
+        haveSettings = false;
+        video.dispatchEvent(new CustomEvent('monai-card-state', {detail:{checking}}));
+        video.dispatchEvent(new CustomEvent('monai-fence', {detail:null}));
+        cameraFields.replaceChildren();
+        aiFields.replaceChildren();
+      }
+
+      function updateSettingsButtons() {
+        for (const button of readButtons) button.disabled = readingSettings;
+      }
+
+      function readOpenSettings() {
+        if (!videoUnavailable && !haveSettings && settingsPanels.some(panel => panel.open)) readSettings();
+      }
+
+      video.addEventListener('monai-camera-available', event => {
+        videoUnavailable = !event.detail;
+        if (videoUnavailable) {
+          settingsRevision++;
+          interruptedSave ||= savingSetting;
+          clearReportedSettings();
+          settingsMessage(interruptedSave ? 'Save unconfirmed. Waiting for the camera to reconnect.'
+            : 'Live video is unavailable. Read camera settings to check its state.');
+        } else {
+          readOpenSettings();
+        }
+      });
+
+      function renderSettings({values, fields, at, trackingConfirmation = false}) {
+        settingsMessage('Camera read at ' + new Date(at).toLocaleTimeString());
+        const trackingPrerequisites = {
+          fenceEnabled:'Virtual fence detection', sleepDetection:'Sleep detection',
+          covered:'Face covered', missing:'Face missing'
+        };
+        const prerequisiteKeys = Object.keys(trackingPrerequisites);
+        const trackingConflicts = prerequisiteKeys.filter(name => values[name] === true);
+        const trackingStateKnown = prerequisiteKeys.every(name => typeof values[name] === 'boolean');
+        for (const [key, spec] of Object.entries(fields)) {
+          if (spec.type === 'position' || (key === 'trackingActive' && fields.trackingTarget)) continue;
+          if (spec.type === 'fence-editor' && (!canEdit || !spec.editable)) continue;
+          if ((fields.sleepWindow && ['sleepStart','sleepEnd'].includes(key)) ||
+              (fields.sootheWindow && ['sootheStart','sootheEnd'].includes(key))) continue;
+          const original = values[key];
+          const term = document.createElement('dt');
+          term.textContent = spec.label;
+          const item = document.createElement('dd');
+          term.id = 'setting-' + key;
+          if (spec.type === 'stop-playback') {
+            item.textContent = spec.choices[original];
+            if (canEdit && spec.editable && original !== 0) {
+              const stop = document.createElement('button');
+              stop.className = 'btn';
+              stop.type = 'button';
+              stop.textContent = 'Stop soothing playback';
+              stop.onclick = () => readSettings({field:key, expected:original, value:0});
+              item.append(' ', stop);
+            }
+          } else if (spec.type === 'fence-editor') {
+            const draw = document.createElement('button');
+            draw.className = 'btn';
+            draw.type = 'button';
+            draw.textContent = original.points ? 'Edit boundary' : 'Draw boundary';
+            draw.onclick = () => startFenceDrawing(original);
+            item.append(draw);
+          } else if (spec.type === 'fence') {
+            const switchLabel = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.checked = showFence;
+            switchLabel.className = 'line switch';
+            switchLabel.append('Show saved boundary', input);
+            item.append(switchLabel);
+            function show() {
+              showFence = input.checked;
+              video.dispatchEvent(new CustomEvent('monai-fence', {detail: showFence ? original : null}));
+            }
+            input.addEventListener('change', show);
+            show();
+          } else if (spec.type === 'window') {
+            if (!canEdit || !spec.editable) {
+              item.textContent = original.start + ' to ' + original.end;
+            } else {
+              const form = document.createElement('form');
+              form.className = 'setting-form';
+              form.setAttribute('aria-labelledby', term.id);
+              const times = {};
+              for (const [name, label] of [['start', 'Start'], ['end', 'End']]) {
+                const input = document.createElement('input');
+                input.type = 'time';
+                input.required = true;
+                input.value = original[name];
+                const fieldLabel = document.createElement('label');
+                fieldLabel.className = 'time-field';
+                fieldLabel.append(label, input);
+                form.append(fieldLabel);
+                times[name] = input;
+              }
+              const save = document.createElement('button');
+              save.className = 'btn';
+              save.textContent = 'Save';
+              save.disabled = true;
+              const changed = () => times.start.value !== original.start || times.end.value !== original.end;
+              form.addEventListener('input', () => { save.disabled = !form.checkValidity() || !changed(); });
+              form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (form.checkValidity() && changed()) {
+                  readSettings({field:key, expected:original, value:{start:times.start.value, end:times.end.value}});
+                }
+              });
+              form.append(save);
+              item.append(form);
+            }
+          } else if (!canEdit || !spec.editable) {
+            if (spec.type === 'capacity') {
+              const scale = original >= 1000000 ? 1000000 : original >= 1000 ? 1000 : 1;
+              const unit = scale === 1000000 ? 'gigabyte' : scale === 1000 ? 'megabyte' : 'kilobyte';
+              item.textContent = new Intl.NumberFormat(undefined, {
+                style:'unit', unit, maximumFractionDigits:2
+              }).format(original / scale);
+            } else {
+              item.textContent = spec.type === 'boolean' ? (original ? 'On' : 'Off')
+                : (spec.choices?.[original] ?? String(original));
+            }
+            const missingSleep = values.sleepDetection !== true;
+            const modeNeedsSleep = key === 'faceMode' && original === 1 && missingSleep &&
+              (values.covered !== false || values.missing !== false);
+            const firstFaceAlert = (key === 'covered' || key === 'missing') && original === false;
+            const alertNeedsSleep = firstFaceAlert && values.faceMode === 0 && missingSleep;
+            const alertNeedsTrackingOff = firstFaceAlert && values.trackingActive !== false &&
+              values[key === 'covered' ? 'missing' : 'covered'] !== true;
+            if (canEdit && (modeNeedsSleep || alertNeedsSleep || alertNeedsTrackingOff)) {
+              const note = document.createElement('p');
+              note.textContent = modeNeedsSleep || alertNeedsSleep
+                ? 'After-sleep alerts require sleep detection.'
+                : 'The first face alert requires camera tracking to be off.';
+              item.append(note);
+            }
+            if (canEdit && key === 'sleepDetection' && original === false && values.trackingActive !== false) {
+              const note = document.createElement('p');
+              note.textContent = 'Turning on sleep detection requires camera tracking to be off.';
+              item.append(note);
+            }
+          } else {
+            const form = document.createElement('form');
+            form.className = 'setting-form';
+            const input = document.createElement(spec.type === 'choice' ? 'select' : 'input');
+            input.setAttribute('aria-labelledby', term.id);
+            const trackingRestricted = key === 'trackingTarget' &&
+              (!trackingStateKnown || (trackingConflicts.length > 0 && !trackingConfirmation));
+            if (spec.type === 'choice') {
+              for (const [code, name] of Object.entries(spec.choices)) {
+                const option = new Option(name, code);
+                option.disabled = trackingRestricted && code !== '0';
+                input.add(option);
+              }
+            } else {
+              input.type = spec.type === 'boolean' ? 'checkbox' : spec.type;
+              if (spec.type === 'number') { input.min = spec.min; input.max = spec.max; }
+              input.required = spec.type !== 'boolean';
+            }
+            if (spec.type === 'boolean') input.checked = original;
+            else input.value = original;
+            const value = () => spec.type === 'boolean' ? input.checked
+              : spec.type === 'number' ? input.valueAsNumber : spec.numeric ? Number(input.value) : input.value;
+            const save = document.createElement('button');
+            save.className = 'btn';
+            save.textContent = 'Save';
+            save.disabled = true;
+            input.addEventListener('input', () => { save.disabled = value() === original || !input.checkValidity(); });
+            form.addEventListener('submit', event => {
+              event.preventDefault();
+              const next = value();
+              if (!save.disabled && input.checkValidity() && next !== original) {
+                const edit = {field:key, expected:original, value:next};
+                if (key === 'trackingTarget' && next !== 0) {
+                  if (trackingRestricted) return;
+                  if (trackingConflicts.length > 0) {
+                    const labels = trackingConflicts.map(name => trackingPrerequisites[name]).join('\n');
+                    if (!window.confirm('Turn on camera tracking and turn off these camera features?\n\n' + labels)) return;
+                    edit.disable = trackingConflicts;
+                  }
+                }
+                readSettings(edit);
+              }
+            });
+            form.append(input, save);
+            item.append(form);
+            if (trackingRestricted) {
+              const note = document.createElement('p');
+              note.id = 'tracking-restriction';
+              note.textContent = 'Turning tracking on requires virtual fence, sleep detection, and face alerts to be off.';
+              input.setAttribute('aria-describedby', note.id);
+              item.append(note);
+            }
+            if (key === 'sleepDetection' && original && values.faceMode === 0 &&
+                (values.covered === true || values.missing === true)) {
+              const note = document.createElement('p');
+              note.id = 'sleep-detection-face-alerts';
+              note.textContent = 'After-sleep face alerts depend on sleep detection.';
+              input.setAttribute('aria-describedby', note.id);
+              item.append(note);
+            }
+          }
+          const list = aiNames.has(key) ? aiFields : cameraFields;
+          list.append(term, item);
+        }
+        const state = values.cardStatus;
+        video.dispatchEvent(new CustomEvent('monai-card-state', {detail:{state, label: fields.cardStatus?.choices?.[state]}}));
+      }
+
+      async function requestSettings(edit) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 12000);
+        const request = {cache:'no-store', signal:controller.signal, redirect:'manual'};
+        if (canEdit) {
+          Object.assign(request, {
+            method:'POST', headers:{'Content-Type':'application/json', 'X-Monai-Control':'local'},
+            body:JSON.stringify(edit ?? {})
+          });
+        }
+        try {
+          const reply = await fetch('/api/settings', request);
+          if (reply.type === 'opaqueredirect') return {status:401, snapshot:null};
+          return {status:reply.status, snapshot:reply.status === 200 ? await reply.json() : null};
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+
+      async function recoverSettings(edit, revision, rejected = false) {
+        const outcome = rejected ? 'Save rejected.' : 'Save unconfirmed.';
+        settingsMessage(outcome + ' Reading the camera again…');
+        try {
+          // An empty request queries the active camera without issuing another write.
+          const {status, snapshot} = await requestSettings();
+          if (revision !== settingsRevision) return;
+          if (status === 401 || status === 403) {
+            settingsMessage(outcome + ' Sign in again and read the current setting before retrying.');
+            requireAccessSignIn();
+            return;
+          }
+          if (snapshot?.values?.[edit.field] !== undefined) {
+            renderSettings(snapshot);
+            haveSettings = true;
+            settingsMessage(outcome + ' Current camera settings are shown.');
+            return;
+          }
+        } catch {}
+        if (revision === settingsRevision) {
+          settingsMessage(outcome + ' Read again to check its current value.');
+        }
+      }
+
+      async function readSettings(edit) {
+        if (readingSettings || !signInLink.hidden) return;
+        const revision = settingsRevision;
+        readingSettings = true;
+        savingSetting = Boolean(edit);
+        clearReportedSettings(true);
+        updateSettingsButtons();
+        settingsMessage(edit ? 'Saving and checking the camera…' : 'Reading camera settings…');
+        try {
+          const {status, snapshot} = await requestSettings(edit);
+          if (revision !== settingsRevision) return;
+          if (status === 409) {
+            if (edit) await recoverSettings(edit, revision, true);
+            else settingsMessage('Another camera command is running. Read the camera again.');
+            return;
+          }
+          if (status === 503 || status === 204) {
+            settingsMessage('The bridge is waiting for camera settings.');
+            return;
+          }
+          if (status === 401 || status === 403) {
+            settingsMessage(edit ? 'Save unconfirmed. Sign in again and read the current setting before retrying.'
+              : 'Camera settings require authorization. Sign in again to continue.');
+            requireAccessSignIn();
+            return;
+          }
+          if (!snapshot) throw new Error();
+          if (edit) {
+            const reported = snapshot.values?.[edit.field];
+            const requested = edit.value;
+            const confirmed = edit.field === 'fenceRegion'
+              ? reported?.enabled === true && reported.rotate === requested.rotate &&
+                reported.sensitivity === requested.sensitivity &&
+                JSON.stringify(reported.points) === JSON.stringify(requested.points)
+              : typeof requested === 'object'
+              ? reported?.start === requested.start && reported?.end === requested.end
+              : reported === requested;
+            if (!confirmed || edit.disable?.some(name => snapshot.values?.[name] !== false)) {
+              await recoverSettings(edit, revision);
+              return;
+            }
+          }
+          renderSettings(snapshot);
+          haveSettings = true;
+          if (edit) {
+            settingsMessage('Saved and confirmed by the camera.');
+            if (edit.field === 'rotate' && edit.expected !== edit.value) {
+              reloadStream(true, 'Refreshing camera orientation…');
+            }
+          } else if (interruptedSave) settingsMessage('Save unconfirmed. Current camera settings are shown.');
+          else if (!aiFields.childElementCount) {
+            document.querySelector('#ai-reported-at').textContent = 'The camera reported no AI settings.';
+          }
+          interruptedSave = false;
+        } catch {
+          if (revision !== settingsRevision) return;
+          if (edit) await recoverSettings(edit, revision);
+          else settingsMessage('Camera settings are unavailable. Try again when the bridge is connected.');
+        } finally {
+          readingSettings = savingSetting = false;
+          if (!haveSettings) video.dispatchEvent(new CustomEvent('monai-card-state', {detail:{}}));
+          updateSettingsButtons();
+          if (revision !== settingsRevision) readOpenSettings();
+        }
+      }
+      for (const summary of document.querySelectorAll('#device-summary, #ai-summary')) {
+        summary.hidden = false;
+        summary.addEventListener('toggle', () => {
+          if (summary.open && !haveSettings) readSettings();
+        });
+      }
+      if (canEdit) document.querySelector('#recording-calendar').addEventListener('toggle', event => {
+        if (event.currentTarget.open && !haveSettings) readSettings();
+      });
+      for (const button of readButtons) button.addEventListener('click', () => readSettings());
+    }
+    if (document.documentElement.hasAttribute('data-controls')) {
+      const controls = document.querySelector('#camera-controls');
+      const feedback = document.querySelector('#control-result');
+      const buttons = controls.querySelectorAll('[data-action]');
+      const qualityButtons = controls.querySelectorAll('.row [data-action]');
+      const requestedQuality = document.querySelector('#requested-quality');
+      const position = document.querySelector('#reported-position');
+      const positionButton = document.querySelector('#read-position');
+      const calibration = controls.querySelector('[data-action="calibrate"]');
+      const pad = controls.querySelector('.pad');
+      const controlTimeout = 12000;
+      let held = null;
+      let controlling = false;
+      let positionRevision = 0;
+
+      async function readCameraPosition() {
+        if (positionButton.disabled || !signInLink.hidden) return;
+        const revision = positionRevision;
+        positionButton.disabled = true;
+        calibration.hidden = true;
+        position.textContent = 'Reading camera position…';
+        try {
+          const reply = await fetch('/api/settings', {
+            method:'POST', headers:{'Content-Type':'application/json', 'X-Monai-Control':'local'},
+            body:'{}', cache:'no-store', signal:AbortSignal.timeout(controlTimeout), redirect:'manual'
+          });
+          if (revision !== positionRevision) return;
+          if (reply.type === 'opaqueredirect' || reply.status === 401 || reply.status === 403) {
+            position.textContent = 'Camera position requires authorization. Sign in again to continue.';
+            requireAccessSignIn();
+            return;
+          }
+          if (!reply.ok || reply.status === 204) throw new Error();
+          const {values, calibrationAvailable} = await reply.json();
+          if (revision !== positionRevision) return;
+          calibration.hidden = calibrationAvailable !== true;
+          if (!Number.isFinite(values.cameraPan) || !Number.isFinite(values.cameraTilt)) {
+            position.textContent = 'The camera did not report its position.';
+          } else {
+            const format = new Intl.NumberFormat(undefined, {maximumFractionDigits:2});
+            position.textContent = 'Reported pan ' + format.format(values.cameraPan) +
+              ' · Tilt ' + format.format(values.cameraTilt);
+          }
+        } catch {
+          if (revision === positionRevision) position.textContent = 'Camera position unavailable. Try reading it again.';
+        } finally {
+          positionButton.disabled = false;
+        }
+      }
+      positionButton.addEventListener('click', readCameraPosition);
+      video.addEventListener('monai-reset', () => {
+        positionRevision++;
+        calibration.hidden = true;
+      });
+      video.addEventListener('monai-camera-available', event => {
+        positionRevision++;
+        if (!event.detail) {
+          calibration.hidden = true;
+          position.textContent = 'Camera position unavailable. Try reading it again.';
+        }
+      });
+
+      let qualitySequence = 0;
+
+      async function readCameraQuality() {
+        const sequence = ++qualitySequence;
+        for (const button of qualityButtons) button.removeAttribute('aria-pressed');
+        requestedQuality.textContent = 'Reading camera resolution…';
+        try {
+          const reply = await fetch('/api/quality', {cache:'no-store', signal:AbortSignal.timeout(controlTimeout)});
+          if (!reply.ok) throw new Error();
+          const data = await reply.json();
+          if (sequence !== qualitySequence) return;
+          const active = Array.from(qualityButtons).find(button => Number(button.dataset.action) === data.requestedClarity);
+          if (!active) throw new Error();
+          for (const button of qualityButtons) button.setAttribute('aria-pressed', String(button === active));
+          requestedQuality.textContent = 'Camera requested ' + active.textContent.trim() + '. See the player for its decoded resolution.';
+        } catch {
+          if (sequence === qualitySequence) requestedQuality.textContent = 'Camera resolution could not be read.';
+        }
+      }
+
+      document.querySelector('[data-panel="camera"]').addEventListener('click', readCameraQuality);
+      controls.hidden = false;
+      document.querySelector('#local-only').hidden = true;
+      const records = document.querySelector('#recording-calendar');
+      const monthForm = document.querySelector('#recording-month-form');
+      const monthInput = document.querySelector('#recording-month');
+      const dates = document.querySelector('#recording-dates');
+      const weekdays = document.querySelector('#recording-weekdays');
+      const cardNote = document.querySelector('#recording-card-status');
+      const monthStatus = document.querySelector('#recording-calendar-status');
+      const monthButton = monthForm.querySelector('button[type="submit"]');
+      const cancelRead = document.querySelector('#recording-cancel');
+      const previousMonth = document.querySelector('#recording-previous');
+      const nextMonth = document.querySelector('#recording-next');
+      const clipStatus = document.querySelector('#recording-clips-status');
+      const clipList = document.querySelector('#recording-clips');
+      const clipZone = document.querySelector('#recording-zone');
+      const clipZoneChoice = document.querySelector('#recording-zone-choice');
+      const clipTimeline = document.querySelector('#recording-timeline');
+      const clipSpans = clipTimeline.querySelector('.recording-spans');
+      const clipAxis = clipTimeline.querySelectorAll('.recording-axis span');
+      let shownClips = null;
+      let calendarRead = null;
+      let calendarAccessDenied = false;
+      let calendarCameraOffline = false, cardChecking = false, cardUnavailable = false;
+      let monthNeedsRead = true;
+      const calendarTimeoutMessage = 'The camera did not reply in time. Try again.';
+      function calendarBusy(busy) {
+        monthInput.disabled = busy || calendarAccessDenied;
+        cancelRead.hidden = !busy;
+        const readsBlocked = busy || calendarAccessDenied || calendarCameraOffline || cardChecking || cardUnavailable;
+        monthButton.disabled = readsBlocked || !monthInput.checkValidity() || monthInput.value.startsWith('0000');
+        previousMonth.disabled = monthButton.disabled || monthInput.value === '0001-01';
+        nextMonth.disabled = monthButton.disabled || monthInput.value === '9999-12';
+        dates.querySelectorAll('button').forEach(button => { button.disabled = readsBlocked; });
+      }
+      function clearClips() {
+        shownClips = null;
+        clipZoneChoice.hidden = clipTimeline.hidden = true;
+        clipSpans.replaceChildren();
+        clipList.replaceChildren();
+        clipStatus.textContent = '';
+      }
+      function clearCalendar() {
+        dates.hidden = weekdays.hidden = true;
+        dates.replaceChildren();
+        clearClips();
+      }
+      function finishCalendarRead(request) {
+        if (calendarRead !== request) return;
+        clearTimeout(request.timer);
+        calendarRead = null;
+        calendarBusy(false);
+      }
+      function stopCalendarRead(message) {
+        const request = calendarRead;
+        if (!request) return;
+        request.controller.abort();
+        request.status.textContent = message;
+        finishCalendarRead(request);
+      }
+      cancelRead.addEventListener('click', () => stopCalendarRead('Stopped waiting for the camera reply.'));
+      window.addEventListener('pagehide', () => stopCalendarRead('Stopped waiting for the camera reply.'));
+      video.addEventListener('monai-access-required', () => {
+        calendarAccessDenied = true;
+        const message = 'Sign in again to browse recordings.';
+        stopCalendarRead(message);
+        clearCalendar();
+        monthStatus.textContent = message;
+        calendarBusy(false);
+      });
+      video.addEventListener('monai-camera-available', event => {
+        if (calendarAccessDenied) return;
+        calendarCameraOffline = !event.detail;
+        if (calendarCameraOffline) {
+          stopCalendarRead('Stopped waiting for the camera reply.');
+          clearCalendar();
+          monthNeedsRead = true;
+        }
+        monthStatus.textContent = calendarCameraOffline ? 'Waiting for the camera to reconnect.' : '';
+        calendarBusy(Boolean(calendarRead));
+        readMonthWhenOpen();
+      });
+      video.addEventListener('monai-card-state', event => {
+        const {checking, state, label} = event.detail;
+        cardChecking = Boolean(checking);
+        if (checking) {
+          cardNote.textContent = 'Reading card status…';
+        } else {
+          if (label) {
+            cardUnavailable = [2, 4, 5, 7].includes(state);
+            cardNote.textContent = 'Card status · ' + label;
+          } else {
+            cardNote.textContent = cardUnavailable ? 'Card status unavailable. Read again before browsing recordings.'
+              : 'Card status unavailable.';
+          }
+          if (cardUnavailable) {
+            stopCalendarRead('Stopped waiting for the camera reply.');
+            clearCalendar();
+            monthStatus.textContent = '';
+            monthNeedsRead = true;
+          }
+        }
+        calendarBusy(Boolean(calendarRead));
+        readMonthWhenOpen();
+      });
+      async function readCalendar(query, status, messages, render) {
+        const controller = new AbortController();
+        const request = {controller, status};
+        calendarRead = request;
+        request.timer = setTimeout(() => {
+          if (calendarRead === request) stopCalendarRead(calendarTimeoutMessage);
+        }, 12000);
+        calendarBusy(true);
+        status.textContent = messages.waiting;
+        try {
+          const response = await fetch('/api/recordings?' + query, {
+            cache:'no-store', signal:controller.signal, redirect:'manual'
+          });
+          if (calendarRead !== request) return;
+          if (accessView && (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403)) {
+            requireAccessSignIn();
+            return;
+          }
+          if (response.status === 409) {
+            status.textContent = 'Another camera command is running. Try again when it finishes.';
+            return;
+          }
+          if (response.status === 504) {
+            status.textContent = calendarTimeoutMessage;
+            return;
+          }
+          if (!response.ok) throw new Error();
+          const result = await response.json();
+          if (calendarRead === request) render(result);
+        } catch {
+          if (calendarRead === request) status.textContent = messages.unavailable;
+        } finally {
+          finishCalendarRead(request);
+        }
+      }
+      function renderClipTimeline(day, clips, zone) {
+        clipTimeline.hidden = clips.length === 0;
+        if (!clips.length) {
+          clipSpans.replaceChildren();
+          return;
+        }
+        const utc = zone === 'UTC';
+        const midnight = new Date(day + 'T00:00:00' + (utc ? 'Z' : ''));
+        const tomorrow = new Date(midnight);
+        if (utc) tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+        else tomorrow.setDate(tomorrow.getDate() + 1);
+        // Use the selected day's real length and retain clips spanning its boundaries.
+        let first = +midnight, last = +tomorrow;
+        for (const {start, end} of clips) {
+          first = Math.min(first, +start);
+          last = Math.max(last, +end);
+        }
+        const duration = last - first;
+        const spans = document.createDocumentFragment();
+        for (const {start, end} of clips) {
+          const bar = document.createElement('span');
+          bar.style.left = (100 * (start - first) / duration) + '%';
+          bar.style.width = (100 * (end - start) / duration) + '%';
+          spans.append(bar);
+        }
+        clipSpans.replaceChildren(spans);
+        const format = new Intl.DateTimeFormat(undefined, {
+          month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZone:utc ? 'UTC' : undefined
+        });
+        clipAxis[0].textContent = format.format(first);
+        clipAxis[1].textContent = format.format(last);
+      }
+      function renderClips() {
+        if (!shownClips) return;
+        const {clips, day, label} = shownClips;
+        const zone = clipZone.value;
+        const options = {year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit'};
+        if (zone === 'UTC') options.timeZone = 'UTC';
+        let clipFormat;
+        try {
+          clipFormat = new Intl.DateTimeFormat(undefined, zone === 'local' ? {...options, timeZoneName:'shortOffset'} : options);
+        } catch {
+          clipFormat = new Intl.DateTimeFormat(undefined, {...options, timeZoneName:'short'});
+        }
+        const items = document.createDocumentFragment();
+        for (const {start, end} of clips) {
+          const item = document.createElement('li');
+          if (zone === 'local') {
+            item.textContent = clipFormat.format(start) + ' – ' + clipFormat.format(end);
+          } else {
+            item.textContent = clipFormat.formatRange
+              ? clipFormat.formatRange(start, end)
+              : clipFormat.format(start) + ' – ' + clipFormat.format(end);
+          }
+          items.append(item);
+        }
+        clipList.replaceChildren(items);
+        renderClipTimeline(day, clips, zone);
+        clipZoneChoice.hidden = clips.length === 0;
+        clipStatus.textContent = clips.length
+          ? label + ' · ' + clips.length + (clips.length === 1 ? ' clip' : ' clips') + ' returned · ' +
+            clipFormat.resolvedOptions().timeZone
+          : 'No clips returned for ' + label + '.';
+      }
+      clipZone.addEventListener('change', renderClips);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) renderClips(); });
+      function readClips(day, label) {
+        if (calendarRead || calendarAccessDenied || calendarCameraOffline || cardChecking || cardUnavailable) return;
+        clearClips();
+        readCalendar('day=' + encodeURIComponent(day), clipStatus, {
+          waiting:'Reading clips for ' + label + '…',
+          unavailable:'The camera clip list is unavailable. Try again while the camera is connected.'
+        }, result => {
+          if (result.day !== day || !Array.isArray(result.clips)) throw new Error();
+          const clips = result.clips.map(clip => {
+            const start = new Date(clip.start * 1000), end = new Date(clip.end * 1000);
+            if (!Number.isSafeInteger(clip.start) || !Number.isSafeInteger(clip.end) ||
+                !Number.isFinite(+start) || !Number.isFinite(+end) || end < start) throw new Error();
+            return {start, end};
+          });
+          shownClips = {clips, day, label};
+          renderClips();
+        });
+      }
+      const today = new Date();
+      monthInput.value = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0');
+      records.hidden = false;
+      monthInput.addEventListener('input', () => {
+        if (monthInput.disabled) return;
+        clearCalendar();
+        monthStatus.textContent = '';
+        calendarBusy(false);
+      });
+      function readMonthWhenOpen() {
+        if (records.open && monthNeedsRead) readMonth();
+      }
+      records.addEventListener('toggle', readMonthWhenOpen);
+      function showCalendarMonth(month, days) {
+        const first = new Date(month + '-01T12:00:00Z');
+        const last = new Date(first);
+        last.setUTCMonth(first.getUTCMonth() + 1, 0);
+        const datesInMonth = last.getUTCDate();
+        if (!days.every(day => Number.isInteger(day) && day >= 1 && day <= datesInMonth)) throw new Error();
+        const marked = new Set(days);
+        const locale = typeof Intl.Locale === 'function' ? new Intl.Locale(navigator.language) : null;
+        const weekInfo = locale?.getWeekInfo?.() ?? locale?.weekInfo;
+        const weekStart = (weekInfo?.firstDay ?? 7) % 7;
+        const weekdayFormat = new Intl.DateTimeFormat(undefined, {weekday:'short', timeZone:'UTC'});
+        const dayFormat = new Intl.DateTimeFormat(undefined, {day:'numeric', timeZone:'UTC'});
+        const dateFormat = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeZone:'UTC'});
+        const headings = [];
+        const weekday = new Date(first);
+        weekday.setUTCDate(1 - first.getUTCDay() + weekStart);
+        for (let offset = 0; offset < 7; offset++) {
+          const heading = document.createElement('span');
+          heading.textContent = weekdayFormat.format(weekday);
+          headings.push(heading);
+          weekday.setUTCDate(weekday.getUTCDate() + 1);
+        }
+        const items = [];
+        for (let day = 1; day <= datesInMonth; day++) {
+          const date = month + '-' + String(day).padStart(2, '0');
+          const instant = new Date(date + 'T12:00:00Z');
+          const item = document.createElement('li');
+          if (day === 1) item.style.gridColumnStart = (first.getUTCDay() - weekStart + 7) % 7 + 1;
+          if (marked.has(day)) {
+            const label = dateFormat.format(instant);
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.setAttribute('aria-label', label);
+            button.setAttribute('aria-pressed', 'false');
+            button.textContent = dayFormat.format(instant);
+            button.addEventListener('click', () => {
+              dates.querySelector('button[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+              button.setAttribute('aria-pressed', 'true');
+              readClips(date, label);
+            });
+            item.append(button);
+          } else {
+            const dayLabel = document.createElement('time');
+            dayLabel.dateTime = date;
+            dayLabel.textContent = dayFormat.format(instant);
+            item.append(dayLabel);
+          }
+          items.push(item);
+        }
+        weekdays.replaceChildren(...headings);
+        dates.replaceChildren(...items);
+        dates.hidden = weekdays.hidden = false;
+        monthStatus.textContent = days.length ? 'Dates with recordings' : 'No recordings this month.';
+      }
+      function readMonth() {
+        if (monthButton.disabled) return;
+        monthNeedsRead = false;
+        const month = monthInput.value;
+        clearCalendar();
+        readCalendar('month=' + encodeURIComponent(month), monthStatus, {
+          waiting:'Reading recording dates…',
+          unavailable:'The camera calendar is unavailable. Try again while the camera is connected.'
+        }, result => {
+          if (result.month !== month || !Array.isArray(result.days)) throw new Error();
+          showCalendarMonth(month, result.days);
+        });
+      }
+      monthForm.addEventListener('submit', event => {
+        event.preventDefault();
+        readMonth();
+      });
+      for (const [button, step] of [[previousMonth, -1], [nextMonth, 1]]) {
+        button.addEventListener('click', () => {
+          const [year, month] = monthInput.value.split('-').map(Number);
+          const offset = year * 12 + month - 1 + step;
+          monthInput.value = String(Math.floor(offset / 12)).padStart(4, '0') + '-' +
+            String(offset % 12 + 1).padStart(2, '0');
+          readMonth();
+        });
+      }
+      calendarBusy(false);
+      function release(event) {
+        if (held && (event?.pointerId === undefined || event.pointerId === held.pointerId)) held = null;
+      }
+
+      pad.addEventListener('keydown', event => {
+        if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+      });
+      pad.addEventListener('pointerdown', event => {
+        const button = event.target.closest('button[data-action]');
+        if (!button || !event.isPrimary || event.button !== 0 || button.disabled || controlling) return;
+        button.setPointerCapture(event.pointerId);
+        held = {button, pointerId:event.pointerId, until:performance.now() + 3000};
+        runControl(button.dataset.action, held);
+      });
+      pad.addEventListener('pointermove', event => {
+        if (!held || event.pointerId !== held.pointerId) return;
+        const {left, right, top, bottom} = held.button.getBoundingClientRect();
+        if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom) {
+          release(event);
+        }
+      });
+      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        pad.addEventListener(name, release);
+      }
+      window.addEventListener('blur', release);
+      window.addEventListener('resize', release);
+      window.addEventListener('pagehide', release);
+      window.addEventListener('offline', release);
+      video.addEventListener('monai-reset', release);
+      document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+      for (const tab of tabs) tab.addEventListener('click', () => release());
+
+      async function runControl(action, hold = null) {
+        if (controlling || !signInLink.hidden) return;
+        controlling = true;
+        for (const button of buttons) button.disabled = button !== hold?.button;
+        feedback.textContent = 'Waiting for the camera…';
+        try {
+          do {
+            const response = await fetch('/api/control', {
+              method: 'POST', headers: {'Content-Type': 'application/json', 'X-Monai-Control': 'local'},
+              body: JSON.stringify(action), signal:AbortSignal.timeout(controlTimeout), redirect:'manual'
+            });
+            if (response.status === 503) {
+              feedback.textContent = 'The bridge is waiting for the camera.';
+              return;
+            }
+            if (response.status === 409) {
+              feedback.textContent = 'Another camera command is running. Try again when it finishes.';
+              return;
+            }
+            if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
+              feedback.textContent = 'Camera control unconfirmed. Sign in again and check the live view.';
+              requireAccessSignIn();
+              return;
+            }
+            if (!response.ok) throw new Error();
+            if (response.status === 202) {
+              if (action === 'calibrate') {
+                feedback.textContent = 'Camera acknowledged calibration. Check the live view for completion.';
+              } else {
+                feedback.textContent = 'Quality requested. Check the resolution after reconnect.';
+                await readCameraQuality();
+              }
+              return;
+            }
+            if (response.status !== 204) throw new Error();
+            if (held === hold && hold) await new Promise(resolve => setTimeout(resolve, 110));
+          } while (held === hold && hold && performance.now() < hold.until);
+          feedback.textContent = 'Camera acknowledged movement and stop.';
+          await readCameraPosition();
+        } catch {
+          feedback.textContent = 'Camera control unconfirmed. Check the live view.';
+        } finally {
+          release();
+          controlling = false;
+          for (const button of buttons) button.disabled = false;
+        }
+      }
+      controls.addEventListener('click', event => {
+        const button = event.target.closest('button[data-action]');
+        if (!button || button.disabled || (pad.contains(button) && event.detail > 0)) return;
+        if (button === calibration && (controlling || !window.confirm(
+          'Calibrate the camera? The camera may move. Keep the area around it clear.'
+        ))) return;
+        runControl(button.dataset.action);
+      });
+    }
+    const base = sameOrigin ? window.location.origin : host && `${window.location.protocol}//${host}:9889`;
+    let reader, lastFrameAt = 0, generation = 0;
+    let stopBuffered, bufferedFallback = false;
+    let retryTimer, retryDelay = 1500;
+    let retryOnReturn = false;
+    let plainHttp = false;
+    let timedFailures = 0;
+    let leaving = false;
+    let waitForCamera = false;
+    let checkingFeed = false;
+    let nextFeedCheck = 0;
+    const reconnectButton = document.getElementById('reconnect-btn');
+    const signInLink = document.getElementById('reauth-link');
+    const playbackButton = document.getElementById('playback-btn');
+    let playClock, pausedAt, hiddenAt, hiddenPosition;
+    let playbackPaused = false;
+    let playingWhenHidden = false;
+    const liveLagLimit = 8000;
+    const firstFrameTimeout = 15000;
+    let firstFrameDeadline = 0;
+    let rtcPlayout = null;
+    let rtcRecoveredForLag = false;
+
+    function resetRtcSample() {
+      if (rtcPlayout) rtcPlayout = {receiver:rtcPlayout.receiver, highSamples:0};
+    }
+
+    async function checkRtcPlayoutDelay() {
+      const state = rtcPlayout;
+      if (!state || state.pending) return;
+      state.pending = true;
+      try {
+        const reports = await state.receiver.getStats();
+        if (state !== rtcPlayout || leaving || retryTimer || document.hidden || video.paused) return;
+        const sample = Array.from(reports.values()).find(report =>
+          report.type === 'inbound-rtp' && (report.kind ?? report.mediaType) === 'video' &&
+          Number.isFinite(report.jitterBufferDelay) && Number.isFinite(report.jitterBufferEmittedCount));
+        const previous = state.sample;
+        state.sample = sample;
+        const frames = sample && previous && sample.id === previous.id
+          ? sample.jitterBufferEmittedCount - previous.jitterBufferEmittedCount : 0;
+        const delay = frames > 0 ? 1000 * (sample.jitterBufferDelay - previous.jitterBufferDelay) / frames : NaN;
+        if (!Number.isFinite(delay) || delay < liveLagLimit) {
+          state.highSamples = 0;
+          if (Number.isFinite(delay) && delay >= 0 && delay < liveLagLimit / 2) rtcRecoveredForLag = false;
+          return;
+        }
+        state.highSamples++;
+        if (state.highSamples >= 2 && !rtcRecoveredForLag) {
+          rtcRecoveredForLag = true;
+          reloadStream(true, 'Returning to live video…');
+        }
+      } catch {
+        state.sample = null;
+        state.highSamples = 0;
+      } finally {
+        state.pending = false;
+      }
+    }
+
+    function retryStream(reason) {
+      if (leaving || !signInLink.hidden || retryTimer || retryOnReturn) return;
+      firstFrameDeadline = 0;
+      const attempt = generation;
+      video.dispatchEvent(new Event('monai-reset'));
+      if (!lastFrameAt && video.dataset.view) timedFailures++;
+      const detail = typeof reason === 'string' ? reason : 'Video stopped.';
+      setStatus('RECONNECTING', detail + ' Retrying in ' + Math.ceil(retryDelay / 1000) + ' s…');
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (attempt !== generation || leaving) return;
+        if (document.hidden) retryOnReturn = true;
+        else reloadStream(true);
+      }, retryDelay);
+      retryDelay = Math.min(20000, retryDelay * 2);
+    }
+
+    const cappedQuality = 'MonaiBabyCamera1080';
+    const qualityNote = document.querySelector('#quality-note');
+    let preferredQuality = readPlaybackPreference('monai-view-quality');
+    function syncPlaybackQuality(available) {
+      const cappedOption = quality.querySelector('option[value="' + cappedQuality + '"]');
+      if (available && !cappedOption) quality.add(new Option('Up to 1080p', cappedQuality), quality.options[1]);
+      else if (!available && cappedOption) cappedOption.remove();
+
+      const needsFallback = preferredQuality === cappedQuality && !available;
+      if (needsFallback) quality.value = 'MonaiBabyCamera480';
+      else if (Array.from(quality.options).some(option => option.value === preferredQuality)) {
+        quality.value = preferredQuality;
+      }
+      qualityNote.textContent = needsFallback ? '1080p is unavailable. Using 480p.' : '';
+    }
+    syncPlaybackQuality(document.documentElement.hasAttribute('data-1080p'));
+
+    function setStatus(text, detail = '') {
+      document.querySelector('#status, #status-badge').toggleAttribute('data-live', text === 'LIVE');
+      if (status.textContent !== text) status.textContent = text;
+      if (detail && message.textContent !== detail) message.textContent = detail;
     }
 
     function toggleMute() {
       video.muted = !video.muted;
-      muteBtn.textContent = video.muted ? '🔊 Unmute' : '🔇 Mute';
-      if (!video.muted) {
-        video.play().catch(() => {});
-      }
+      muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
     }
 
+    const listenLevel = document.querySelector('#listen-level');
+    const listenValue = document.querySelector('#listen-level-value');
+    const audioTrackStatus = document.querySelector('#audio-track-status');
+    function setAudioTrackPresence(present) {
+      audioTrackStatus.hidden = present !== false;
+    }
+    function readMediaAudioTracks() {
+      if (video.srcObject) {
+        setAudioTrackPresence(video.srcObject.getAudioTracks().some(track => track.readyState === 'live'));
+      } else if (video.audioTracks) {
+        setAudioTrackPresence(video.audioTracks.length > 0);
+      }
+    }
+    video.addEventListener('loadedmetadata', readMediaAudioTracks);
+    video.addEventListener('monai-reset', () => setAudioTrackPresence(null));
+    for (const name of ['addtrack', 'removetrack']) {
+      video.audioTracks?.addEventListener(name, readMediaAudioTracks);
+    }
+    function useDeviceVolume() {
+      document.querySelector('#listen-level-row').hidden = true;
+      document.querySelector('#device-volume-tip').hidden = false;
+    }
+    function setListeningVolume(volume) {
+      try { video.volume = volume; } catch { return false; }
+      return Math.abs(video.volume - volume) < 0.001;
+    }
+    function refreshListeningVolume() {
+      const level = Math.round(video.volume * 100);
+      listenLevel.value = level;
+      listenValue.value = level + '%';
+    }
+    // Probe while the player is still muted and before connecting to the stream.
+    const initialVolume = video.volume;
+    const savedVolume = readPlaybackPreference('monai-listen-volume');
+    const desiredVolume = /^(100|[0-9]{1,2})$/.test(savedVolume) ? Number(savedVolume) / 100 : initialVolume;
+    if (!setListeningVolume(initialVolume === 0.5 ? 0.75 : 0.5) || !setListeningVolume(desiredVolume)) {
+      setListeningVolume(initialVolume);
+      useDeviceVolume();
+    }
+    refreshListeningVolume();
+    listenLevel.addEventListener('input', () => {
+      const requested = Number(listenLevel.value);
+      if (setListeningVolume(requested / 100)) savePlaybackPreference('monai-listen-volume', String(requested));
+      else useDeviceVolume();
+      refreshListeningVolume();
+    });
+    video.addEventListener('volumechange', () => {
+      muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
+      refreshListeningVolume();
+    });
+    function refreshPlaybackButton() {
+      const hasSource = video.srcObject || video.hasAttribute('src');
+      playbackButton.disabled = !signInLink.hidden || (!hasSource && !playbackPaused);
+      playbackButton.textContent = video.paused || video.ended ? 'Play' : 'Pause';
+    }
+    for (const event of ['loadstart', 'loadedmetadata', 'play', 'pause', 'emptied', 'ended']) {
+      video.addEventListener(event, refreshPlaybackButton);
+    }
+    playbackButton.addEventListener('click', () => {
+      if (video.ended || video.error || (!video.srcObject && !video.hasAttribute('src'))) {
+        reloadStream();
+      } else if (video.paused) {
+        const current = generation;
+        video.play().catch(error => {
+          if (current === generation && !leaving && error.name !== 'AbortError') {
+            if (error.name === 'NotAllowedError') firstFrameDeadline = 0;
+            setStatus('PAUSED', 'Unable to play. Try reconnecting.');
+          }
+        });
+      } else {
+        playbackPaused = true;
+        firstFrameDeadline = 0;
+        video.pause();
+      }
+    });
+    video.addEventListener('pause', () => {
+      if (lastFrameAt && (!document.hidden || isFloating()) && !leaving && !retryTimer && !video.ended && !video.error) {
+        playbackPaused = true;
+      }
+      resetRtcSample();
+      pausedAt = playClock ? Date.now() : null;
+      playClock = null;
+      if (!retryTimer && !video.ended && !video.error && (video.srcObject || video.src)) setStatus('PAUSED', 'Tap play to resume.');
+    });
+    video.addEventListener('play', () => {
+      playbackPaused = false;
+      if (!lastFrameAt && !firstFrameDeadline && (reader || (!stopBuffered && video.hasAttribute('src')))) {
+        firstFrameDeadline = Date.now() + firstFrameTimeout;
+      }
+      const stalePause = pausedAt && Date.now() - pausedAt > liveLagLimit;
+      pausedAt = null;
+      if (stalePause && transport.value === 'http' && !document.hidden) returnToLive();
+    });
     function frameSeen() {
+      if (video.paused || (!video.srcObject && !video.src) || video.readyState < 2) return;
+      cameraFeedReturned();
+      firstFrameDeadline = 0;
       lastFrameAt = Date.now();
+      if (transport.value === 'http' && !playClock) playClock = [lastFrameAt, video.currentTime];
+      retryDelay = 1500;
+      if (video.dataset.view) timedFailures = 0;
       if (video.videoWidth) {
-        resolution.textContent = `${video.videoWidth} × ${video.videoHeight}`;
-        setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? '480p browser feed' : 'Full camera resolution · H.264 browser feed');
+        const dimensions = `${video.videoWidth} × ${video.videoHeight}`;
+        if (resolution.textContent !== dimensions) resolution.textContent = dimensions;
+        if (transport.value === 'http') setStatus('BUFFERED', plainHttp ? 'Video only · Detection data unavailable' : 'Buffered video · Extra delay');
+        else setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? 'Low bandwidth' : quality.selectedOptions[0].textContent);
       }
     }
 
-    if ('requestVideoFrameCallback' in video) {
-      const onFrame = () => { frameSeen(); video.requestVideoFrameCallback(onFrame); };
-      video.requestVideoFrameCallback(onFrame);
-    } else {
-      video.addEventListener('timeupdate', frameSeen);
+    function bindFileShare(button, onFailure) {
+      let file;
+      button.addEventListener('click', async () => {
+        if (!file || button.hidden || button.disabled) return;
+        const selected = file;
+        button.disabled = true;
+        try { await navigator.share({files: [selected]}); }
+        catch (error) {
+          if (file === selected && error.name !== 'AbortError') onFailure();
+        } finally {
+          if (file === selected) button.disabled = false;
+        }
+      });
+      return value => {
+        file = value;
+        button.disabled = false;
+        button.hidden = true;
+        if (file && typeof navigator.share === 'function') {
+          try { button.hidden = !navigator.canShare?.({files: [file]}); } catch {}
+        }
+      };
     }
 
-    video.addEventListener('waiting', () => setStatus('BUFFERING', 'Waiting for camera frames…'));
-    video.addEventListener('error', () => setStatus('ERROR', 'Playback failed. Try 480p or reconnect.'));
-
-    setInterval(() => {
-      if (lastFrameAt && Date.now() - lastFrameAt > 9000) reloadStream();
-    }, 1500);
-
-    function reloadStream() {
-      const current = ++generation;
-      if (reader) reader.close();
-      video.srcObject = null;
-      lastFrameAt = 0;
-      resolution.textContent = 'Negotiating…';
-      setStatus('CONNECTING', 'Connecting to camera…');
-
-      if (!window.MediaMTXWebRTCReader) {
-        loadReaderScript(() => reloadStream());
+    const shareSnapshot = bindFileShare(document.getElementById('share-snapshot'), () => {
+      captureMessage.textContent = 'Unable to share this snapshot. Check your browser’s downloads.';
+    });
+    let snapshotRequest = 0;
+    video.addEventListener('monai-reset', () => { snapshotRequest++; shareSnapshot(null); });
+    document.getElementById('snapshot-btn').addEventListener('click', () => {
+      const request = ++snapshotRequest;
+      shareSnapshot(null);
+      captureMessage.textContent = '';
+      if (video.paused || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+          !lastFrameAt || Date.now() - lastFrameAt > 2000 ||
+          !video.videoWidth || !video.videoHeight) {
+        captureMessage.textContent = 'Wait for live video before taking a snapshot.';
         return;
       }
 
+      const snapshot = document.createElement('canvas');
+      snapshot.width = video.videoWidth;
+      snapshot.height = video.videoHeight;
+      const context = snapshot.getContext('2d');
+      if (!context) {
+        captureMessage.textContent = 'This browser could not create a snapshot.';
+        return;
+      }
+
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const captureGeneration = generation;
+      context.drawImage(video, 0, 0);
+      snapshot.toBlob(blob => {
+        if (captureGeneration !== generation || request !== snapshotRequest) return;
+        if (!blob) {
+          captureMessage.textContent = 'This browser could not create a snapshot.';
+          return;
+        }
+        const file = new File([blob], `monai-snapshot-${timestamp}.png`, {type: blob.type});
+        shareSnapshot(file);
+        const url = URL.createObjectURL(file);
+        const download = document.createElement('a');
+        download.href = url;
+        download.download = file.name;
+        document.body.appendChild(download);
+        download.click();
+        download.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        captureMessage.textContent = 'Snapshot sent to your browser’s downloads.';
+      }, 'image/png');
+    });
+
+    video.addEventListener('monai-frame', frameSeen);
+    function returnToLive() {
+      if (!leaving && !retryTimer && !document.hidden && transport.value === 'http' && !video.paused) {
+        reloadStream(true, 'Returning to live video…');
+      }
+    }
+    video.addEventListener('monai-live-lag', returnToLive);
+    video.addEventListener('dblclick', event => {
+      event.preventDefault();
+      toggleFullScreen();
+    });
+
+    video.addEventListener('waiting', () => setStatus('BUFFERING', 'Waiting for camera frames…'));
+    video.addEventListener('error', () => {
+      if (stopBuffered) {
+        bufferedFallback = true;
+        reloadStream(true, 'Reconnecting with compatible playback…');
+        return;
+      }
+      if (transport.value === 'http' && video.hasAttribute('src')) retryStream();
+      else setStatus('ERROR', 'Playback failed. Try 480p or reconnect.');
+    });
+    video.addEventListener('ended', () => {
+      if (transport.value === 'http') retryStream();
+    });
+    window.addEventListener('online', () => {
+      if (!leaving && !document.hidden && (retryTimer || retryOnReturn)) reloadStream(true);
+    });
+    document.addEventListener('visibilitychange', () => {
+      resetRtcSample();
+      if (document.hidden) {
+        hiddenAt = Date.now();
+        hiddenPosition = video.currentTime;
+        playingWhenHidden = !video.paused && Boolean(lastFrameAt);
+        return;
+      }
+      if (leaving || !signInLink.hidden) return;
+      if (retryOnReturn) {
+        reloadStream(true, 'Returning to live video…');
+        return;
+      }
+      const timeHidden = Date.now() - hiddenAt;
+      const staleBackground = playingWhenHidden && timeHidden > liveLagLimit;
+      const suspended = playingWhenHidden && video.paused && !playbackPaused;
+      playingWhenHidden = false;
+      if (suspended && !retryTimer) {
+        reloadStream(true, 'Returning to live video…');
+        return;
+      }
+      checkCameraFeed(true);
+      if (retryTimer || (transport.value !== 'http' && !waitForCamera)) return;
+      if (transport.value === 'http' && staleBackground) {
+        const ranges = video.buffered;
+        const liveFloating = isFloating() && !video.paused && !video.ended && ranges.length &&
+          video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+          timeHidden - (video.currentTime - hiddenPosition) * 1000 <= 2000 &&
+          ranges.end(ranges.length - 1) - video.currentTime <= 2;
+        if (!liveFloating) {
+          reloadStream(true, 'Returning to live video…');
+          return;
+        }
+      }
+      if (video.ended || video.error || (lastFrameAt === 0 && !video.hasAttribute('src'))) {
+        reloadStream(true);
+      }
+    });
+
+    setInterval(() => {
+      if (document.hidden || leaving || retryTimer || retryOnReturn) return;
+      if (!lastFrameAt) {
+        if (firstFrameDeadline && Date.now() >= firstFrameDeadline) {
+          // A transport can stay open without delivering a frame or reporting an error.
+          reader?.close();
+          reader = null;
+          video.srcObject = null;
+          if (video.hasAttribute('src')) {
+            video.removeAttribute('src');
+            video.load();
+          }
+          retryStream('No video frames arrived.');
+        }
+        return;
+      }
+      checkCameraFeed();
+      if (video.paused) return;
+      const gap = Date.now() - lastFrameAt;
+      const ranges = video.buffered;
+      const behindBuffer = ranges.length && (ranges.end(ranges.length - 1) - video.currentTime) * 1000;
+      const behindClock = playClock && (Date.now() - playClock[0]) - (video.currentTime - playClock[1]) * 1000;
+      if (transport.value === 'http' && (behindBuffer > liveLagLimit || behindClock > liveLagLimit)) returnToLive();
+      else if (gap > 9000) reloadStream(true);
+      else if (gap > 2200) setStatus('BUFFERING', 'Waiting for camera frames…');
+      else if (transport.value === 'rtc') checkRtcPlayoutDelay();
+    }, 1500);
+
+    async function cameraReady(onPlaybackCapabilities) {
+      try {
+        const headers = {};
+        if (accessView) headers['X-Requested-With'] = 'XMLHttpRequest';
+        if (onPlaybackCapabilities) headers['X-Monai-Playback-Capabilities'] = '1';
+        const reply = await fetch('/api/stream-state', {
+          cache: 'no-store', signal: AbortSignal.timeout(2200), headers,
+          ...(accessView ? {redirect:'manual'} : {})
+        });
+        if (accessView && (reply.type === 'opaqueredirect' || reply.status === 401 || reply.status === 403)) {
+          return 'sign-in';
+        }
+        if (reply.ok) {
+          const state = await reply.json();
+          if (typeof state.playback1080p === 'boolean') onPlaybackCapabilities?.(state.playback1080p);
+          return state.ready;
+        }
+      } catch {}
+      return null;
+    }
+
+    async function checkCameraFeed(force = false) {
+      const now = performance.now();
+      if (!sameOrigin || leaving || retryTimer || checkingFeed || !lastFrameAt ||
+          (!force && now < nextFeedCheck)) return;
+      const current = generation;
+      checkingFeed = true;
+      nextFeedCheck = now + 3000;
+      const ready = await cameraReady();
+      checkingFeed = false;
+      if ((ready === false || ready === 'sign-in') && current === generation && !leaving && !retryTimer) {
+        if (ready === 'sign-in') requireAccessSignIn();
+        else reloadStream(true);
+      }
+    }
+
+    function showAccessSignIn() {
+      reconnectButton.hidden = true;
+      signInLink.hidden = false;
+      refreshPlaybackButton();
+      resolution.textContent = 'Access required';
+      setStatus('SIGN IN', 'Sign in again to resume live video.');
+      video.dispatchEvent(new Event('monai-access-required'));
+    }
+
+    function requireAccessSignIn() {
+      if (accessView && signInLink.hidden && !leaving) {
+        reloadStream(true, undefined, true);
+      }
+    }
+
+    function waitForCameraFeed() {
+      if (!waitForCamera) video.dispatchEvent(new CustomEvent('monai-camera-available', {detail:false}));
+      waitForCamera = true;
+      resolution.textContent = 'No camera feed';
+      retryStream('The bridge is waiting for the camera.');
+    }
+
+    function cameraFeedReturned() {
+      if (!waitForCamera) return;
+      waitForCamera = false;
+      video.dispatchEvent(new CustomEvent('monai-camera-available', {detail:true}));
+    }
+
+    async function reloadStream(automatic = false, detail = 'Connecting to camera…', accessDenied = false) {
+      if (!signInLink.hidden) return;
+      boxTiming.hidden = !timedMetadata || transport.hidden || transport.value !== 'rtc';
+      clearTimeout(retryTimer);
+      retryTimer = null;
+      retryOnReturn = false;
+      firstFrameDeadline = 0;
+      if (!automatic) {
+        playbackPaused = false;
+        rtcRecoveredForLag = false;
+        plainHttp = false;
+        bufferedFallback = false;
+        timedFailures = 0;
+        retryDelay = 1500;
+      }
+      const current = ++generation;
+      lastFrameAt = 0;
+      nextFeedCheck = performance.now() + 3000;
+      rtcPlayout = null;
+      playClock = pausedAt = null;
+      stopBuffered?.();
+      stopBuffered = null;
+      if (reader) reader.close();
+      reader = null;
+      video.dispatchEvent(new Event('monai-reset'));
+      delete video.dataset.view;
+      video.srcObject = null;
+      if (video.hasAttribute('src')) {
+        video.removeAttribute('src');
+        video.load();
+      }
+      if (accessDenied) {
+        showAccessSignIn();
+        return;
+      }
+      refreshPlaybackButton();
+      captureMessage.textContent = '';
+      resolution.textContent = 'Negotiating…';
+      reconnectButton.hidden = false;
+      setStatus('CONNECTING', detail);
+
+      if (!base) {
+        setStatus('OFFLINE', 'Open this page through the Monai-RTC viewer.');
+        return;
+      }
+      const buffered = transport.value === 'http';
+      if (sameOrigin) {
+        const ready = await cameraReady(available => {
+          if (current === generation && !leaving) syncPlaybackQuality(available);
+        });
+        if (current !== generation || leaving) return;
+        if (ready === 'sign-in') {
+          showAccessSignIn();
+          return;
+        }
+        if (ready === null && buffered) {
+          retryStream('The camera portal is unreachable.');
+          return;
+        }
+        if (ready === false) {
+          plainHttp = false;
+          timedFailures = 0;
+          waitForCameraFeed();
+          return;
+        }
+        if (ready === true) cameraFeedReturned();
+        if (timedFailures >= 2) plainHttp = true;
+      }
+      if (automatic && playbackPaused) {
+        resolution.textContent = '';
+        setStatus('PAUSED', 'Tap play to resume live video.');
+        return;
+      }
+      const timed = buffered && !plainHttp && timedMetadata;
+      const withoutBoxes = buffered && !timed;
+      boxToggle.disabled = personToggle.disabled = withoutBoxes;
+      follow.disabled = !timedMetadata || withoutBoxes;
+      if (!timed && follow.checked) frameView(1);
+      if (!timed || !follow.checked) manual();
+      const canRecord = Boolean(window.MediaRecorder) && (!buffered || Boolean(video.captureStream));
+      video.dataset.recordingMode = canRecord ? 'local'
+        : document.documentElement.hasAttribute('data-live-clip') ? 'export' : 'unavailable';
+      video.dispatchEvent(new Event('monai-recording-mode'));
+      boxToggle.parentElement.hidden = personToggle.parentElement.hidden = withoutBoxes;
+      if (buffered) {
+        if (timed) {
+          const bytes = crypto.getRandomValues(new Uint8Array(16));
+          video.dataset.view = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        }
+        const url = '/live/' + quality.value + '.mp4' + (timed ? '?view=' + video.dataset.view : '');
+        if (timed && !bufferedFallback && window.MonaiBufferedPlayback) {
+          stopBuffered = window.MonaiBufferedPlayback(video, url, retry => {
+            if (current !== generation || leaving) return;
+            if (retry) {
+              retryStream('The camera video connection was interrupted.');
+              return;
+            }
+            bufferedFallback = true;
+            reloadStream(true, 'Reconnecting with compatible playback…');
+          }, () => {
+            if (current === generation && !leaving) setStatus('PAUSED', 'Tap play to start video.');
+          }, hasAudio => {
+            if (current === generation && !leaving) setAudioTrackPresence(hasAudio);
+          });
+          return;
+        }
+        firstFrameDeadline = Date.now() + firstFrameTimeout;
+        video.src = url;
+        video.play().catch(error => {
+          if (current !== generation || leaving || retryTimer || !video.hasAttribute('src')) return;
+          if (error.name === 'NotAllowedError') {
+            firstFrameDeadline = 0;
+            setStatus('PAUSED', 'Tap play to start video.');
+          } else if (video.error) retryStream();
+        });
+        return;
+      }
+      if (!window.MediaMTXWebRTCReader && sameOrigin) {
+        setStatus('OFFLINE', 'Player unavailable. Reload the page.');
+        return;
+      }
+      if (!window.MediaMTXWebRTCReader) {
+        loadReaderScript(current);
+        return;
+      }
+
+      firstFrameDeadline = Date.now() + firstFrameTimeout;
       reader = new MediaMTXWebRTCReader({
         url: `${base}/${quality.value}/whep`,
-        onError: error => {
-          if (current === generation) setStatus('RECONNECTING', error);
+        onError: async error => {
+          if (current !== generation) return;
+          const lastFrameBeforeCheck = lastFrameAt;
+          video.dispatchEvent(new Event('monai-reset'));
+          setStatus('RECONNECTING', error);
+          if (!sameOrigin || (await cameraReady()) !== false || current !== generation ||
+              leaving || !reader || lastFrameAt !== lastFrameBeforeCheck) return;
+          reader.close();
+          reader = null;
+          video.srcObject = null;
+          lastFrameAt = 0;
+          refreshPlaybackButton();
+          waitForCameraFeed();
         },
         onTrack: event => {
           if (current !== generation) return;
+          if (event.track?.kind === 'video' && typeof event.receiver?.getStats === 'function') {
+            rtcPlayout = {receiver:event.receiver, highSamples:0};
+          }
           video.srcObject = event.streams[0] || new MediaStream([event.track]);
+          const stream = video.srcObject;
+          readMediaAudioTracks();
+          event.track?.addEventListener('ended', () => {
+            if (current === generation && stream === video.srcObject) readMediaAudioTracks();
+          }, {once:true});
+          refreshPlaybackButton();
           video.play().catch(error => {
-            if (current === generation) setStatus('LIVE (MUTED)', 'Tap Unmute for audio');
+            if (current !== generation || leaving || retryTimer || stream !== video.srcObject) return;
+            if (error.name === 'NotAllowedError') {
+              firstFrameDeadline = 0;
+              setStatus('PAUSED', 'Tap play to start video');
+            }
           });
         },
       });
     }
 
     quality.addEventListener('change', () => {
-      localStorage.setItem('monai-view-quality', quality.value);
+      preferredQuality = quality.value;
+      savePlaybackPreference('monai-view-quality', preferredQuality);
       reloadStream();
     });
 
-    function toggleFullScreen() {
-      const target = document.querySelector('.player-container');
-      if (!document.fullscreenElement) {
-        target.requestFullscreen().catch(error => { message.textContent = error.message; });
+    const fullTarget = document.querySelector('.player-container');
+    const fullButton = document.querySelector('#full-btn');
+    const hiddenForExpansion = [];
+
+    function updateFullscreenButton() {
+      const expanded = fullTarget.hasAttribute('data-expanded') || document.fullscreenElement === fullTarget;
+      fullButton.setAttribute('aria-pressed', String(expanded));
+      fullButton.textContent = expanded ? 'Exit fullscreen' : 'Fullscreen';
+    }
+
+    function expandPlayer(expanded) {
+      fullTarget.toggleAttribute('data-expanded', expanded);
+      document.body.classList.toggle('player-expanded', expanded);
+      if (expanded) {
+        // Keep the playing video in place while taking background controls out of the tab order.
+        for (let element = fullTarget; element !== document.body; element = element.parentElement) {
+          for (const sibling of element.parentElement.children) {
+            if (sibling !== element && !sibling.inert) {
+              sibling.inert = true;
+              hiddenForExpansion.push(sibling);
+            }
+          }
+        }
       } else {
-        document.exitFullscreen();
+        for (const sibling of hiddenForExpansion.splice(0)) sibling.inert = false;
+      }
+      updateFullscreenButton();
+    }
+
+    async function toggleFullScreen() {
+      if (fullTarget.hasAttribute('data-expanded')) {
+        expandPlayer(false);
+      } else if (document.fullscreenElement === fullTarget) {
+        await document.exitFullscreen();
+      } else if (document.fullscreenEnabled && fullTarget.requestFullscreen) {
+        try {
+          await fullTarget.requestFullscreen();
+        } catch {
+          expandPlayer(true);
+        }
+      } else {
+        expandPlayer(true);
       }
     }
 
-    function loadReaderScript(onSuccess) {
+    document.addEventListener('fullscreenchange', updateFullscreenButton);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && fullTarget.hasAttribute('data-expanded')) {
+        expandPlayer(false);
+        fullButton.focus();
+      }
+    });
+
+    function loadReaderScript(attempt) {
       const script = document.createElement('script');
       script.src = `${base}/reader.js`;
-      script.onload = onSuccess;
+      script.onload = () => {
+        if (attempt === generation && !leaving) reloadStream();
+      };
       script.onerror = () => {
-        if (!base.includes('192.168.1.243')) {
-          base = `${window.location.protocol}//192.168.1.243:9889`;
-          const fallbackScript = document.createElement('script');
-          fallbackScript.src = `${base}/reader.js`;
-          fallbackScript.onload = onSuccess;
-          fallbackScript.onerror = () => setStatus('OFFLINE', 'Camera gateway unavailable. Check bridge.');
-          document.head.appendChild(fallbackScript);
-        } else {
+        if (attempt === generation && !leaving) {
           setStatus('OFFLINE', 'Camera gateway unavailable. Check bridge.');
         }
       };
       document.head.appendChild(script);
     }
 
-    loadReaderScript(() => reloadStream());
-    window.addEventListener('pagehide', () => reader?.close());
+    reloadStream();
+    window.addEventListener('pagehide', () => {
+      leaving = true;
+      stopBuffered?.();
+      stopBuffered = null;
+      clearTimeout(retryTimer);
+      reader?.close();
+      if (video.hasAttribute('src')) {
+        video.removeAttribute('src');
+        video.load();
+      }
+    });
+    window.addEventListener('pageshow', event => {
+      leaving = false;
+      if (event.persisted) reloadStream(true);
+    });
   </script>
 
 </body>

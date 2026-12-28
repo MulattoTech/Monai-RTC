@@ -48,22 +48,28 @@ func stallTimeoutForClarity(clarity int) time.Duration {
 // Task / Issue: #1
 // Objective: Supply the inputs for an end-to-end local Tuya IPC stream.
 type Config struct {
-	CameraIP        string
-	TCPPort         int
-	DeviceID        string
-	AccountUID      string
-	LocalKey        []byte
-	CameraPassword  string
-	NativeMQTT      *tuya.MQTTCredentials
-	MotoID          string
-	SubDeviceID     string
-	P2PSkill        int
-	StreamType      int
-	Clarity         int
-	TokenJSON       json.RawMessage
-	TCPTokenJSON    json.RawMessage
-	LogJSON         json.RawMessage
-	MediaMTXRTPAddr string
+	settings          *cameraSettings
+	nextAddressLookup time.Time
+	CameraIP          string
+	ResolveCameraIP   func(context.Context, string) (string, error)
+	TCPPort           int
+	DeviceID          string
+	AccountUID        string
+	LocalKey          []byte
+	CameraPassword    string
+	NativeMQTT        *tuya.MQTTCredentials
+	MotoID            string
+	SubDeviceID       string
+	P2PSkill          int
+	StreamType        int
+	Clarity           int
+	SpeakerProbe      bool
+	RecordingMonth    time.Time
+	RecordingDays     func([]int)
+	TokenJSON         json.RawMessage
+	TCPTokenJSON      json.RawMessage
+	LogJSON           json.RawMessage
+	MediaMTXRTPAddr   string
 }
 
 // [AI-CONTRIBUTION]
@@ -73,6 +79,10 @@ type Config struct {
 // Task / Issue: #1
 // Objective: Negotiate LAN 302, select the direct ICE path, decode IMM media, and publish RTP.
 func Run(ctx context.Context, config Config) error {
+	return run(ctx, config, nil)
+}
+
+func run(ctx context.Context, config Config, markStable func()) error {
 	if err := config.validate(); err != nil {
 		return err
 	}
@@ -105,6 +115,10 @@ func Run(ctx context.Context, config Config) error {
 		return err
 	}
 	defer session.Close()
+	if config.settings != nil {
+		session.OnInitialStatus = config.settings.update
+		defer config.settings.bind(nil)
+	}
 	// Close the signaling socket on cancellation to release a blocked answer/candidate read.
 	stopClose := make(chan struct{})
 	defer close(stopClose)
@@ -143,6 +157,16 @@ func Run(ctx context.Context, config Config) error {
 		return errors.New("generated LAN media key is not AES-128")
 	}
 
+	// Keep the IPC reader as the only reader of the paired LAN connection.
+	var controls *tuya.LiveDeviceControls
+	if config.settings != nil {
+		lifetime, cancel := context.WithCancel(ctx)
+		defer cancel()
+		controls = session.LiveControls(lifetime)
+		session.OnStatus = func(raw json.RawMessage) {
+			config.settings.mergeStatus(controls, raw)
+		}
+	}
 	readErr := make(chan error, 1)
 	go func() {
 		for {
@@ -170,19 +194,30 @@ func Run(ctx context.Context, config Config) error {
 	}
 	defer iceConn.Close()
 	log.Print("Direct LAN ICE established; authenticating and starting camera media")
+	var bindCalendar func(lanmedia.RecordingCalendar)
+	if config.settings != nil {
+		bindCalendar = config.settings.bindCalendar
+	}
 	serveErr, stopMedia := startMediaWorker(ctx, iceConn, func(mediaCtx context.Context) error {
 		return mediaBridge.ServeICEConnWithStartup(mediaCtx, iceConn, mediaKey, lanmedia.MediaStartConfig{
 			CameraPassword: config.CameraPassword, LocalKey: config.LocalKey, Clarity: config.Clarity,
+			SpeakerProbe:   config.SpeakerProbe,
+			RecordingMonth: config.RecordingMonth, RecordingDays: config.RecordingDays,
+			BindCalendar: bindCalendar,
 		})
 	})
 	// This defer runs before clear(mediaKey), closing and joining every media
 	// reader/sender before its session key or publisher can be released.
 	defer stopMedia()
+	if controls != nil {
+		config.settings.bind(controls)
+	}
 	mediaStarted := time.Now()
 	heartbeatTicker := time.NewTicker(5 * time.Second)
 	defer heartbeatTicker.Stop()
 	mediaWatchdog := time.NewTicker(mediaWatchdogInterval)
 	defer mediaWatchdog.Stop()
+	var videoSince time.Time
 	for {
 		select {
 		case err := <-serveErr:
@@ -191,14 +226,27 @@ func Run(ctx context.Context, config Config) error {
 			return fmt.Errorf("camera signaling stopped during media: %w", err)
 		case <-ctx.Done():
 			return nil
-		case <-heartbeatTicker.C:
+		case now := <-heartbeatTicker.C:
+			if controls != nil && controls.ReplyOverdue(now) {
+				return errors.New("camera control reply did not arrive; reconnecting without replay")
+			}
 			log.Printf("LAN media counters: %+v", mediaBridge.Stats())
 			if err := session.SendHeartbeat(ctx, config.DeviceID); err != nil {
 				return fmt.Errorf("send camera heartbeat: %w", err)
 			}
-		case <-mediaWatchdog.C:
-			if mediaHasStalled(mediaBridge.Stats(), mediaStarted, time.Now(), stallTimeoutForClarity(config.Clarity)) {
+		case now := <-mediaWatchdog.C:
+			stats := mediaBridge.Stats()
+			if mediaHasStalled(stats, mediaStarted, now, stallTimeoutForClarity(config.Clarity)) {
 				return fmt.Errorf("camera media stream stalled for more than %s", stallTimeoutForClarity(config.Clarity))
+			}
+			if markStable != nil && stats.VideoRTPPacket != 0 {
+				if videoSince.IsZero() {
+					videoSince = now
+				}
+				if stats.LastVideoPacketAt.Sub(videoSince) >= 5*time.Second {
+					markStable()
+					markStable = nil
+				}
 			}
 		}
 	}
@@ -257,13 +305,38 @@ func buildLANOfferConfig(config Config, endpoint *lanmedia.Endpoint, stunURL str
 // Task / Issue: #4
 // Objective: Restart failed LAN stream attempts until the owner cancels the service context.
 func RunWithReconnect(ctx context.Context, config Config) error {
+	return runWithReconnect(ctx, &config, run)
+}
+
+func runWithReconnect(ctx context.Context, config *Config, attempt func(context.Context, Config, func()) error) error {
 	if err := config.validate(); err != nil {
 		return err
 	}
 	initial, maximum := reconnectBackoff()
-	return retryUntilCancelled(ctx, initial, maximum, func() error {
-		return Run(ctx, config)
+	failedStarts := 0
+	return retryUntilCancelled(ctx, initial, maximum, func() (bool, error) {
+		stable := false
+		err := attempt(ctx, *config, func() { stable = true })
+		if stable {
+			failedStarts = 0
+		} else if failedStarts < 3 {
+			failedStarts++
+		}
+		return stable, err
 	}, func(err error, delay time.Duration) {
+		if config.ResolveCameraIP != nil && failedStarts == 3 && !time.Now().Before(config.nextAddressLookup) {
+			lookup, stop := context.WithTimeout(ctx, 13*time.Second)
+			address, lookupErr := config.ResolveCameraIP(lookup, config.CameraIP)
+			stop()
+			config.nextAddressLookup = time.Now().Add(30 * time.Second)
+			if ctx.Err() == nil && lookupErr == nil {
+				ip := net.ParseIP(address)
+				if ip.To4() != nil && ip.IsPrivate() && ip.String() != config.CameraIP {
+					config.CameraIP = ip.String()
+					log.Print("The saved camera moved to a new LAN address; reconnecting")
+				}
+			}
+		}
 		log.Printf("LAN camera stream stopped: %v; retrying in %s", err, delay)
 	})
 }
@@ -273,9 +346,9 @@ func RunWithReconnect(ctx context.Context, config Config) error {
 // Model: gpt-6.1-sol
 // Date: 2026-10-07
 // Task / Issue: #4
-// Objective: Bound retries below two seconds so recovery can meet the issue target.
+// Objective: Start quickly after a live session, then slow down repeated failures.
 func reconnectBackoff() (time.Duration, time.Duration) {
-	return 250 * time.Millisecond, 500 * time.Millisecond
+	return 250 * time.Millisecond, 8 * time.Second
 }
 
 // [AI-CONTRIBUTION]
@@ -284,7 +357,7 @@ func reconnectBackoff() (time.Duration, time.Duration) {
 // Date: 2026-10-07
 // Task / Issue: #4
 // Objective: Apply bounded exponential backoff and allow cancellation during recovery.
-func retryUntilCancelled(ctx context.Context, initial, maximum time.Duration, attempt func() error, onFailure func(error, time.Duration)) error {
+func retryUntilCancelled(ctx context.Context, initial, maximum time.Duration, attempt func() (bool, error), onFailure func(error, time.Duration)) error {
 	if initial <= 0 || maximum < initial {
 		return errors.New("retry backoff must have a positive initial delay and maximum at least as large")
 	}
@@ -296,9 +369,12 @@ func retryUntilCancelled(ctx context.Context, initial, maximum time.Duration, at
 		if ctx.Err() != nil {
 			return nil
 		}
-		err := attempt()
+		stable, err := attempt()
 		if ctx.Err() != nil || err == nil {
 			return nil
+		}
+		if stable {
+			delay = initial
 		}
 		if onFailure != nil {
 			onFailure(err, delay)
@@ -310,7 +386,7 @@ func retryUntilCancelled(ctx context.Context, initial, maximum time.Duration, at
 			return nil
 		case <-timer.C:
 		}
-		if delay >= maximum/2 {
+		if delay >= maximum-delay {
 			delay = maximum
 		} else {
 			delay *= 2

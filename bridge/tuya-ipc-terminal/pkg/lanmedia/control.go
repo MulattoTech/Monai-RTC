@@ -24,6 +24,8 @@ const (
 	mediaStartMagic          uint32 = 0x12345678
 	mediaStartAuthCode       int32  = 0
 	mediaStartMaxPassword           = 63
+	mediaAudioInfoRequest    uint32 = 0x10006
+	mediaAudioInfoCommand    uint16 = 2
 )
 
 // [AI-CONTRIBUTION]
@@ -66,7 +68,7 @@ func BuildMediaStartDatagrams(cameraPassword string, localKey, mediaKey []byte, 
 		mediaStartPDU(1),
 		mediaStartPDU(2),
 		// QueryAudioInfo in the native SDK: command2, four-byte channel0.
-		{0x78, 0x56, 0x34, 0x12, 6, 0, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0},
+		nativeControlPDU(mediaAudioInfoRequest, uint32(mediaAudioInfoCommand), []uint32{0}),
 	}
 	binary.LittleEndian.PutUint32(pdus[2][24:28], uint32(clarity))
 	datagrams := make([][]byte, 0, len(pdus))

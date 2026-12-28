@@ -151,21 +151,55 @@ hollow/distorted audio compared with the official app.
 | Capability | Protocol | Evidence/status |
 | --- | --- | --- |
 |PTZ|DP119 enum strings0up/2right/4down/6left; DP116 booleantrue stop|Owner verified movement and stopping|
+|PTZ calibration|DP132 boolean true|The installed app confirms before sending it. The portal requires a fresh position with privacy off before sending one request. The acknowledgment confirms command receipt. Motor completion remains unverified. [Tuya IPC configuration](https://developer.tuya.com/en/docs/iot-device-dev/ipc_basic_solution_configuration?id=Kayhjmxb2v9li)|
 |Quality|native command9, values2/4/8|Measured480p/1080p/4K|
 |Listen|conv2 PT99 converted as above|Decoded; owner reports hollow/distorted quality; fidelity unresolved|
-|Camera speaker volume|DP160 integer|Readback75; APK sendVolumeDp; no automatic change|
+|Camera speaker volume|DP160 integer 0–100|The native app sends the slider's integer value. The portal verifies fresh readback. Physical speaker output at 0% remains unverified.|
 |Music play|DP248 string containing JSON action0, type, optional albumId/audioId|Exact APK schema; catalog/hardware playback pending|
 |Music pause/resume|DP248 `{"action":1}` / `{"action":0}` as string|Exact APK schema; physical acceptance pending|
-|Music stop/close|DP248 `{"action":2}` as string|Current APK closeBarPermanently; physical acceptance pending|
-|Cry detection/soothing|DP250 JSON string; detectionOpen,humOpen,sen,comfortOpen,startTime,endTime|Target readback plus APK; scheduling is separate from music playback|
-|Sleep schedule|DP249 JSON string; open,startTime,endTime|Target readback; cloud analytics separate|
-|Face covering/missing|DP251 JSON string; faceCover,faceMiss,mode|Target readback plus APK; enum meanings/defaults need further evidence|
+|Music stop/close|DP248 `{"action":2}` as string|The portal requires fresh playing or paused status and verifies stopped status after the write. Physical acceptance pending.|
+|Cry detection/soothing|DP250 JSON string; detectionOpen,humOpen,sen,comfortOpen,startTime,endTime|The app sends the times together in seconds since midnight. Scheduling is separate from music playback.|
+|Sleep schedule|DP249 JSON string; open,startTime,endTime|The app uses seconds since midnight. The web editor preserves the existing on/off value and verifies both times after its write.|
+|Sleep/wake detection|DP239 boolean|Enabling requires a fresh report that tracking is off. Independent of manual privacy and the DP249 schedule.|
+|Face covering/missing|DP251 JSON string; integer faceCover and faceMiss flags, mode 0 After sleep and 1 All day|Target readback and installed Android app. Standalone edits preserve other fields and require readback.|
+|Virtual fence sensitivity|DP236 integer 1–3|APK writes this field independently. Web read/write supported when reported by the bridge. Target change and reconnect readback pending.|
+|Virtual fence region|DP237 JSON-array string of 3–8 alternating x/y normalized pairs. A save enables the fence with DP235 and includes the current DP236 sensitivity.|Web drawing and edits require tracking off. The bridge compares the current boundary, sensitivity, enablement and image rotation, then checks readback. A live write and a matching boundary event remain unverified.|
 |Light|DP255 JSON appears in APK; absent from target status|Do not invent support/defaults|
 
 PTZ motor movement is continuous until STOP. Never send direction alone, and
 never terminate the control process before it sends STOP. The Qt implementation
 uses press/release, stdin EOF and a1.5s cap; CLI default250ms. A fresh stop context
 is used even after movement cancellation. DP status8 may precede control13 ACK.
+
+The installed `FaceDetectionActivity` writes the DP251 flags as integers. In
+some changes it also sends DP239 for sleep detection or disables human follow
+through DP241 or the `hfOpen` member of DP250. The portal can make standalone
+edits when the camera already reports the required state. Enabling the first
+face alert requires tracking to be off, and active after-sleep alerts require
+sleep detection. Changing the mode while both face alerts are off does not
+require sleep detection. Coupled changes and notification parity are pending.
+
+The bridge accepts typed settings from unsolicited status reports on the
+active LAN session. Partial reports update the reported fields in the read
+cache. Settings edits still require a fresh query and a camera readback.
+The bridge accepts one settings transaction at a time across local, LAN and
+remote gateways. An overlapping refresh or edit receives HTTP 409 before a
+device query or write. Clients can refresh and submit a new edit after the
+earlier transaction finishes. Cached reads and unsolicited reports can continue
+during the transaction.
+
+The Android app's camera tracking choices map to DP241 on legacy firmware:
+`0` is Off, `1` is Baby only, and `2` is Everyone with baby priority. If the
+camera advertises `hfV2` in DP253, the bridge uses the `hfOpen` flag and
+`hfMode` selector in DP250, preserving its other members. A standalone edit
+to an active mode requires fresh reports for virtual fence, sleep detection,
+face covering, and face missing. If any are active, confirmation must name
+the exact conflicting settings. The bridge sends one command with the mode
+and the acknowledged changes. It then verifies the mode and all four
+prerequisites. Turning tracking off needs only the current tracking value.
+Tuya documents alert history through the IPC Message Center. The target's
+Monai alert records and related media have no verified LAN response format.
+[Tuya IPC message center](https://developer.tuya.com/en/docs/app-development/ipccamera?id=Ka8qhzhuq9anj)
 
 ### Music catalog and app provenance
 
@@ -189,9 +223,28 @@ this does not require pretending a custom file is a vendor catalog entry.
 
 ### Talk transport recovered from native SDK (not yet accepted live)
 
-`QueryAudioInfo` uses command2/body4bytes zero. `IOCtrlAudioSpeaker` uses command8
-with two uint32 values `{0, operation}`. Start/callback details still need live
-verification before advertising successful talk.
+`QueryAudioInfo` uses command 2 and four zero body bytes.
+`ThingCameraSimple::StartAudioTalk` sends command 8 with `{channel, 0}` and
+requests an asynchronous reply. `StopAudioTalk` sends command 8 with
+`{channel, 1}`. The reply header carries a request ID and separate 16-bit
+command and result fields. The bridge uses these fields to verify the known
+audio format reply. A live speaker start and stop, the returned format and
+request ID used for uplink, and delivery of microphone audio still need
+target verification.
+
+Use the existing credential-backed LAN launch with `--once --probe-speaker`
+to check speaker start and stop acknowledgments without sending audio samples.
+This diagnostic takes a camera session for its short run, so use it at a time
+when briefly pausing the PC's live feed is appropriate. It exits after the
+stop attempt and reports a missing or rejected reply.
+
+A running bridge with desktop controls also accepts a loopback-only
+`POST /speaker-check` with `X-Monai-Control: desktop` and JSON
+`{"confirmed":true}`. This sends START and STOP in the current media session,
+and reports success only when both replies are acknowledged. It sends no
+audio samples. If STOP cannot be confirmed, the bridge ends that media session
+and reconnects to clear the uncertain state. Run it during a quiet test window
+when a reconnect is acceptable.
 
 `ThingNetProtocolManager::SendAudioData` builds this little-endian header:
 
@@ -211,6 +264,21 @@ The native PCM path uses chunks up to320bytes. Codec0x81 passes PCM directly;
 0x85/0x86 use G711 encoding. `thing_p2p_rtc_send_data` is called with channel2
 and final argument25. This is a proprietary audio PDU, not ordinary RTP output.
 Do not feed an RTSP player microphone bytes and assume the camera will receive it.
+
+### SD recording calendar
+
+The installed camera SDK requests a month with command 3 and little-endian
+words `{channel, year, month, 0}`. Its calendar callback reads a day bitmap
+from byte offset 12 in the shorter reply or 76 in the extended reply. Day 1
+maps to bit 1. The one-shot bridge check uses `--once --probe-recordings YYYY-MM`
+with the existing paired LAN credentials. The target uses a 20-byte reply
+with the shorter layout. The camera returned three recorded days for
+December 2026 without starting playback.
+Daily clip queries and recorded-media playback are separate operations.
+Calendar requests stop retransmitting after the camera acknowledges transport
+delivery. The bridge waits for the matching calendar reply before returning
+dates or clip ranges. An acknowledgment alone does not verify the result.
+[Tuya Memory Card Recording](https://developer.tuya.com/en/docs/app-development/ipc-key-sample-sd-playback?id=Kdmyzlv497uqo)
 
 ## 5. Fleet architecture contract
 

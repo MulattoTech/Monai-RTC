@@ -3,11 +3,65 @@ package lanstream
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"tuya-ipc-terminal/pkg/lanmedia"
 )
+
+func TestReconnectLocatesCameraAfterRepeatedFailedStarts(t *testing.T) {
+	config := Config{
+		CameraIP: "192.168.5.7", DeviceID: "test", AccountUID: "test",
+		CameraPassword: "test", LocalKey: make([]byte, 16), P2PSkill: 1,
+	}
+	lookups := 0
+	config.ResolveCameraIP = func(_ context.Context, current string) (string, error) {
+		lookups++
+		if current != "192.168.5.7" {
+			t.Fatalf("unexpected address hint: %s", current)
+		}
+		return "192.168.5.8", nil
+	}
+	var attempts []string
+	ctx, stop := context.WithTimeout(context.Background(), 8*time.Second)
+	defer stop()
+	err := runWithReconnect(ctx, &config, func(_ context.Context, active Config, stable func()) error {
+		attempts = append(attempts, active.CameraIP)
+		if active.CameraIP == "192.168.5.8" {
+			stable()
+			return nil
+		}
+		return errors.New("unreachable")
+	})
+	want := []string{"192.168.5.7", "192.168.5.7", "192.168.5.7", "192.168.5.8"}
+	if err != nil || lookups != 1 || !slices.Equal(attempts, want) || config.CameraIP != want[3] {
+		t.Fatalf("address recovery did not reach the new endpoint: attempts=%v, lookups=%d, err=%v", attempts, lookups, err)
+	}
+}
+
+func TestReconnectDoesNotResolveAfterAHealthySessionReturnsPromptly(t *testing.T) {
+	config := Config{
+		CameraIP: "192.168.5.7", DeviceID: "test", AccountUID: "test",
+		CameraPassword: "test", LocalKey: make([]byte, 16), P2PSkill: 1,
+		ResolveCameraIP: func(context.Context, string) (string, error) {
+			t.Fatal("an isolated outage triggered discovery")
+			return "", nil
+		},
+	}
+	attempts := 0
+	err := runWithReconnect(context.Background(), &config, func(_ context.Context, _ Config, stable func()) error {
+		attempts++
+		stable()
+		if attempts == 1 {
+			return errors.New("brief interruption")
+		}
+		return nil
+	})
+	if err != nil || attempts != 2 {
+		t.Fatalf("did not reconnect to the same address: attempts=%d, err=%v", attempts, err)
+	}
+}
 
 // [AI-CONTRIBUTION]
 // Agent / Persona: Codex
@@ -19,12 +73,12 @@ func TestRetryUntilCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	attempts := 0
 	wantFailure := errors.New("transient stream failure")
-	err := retryUntilCancelled(ctx, time.Millisecond, 4*time.Millisecond, func() error {
+	err := retryUntilCancelled(ctx, time.Millisecond, 4*time.Millisecond, func() (bool, error) {
 		attempts++
 		if attempts == 3 {
 			cancel()
 		}
-		return wantFailure
+		return false, wantFailure
 	}, func(error, time.Duration) {})
 	if err != nil {
 		t.Fatalf("retry loop returned error after cancellation: %v", err)
@@ -55,14 +109,14 @@ func TestRetryUntilCancelledRecoversAfterNetworkReturnsWithinTarget(t *testing.T
 	go func() {
 		attempts := 0
 		var recoveredAfter time.Duration
-		err := retryUntilCancelled(ctx, 250*time.Millisecond, 500*time.Millisecond, func() error {
+		err := retryUntilCancelled(ctx, 250*time.Millisecond, 500*time.Millisecond, func() (bool, error) {
 			attempts++
 			if attempts == 1 {
-				return wantFailure
+				return false, wantFailure
 			}
 			<-networkRestored
 			recoveredAfter = time.Since(started)
-			return nil
+			return false, nil
 		}, func(err error, _ time.Duration) {
 			if errors.Is(err, wantFailure) {
 				close(failureObserved)
@@ -103,10 +157,10 @@ func TestRetryUntilCancelledRecoversAfterNetworkReturnsWithinTarget(t *testing.T
 func TestRetryUntilCancelledInterruptsBackoff(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	attempts := 0
-	err := retryUntilCancelled(ctx, time.Second, 2*time.Second, func() error {
+	err := retryUntilCancelled(ctx, time.Second, 2*time.Second, func() (bool, error) {
 		attempts++
 		cancel()
-		return errors.New("connection failure")
+		return false, errors.New("connection failure")
 	}, func(error, time.Duration) {})
 	if err != nil {
 		t.Fatalf("retry loop returned error after cancellation: %v", err)
@@ -121,14 +175,39 @@ func TestRetryUntilCancelledInterruptsBackoff(t *testing.T) {
 // Model: gpt-6.1-sol
 // Date: 2026-10-07
 // Task / Issue: #4
-// Objective: Keep the configured reconnect delay strictly below the two-second recovery target.
-func TestReconnectBackoffStaysBelowRecoveryTarget(t *testing.T) {
+// Objective: Preserve prompt first recovery while bounding sustained retries.
+func TestReconnectBackoffBounds(t *testing.T) {
 	initial, maximum := reconnectBackoff()
-	if initial <= 0 || initial > maximum {
-		t.Fatalf("reconnect backoff range = %s..%s, want positive ordered delays", initial, maximum)
+	if initial <= 0 || initial >= time.Second || maximum != 8*time.Second {
+		t.Fatalf("reconnect backoff = %s..%s", initial, maximum)
 	}
-	if maximum >= 2*time.Second {
-		t.Fatalf("maximum reconnect backoff = %s, want < 2s", maximum)
+}
+
+func TestSustainedFailuresBackOffAndLiveVideoResetsDelay(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	var got []time.Duration
+	n := 0
+	err := retryUntilCancelled(ctx, time.Millisecond, 8*time.Millisecond, func() (bool, error) {
+		n++
+		if n == 8 {
+			return false, nil
+		}
+		return n == 6, errors.New("stream dropped")
+	}, func(_ error, delay time.Duration) {
+		got = append(got, delay)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []time.Duration{1, 2, 4, 8, 8, 1, 2}
+	if len(got) != len(want) {
+		t.Fatalf("retry delays %v", got)
+	}
+	for i, d := range got {
+		if d != want[i]*time.Millisecond {
+			t.Fatalf("retry delays %v", got)
+		}
 	}
 }
 
@@ -151,8 +230,8 @@ func TestMediaStallThresholdStaysBelowRecoveryTarget(t *testing.T) {
 // Task / Issue: #4
 // Objective: Bound local stall detection and retry scheduling below two seconds.
 func TestRecoveryDetectionAndBackoffFitBelowTwoSeconds(t *testing.T) {
-	_, maximum := reconnectBackoff()
-	budget := mediaStallTimeout + mediaWatchdogInterval + maximum
+	initial, _ := reconnectBackoff()
+	budget := mediaStallTimeout + mediaWatchdogInterval + initial
 	if budget >= 2*time.Second {
 		t.Fatalf("local detection plus retry delay = %s, want < 2s", budget)
 	}

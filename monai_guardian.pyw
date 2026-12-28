@@ -100,9 +100,12 @@ def ensure_credentials():
                 log(f"Error loading recovery file: {e}")
 
 class CameraGuardian:
+    MEDIA_STARTUP_GRACE = 20
+
     def __init__(self):
         self.camera_ip = DEFAULT_CAMERA_IP
         self.p_mediamtx = None
+        self.mediamtx_started_at = None
         self.p_bridge = None
         self.running = True
         self.restart_bridge_flag = False
@@ -224,6 +227,7 @@ class CameraGuardian:
                 stderr=subprocess.STDOUT,
                 creationflags=subprocess.CREATE_NO_WINDOW
             )
+            self.mediamtx_started_at = time.monotonic()
             log(f"MediaMTX started (PID {self.p_mediamtx.pid}).")
         except Exception as e:
             log(f"Failed to start MediaMTX: {e}")
@@ -240,6 +244,7 @@ class CameraGuardian:
                 except Exception:
                     pass
             self.p_mediamtx = None
+            self.mediamtx_started_at = None
 
     def start_bridge(self):
         if self.p_bridge is not None and self.p_bridge.poll() is None:
@@ -335,7 +340,9 @@ class CameraGuardian:
         self.start_heartbeat_listener()
         self.start_mediamtx()
         time.sleep(1)
-        self.start_bridge()
+        if (self.p_mediamtx is not None and self.p_mediamtx.poll() is None
+                and self.is_port_open("127.0.0.1", 8554)):
+            self.start_bridge()
 
         last_bytes = 0
         stalled_cycles = advancing_cycles = 0
@@ -344,6 +351,22 @@ class CameraGuardian:
         while self.running:
             try:
                 time.sleep(5)
+
+                if self.p_mediamtx is None or self.p_mediamtx.poll() is not None:
+                    log("MediaMTX process not running! Resurrecting...")
+                    self.start_mediamtx()
+                    last_bytes = stalled_cycles = advancing_cycles = 0
+                    continue
+                if not self.is_port_open("127.0.0.1", 8554):
+                    if (self.mediamtx_started_at is not None
+                            and time.monotonic() - self.mediamtx_started_at < self.MEDIA_STARTUP_GRACE):
+                        continue
+                    log("MediaMTX port 8554 unresponsive. Restarting MediaMTX...")
+                    self.stop_mediamtx()
+                    time.sleep(1)
+                    self.start_mediamtx()
+                    last_bytes = stalled_cycles = advancing_cycles = 0
+                    continue
 
                 # Check if camera IP changed via beacon
                 with self._lock:
@@ -357,19 +380,7 @@ class CameraGuardian:
                         restart_after = 6
                         continue
 
-                # 1. MediaMTX Health Check
-                if self.p_mediamtx is None or self.p_mediamtx.poll() is not None:
-                    log("MediaMTX process not running! Resurrecting...")
-                    self.start_mediamtx()
-                    last_bytes = stalled_cycles = advancing_cycles = 0
-                elif not self.is_port_open("127.0.0.1", 8554):
-                    log("MediaMTX port 8554 unresponsive. Restarting MediaMTX...")
-                    self.stop_mediamtx()
-                    time.sleep(1)
-                    self.start_mediamtx()
-                    last_bytes = stalled_cycles = advancing_cycles = 0
-
-                # 2. Bridge Process Health Check
+                # Bridge Process Health Check
                 if self.p_bridge is None or self.p_bridge.poll() is not None:
                     exit_code = self.p_bridge.poll() if self.p_bridge else "None"
                     log(f"Monai Bridge process exited (code {exit_code}). Checking camera connectivity...")
@@ -383,7 +394,7 @@ class CameraGuardian:
                     last_bytes = stalled_cycles = advancing_cycles = 0
                     continue
 
-                # 3. Stream Telemetry Check
+                # Stream Telemetry Check
                 sample = self.check_stream_health()
                 if sample is None:
                     stalled_cycles = advancing_cycles = 0

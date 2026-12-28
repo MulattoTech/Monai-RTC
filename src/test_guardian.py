@@ -14,6 +14,53 @@ with patch("os.makedirs"):
 
 
 class GuardianTest(unittest.TestCase):
+    def test_cold_start_waits_for_rtsp_and_restarts_a_stalled_media_process(self):
+        for slow_start, expected_restarts, expected_bridge_start in (
+            (True, [], [16]),
+            (False, [21], [27]),
+        ):
+            with self.subTest(slow_start=slow_start):
+                guard = Guardian()
+                guard.start_heartbeat_listener = Mock()
+                guard.start_mdns_responder = Mock()
+                clock = 0
+                media_starts, restarts, bridge_starts = [], [], []
+
+                def sleep(seconds):
+                    nonlocal clock
+                    clock += seconds
+                    if clock >= 33:
+                        guard.running = False
+
+                def start_media():
+                    media_starts.append(clock)
+                    guard.mediamtx_started_at = clock
+                    guard.p_mediamtx = Mock()
+                    guard.p_mediamtx.poll.return_value = None
+
+                def start_bridge():
+                    bridge_starts.append(clock)
+                    guard.p_bridge = Mock()
+                    guard.p_bridge.poll.return_value = None
+
+                def port_open(host, port, timeout=None):
+                    if port != 8554:
+                        return True
+                    if slow_start:
+                        return clock >= 12
+                    return len(media_starts) > 1 and clock >= media_starts[-1] + 2
+
+                guard.start_mediamtx = start_media
+                guard.stop_mediamtx = lambda: restarts.append(clock)
+                guard.start_bridge = start_bridge
+                guard.is_port_open = port_open
+                guard.check_stream_health = lambda: (True, clock)
+                with patch.dict(guard.run.__globals__, {"log": Mock()}), patch("time.sleep", sleep), \
+                        patch("time.monotonic", lambda: clock):
+                    guard.run()
+                self.assertEqual(restarts, expected_restarts)
+                self.assertEqual(bridge_starts, expected_bridge_start)
+
     def test_bridge_logs_preserve_legacy_file_and_rotate_recent_output(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bridge.log"
