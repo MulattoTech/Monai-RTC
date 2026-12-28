@@ -4,20 +4,28 @@ This preview includes a prebuilt Windows x64 bridge and the web viewer. Before e
 
 ```powershell
 $archive = '.\Monai-RTC-preview.zip'
+$destination = '.\Monai-RTC-preview'
 $expected = (Get-Content -LiteralPath "$archive.sha256" -Raw).Trim()
 $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
 if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or $actual -ne $expected) {
     throw 'The Monai-RTC ZIP checksum does not match. Download both files again.'
 }
+if (Test-Path -LiteralPath $destination) {
+    throw 'Choose a fresh extraction folder.'
+}
+Expand-Archive -LiteralPath $archive -DestinationPath $destination -ErrorAction Stop
+Set-Location -LiteralPath $destination
 ```
 
-Extract the verified archive to a fresh folder. Start each PowerShell session from that folder. On Windows 10 or 11, run setup once with an Internet connection and enough space for the tools and temporary downloads.
+Start each PowerShell session from the extracted folder. On Windows 10 or 11, run setup once with an Internet connection and enough space for the tools and temporary downloads.
 
 ```powershell
 .\setup_runtime.ps1
 ```
 
 Setup downloads pinned Windows builds of Python, MediaMTX and FFmpeg, verifies the ZIP checksums, and places the tools in this preview's `runtime` folder. It runs under your Windows account. The upstream builds and checksums come from [Python](https://www.python.org/downloads/release/python-31411/), [MediaMTX](https://github.com/bluenviron/mediamtx/releases/tag/v1.23.0), and [the FFmpeg publisher](https://github.com/GyanD/codexffmpeg/releases/tag/8.1.1).
+
+If Windows PowerShell reports an execution-policy error, use `Get-ExecutionPolicy -List` to identify the applicable policy. Under `RemoteSigned`, an extraction tool may leave an Internet zone marker on a script. If you trust the download source, verified the ZIP and reviewed the blocked script, you can remove the marker from that specific file, for example `Unblock-File -LiteralPath .\setup_runtime.ps1`. If your policy requires signed scripts or disables scripts, use an administrator-approved installation. [Microsoft guidance on execution policies](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
 
 Obtain your paired camera's device ID, P2P skill, account UID, LAN key, and media password through the authorized provisioning method available to you. Replace the illustrative values below and enter the LAN key and media password at the hidden prompts.
 
