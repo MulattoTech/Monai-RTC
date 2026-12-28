@@ -10,7 +10,10 @@ param(
     [ValidateNotNullOrEmpty()][string]$AccountUID,
     [Parameter(Mandatory, ParameterSetName = 'Address')]
     [Parameter(Mandatory, ParameterSetName = 'HardwareAddress')]
-    [ValidateRange(1, 2147483647)][int]$P2PSkill
+    [ValidateRange(1, 2147483647)][int]$P2PSkill,
+    [Parameter(ParameterSetName = 'Address')]
+    [Parameter(ParameterSetName = 'HardwareAddress')]
+    [switch]$UseSavedCredentials
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,12 +26,14 @@ if ($saveProfile -and [string]::IsNullOrWhiteSpace($AccountUID)) { throw 'Enter 
 
 Push-Location $PSScriptRoot
 try {
-    & $bridge rtsp save-camera-local-key --device-id $DeviceID
-    if ($LASTEXITCODE -ne 0) { throw 'The camera local key was not saved.' }
-    & $bridge rtsp save-camera-password --prompt --device-id $DeviceID
-    if ($LASTEXITCODE -ne 0) { throw 'The local key was saved. Run the media password command to finish provisioning.' }
+    if (-not $UseSavedCredentials) {
+        & $bridge rtsp save-camera-local-key --device-id $DeviceID
+        if ($LASTEXITCODE -ne 0) { throw 'The camera local key was not saved.' }
+        & $bridge rtsp save-camera-password --prompt --device-id $DeviceID
+        if ($LASTEXITCODE -ne 0) { throw 'The local key was saved. Run the media password command to finish provisioning.' }
+    }
     & $bridge rtsp check-camera-credentials --device-id $DeviceID
-    if ($LASTEXITCODE -ne 0) { throw 'The Windows credential check did not pass.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Both camera credentials must be saved for this device and Windows user.' }
     if ($saveProfile) {
         $profilePath = Join-Path $PSScriptRoot 'camera-settings.json'
         $pending = Join-Path $PSScriptRoot ('.camera-settings-' + [guid]::NewGuid().ToString('N') + '.tmp')

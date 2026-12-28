@@ -45,6 +45,8 @@ Open [the camera viewer](http://127.0.0.1:8765/camera.html) once the launcher re
 
 During setup, you can save `-CameraMacAddress` in place of `-CameraIP`. The camera launcher then looks up the MAC address in the Windows IPv4 neighbor cache. If the lookup fails or DHCP changes a saved IP, check the current address in the router client list. Use `./monai-preview.exe -camera-ip 192.0.2.10` for a one-time override, replacing the example with the camera's current address.
 
+To save a corrected IP or switch to the camera's known MAC address, repeat the camera setup command with the new address and add `-UseSavedCredentials`. Use the same device ID, account UID and P2P skill. Setup checks both entries in Windows Credential Manager before saving the new profile, so you can keep the existing keys without entering them again.
+
 To troubleshoot individual components, start each service in a separate PowerShell session.
 
 ```powershell
