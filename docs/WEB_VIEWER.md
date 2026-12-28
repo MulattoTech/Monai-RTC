@@ -76,6 +76,7 @@ the managed buffer is active. Direct MP4 playback remains the fallback when
 the browser cannot use the buffer.
 [WebKit guidance for Safari 17.1](https://webkit.org/blog/14735/)
 
+Direct MP4 playback also reconnects if the browser receives no first frame.
 The viewer can reopen a stale stream on either playback path, including after a
 playing tab returns from the background. If you paused the viewer, press Play
 to resume after recovery.

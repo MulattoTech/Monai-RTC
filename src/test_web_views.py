@@ -1042,6 +1042,84 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_direct_mp4_retries_when_no_first_frame_arrives_but_waits_for_autoplay_permission(self):
+        try:
+            ffmpeg = find_media_tool('ffmpeg')
+        except FileNotFoundError:
+            self.skipTest('Requires FFmpeg')
+        clip = subprocess.check_output([
+            ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=15',
+            '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+            '-movflags', 'empty_moov+default_base_moof+frag_keyframe',
+            '-frag_duration', '250000', '-f', 'mp4', 'pipe:1',
+        ], timeout=10)
+        requests = []
+        release = threading.Event()
+        started = threading.Event()
+
+        class Viewer(Portal):
+            def stream_mp4(self, variant, view=None):
+                if view not in requests:
+                    requests.append(view)
+                self.send_response(200)
+                self.send_header('Content-Type', 'video/mp4')
+                if len(requests) == 2:
+                    self.send_header('Content-Length', str(len(clip)))
+                    self.end_headers()
+                    self.wfile.write(clip)
+                    return
+                self.end_headers()
+                self.wfile.flush()
+                started.set()
+                release.wait(timeout=15)
+
+        with ThreadingHTTPServer(('127.0.0.1', 0), Viewer) as server, sync_playwright() as pw:
+            server.lan_network = ipaddress.IPv4Network('127.0.0.0/8')
+            server.metadata = SimpleNamespace(views={})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page()
+                    page.add_init_script("""(() => {
+                      window.MediaSource = window.ManagedMediaSource = undefined;
+                      const now = Date.now;
+                      let elapsed = 0;
+                      Date.now = () => now() + elapsed;
+                      window.advanceStartupClock = () => { elapsed += 20000; };
+                    })();""")
+                    serve_ready_camera(page)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html', wait_until='domcontentloaded')
+                    page.wait_for_function("document.querySelector('#camera-video').src.includes('/live/')")
+                    self.assertTrue(started.wait(timeout=3))
+                    video = page.locator('#camera-video')
+                    first = video.get_attribute('data-view')
+                    self.assertEqual(requests, [first])
+                    page.evaluate('advanceStartupClock()')
+                    page.get_by_text('No video frames arrived.', exact=False).wait_for(timeout=4000)
+                    self.assertFalse(video.get_attribute('src'))
+                    page.wait_for_function("""old => {
+                      const video = document.querySelector('#camera-video');
+                      return video.dataset.view !== old && video.currentTime > 0.1;
+                    }""", arg=first, timeout=6000)
+                    self.assertEqual(len(requests), 2)
+
+                    page.evaluate("""() => {
+                      const video = document.querySelector('#camera-video');
+                      video.removeAttribute('autoplay');
+                      video.play = () => Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'));
+                      reloadStream();
+                    }""")
+                    page.get_by_text('Tap play to start video.', exact=True).wait_for()
+                    page.wait_for_function("document.querySelector('#camera-video').src.includes('/live/')")
+                    blocked = video.get_attribute('data-view')
+                    page.evaluate('advanceStartupClock()')
+                    page.wait_for_timeout(1900)
+                    self.assertEqual(video.get_attribute('data-view'), blocked)
+                    self.assertEqual(page.locator('#status').text_content(), 'PAUSED')
+            finally:
+                release.set()
+                server.shutdown()
+
     def test_managed_media_source_only_uses_timed_buffer_and_restores_direct_fallback(self):
         try:
             ffmpeg = find_media_tool('ffmpeg')
