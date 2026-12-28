@@ -630,6 +630,39 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_standalone_viewer_retries_only_its_own_gateway(self):
+        root = Path(__file__).resolve().parents[1] / 'web'
+        origin = 'http://monai-preview.test'
+        gateway = origin + ':9889/reader.js'
+        with sync_playwright() as pw, pw.chromium.launch(channel='chrome', headless=True) as browser:
+            page = browser.new_page()
+            ready = False
+            attempts = []
+
+            def fixture(route):
+                url = route.request.url
+                if url == origin + '/camera.html':
+                    route.fulfill(path=root / 'camera.html', content_type='text/html; charset=utf-8')
+                elif url in [origin + '/' + name for name in ('buffered.js', 'detections.js', 'recording.js')]:
+                    route.fulfill(path=root / url.rsplit('/', 1)[1], content_type='text/javascript')
+                elif url.endswith(':9889/reader.js'):
+                    attempts.append(url)
+                    if ready and url == gateway:
+                        route.fulfill(body=READER, content_type='text/javascript')
+                    else:
+                        route.fulfill(status=503)
+                else:
+                    route.fulfill(status=404)
+
+            page.route('**/*', fixture)
+            page.goto(origin + '/camera.html')
+            page.get_by_text('Camera gateway unavailable. Check bridge.').wait_for(timeout=5000)
+            self.assertEqual(attempts, [gateway])
+            ready = True
+            page.get_by_role('button', name='Reconnect').click(timeout=5000)
+            page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.2", timeout=5000)
+            self.assertEqual(attempts, [gateway, gateway])
+
     def test_webrtc_waits_for_camera_feed_then_recovers(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
