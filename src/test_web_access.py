@@ -363,6 +363,24 @@ class OriginTests(unittest.TestCase):
                             status, body = fetch(path)
                             self.assertEqual(status, 403)
                             self.assertNotIn(private_field, body)
+
+                    timeline = Mock()
+                    server.metadata = SimpleNamespace(views=SimpleNamespace(get=lambda view: timeline))
+                    frames_path = '/api/frames/' + '1' * 32 + '?at=0'
+                    clock.time.return_value = 100
+                    timeline.window.return_value = ([[0, [[10, 20, 30, 40]]]], 0)
+                    status, body = fetch(frames_path)
+                    self.assertEqual(status, 200)
+                    self.assertIn(b'"frames"', body)
+
+                    def delayed_frames(_):
+                        clock.time.return_value = 150
+                        return timeline.window.return_value
+
+                    timeline.window.side_effect = delayed_frames
+                    status, body = fetch(frames_path)
+                    self.assertEqual(status, 403)
+                    self.assertNotIn(b'"frames"', body)
             finally:
                 server.shutdown()
 

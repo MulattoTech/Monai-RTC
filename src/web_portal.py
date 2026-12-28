@@ -810,8 +810,6 @@ class Portal(BaseHTTPRequestHandler):
                 available = check_1080p()
                 if type(available) is bool:
                     state['playback1080p'] = available
-            if self.expires and self.expires <= time.time():
-                return self.deny()
             body = json.dumps(state).encode()
             mime = 'application/json'
         elif path == '/api/quality':
@@ -857,6 +855,8 @@ class Portal(BaseHTTPRequestHandler):
                     body = body.replace(b'data-local-gateway', b'data-local-gateway data-buffered-only', 1)
                 if lan_view:
                     body = body.replace(b'data-local-gateway', b'data-local-gateway data-lan-view', 1)
+        if self.expires and self.expires <= time.time():
+            return self.deny()
         self.send_response(200)
         self.send_header('Content-Type', mime)
         self.send_header('Cache-Control', 'no-store')
