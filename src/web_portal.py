@@ -857,7 +857,10 @@ class Portal(BaseHTTPRequestHandler):
                 if self.expires or (lan_view and not lan_webrtc):
                     body = body.replace(b'data-local-gateway', b'data-local-gateway data-buffered-only', 1)
                 if lan_view:
-                    body = body.replace(b'data-local-gateway', b'data-local-gateway data-lan-view', 1)
+                    lan_attrs = b'data-local-gateway data-lan-view'
+                    if getattr(self.server, 'lan_standalone', False):
+                        lan_attrs += b' data-lan-standalone'
+                    body = body.replace(b'data-local-gateway', lan_attrs, 1)
         if self.expires and self.expires <= time.time():
             return self.deny()
         self.send_response(200)
@@ -903,6 +906,8 @@ def main(argv=None, *, poll_lan_address=None):
     parser.add_argument('--lan-hostname', type=str.lower)
     parser.add_argument('--lan-advertise', action='store_true')
     parser.add_argument('--lan-webrtc', action='store_true')
+    parser.add_argument('--lan-standalone', action='store_true',
+                        help='Use local-only navigation for a LAN viewer without a configured remote portal')
     parser.add_argument('--timed-encoder', choices=('h264_amf', 'libx264'), default='h264_amf',
                         help='Encoder for synchronized buffered playback and detection overlays')
     args = parser.parse_args(argv)
@@ -917,6 +922,8 @@ def main(argv=None, *, poll_lan_address=None):
         parser.error('LAN advertisement requires an explicit .local hostname.')
     if args.lan_webrtc and args.lan_address is None:
         parser.error('LAN WebRTC requires a dedicated LAN viewer.')
+    if args.lan_standalone and args.lan_address is None:
+        parser.error('Standalone LAN navigation requires a dedicated LAN viewer.')
     if args.lan_hostname is not None and not LAN_HOSTNAME.fullmatch(args.lan_hostname):
         parser.error('LAN hostname must be a single computer name, .local name, or .home.arpa name.')
     if args.lan_address is not None or args.lan_network is not None or args.lan_hostname is not None:
@@ -931,6 +938,7 @@ def main(argv=None, *, poll_lan_address=None):
         server.lan_network = args.lan_network
         server.lan_hostname = args.lan_hostname
         server.lan_webrtc = args.lan_webrtc
+        server.lan_standalone = args.lan_standalone
         if args.access_team is not None or args.access_audience is not None:
             if not args.access_team or not args.access_audience:
                 parser.error('Use both Access arguments on a separate viewer without controls.')

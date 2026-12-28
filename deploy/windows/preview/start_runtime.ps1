@@ -32,7 +32,7 @@ try {
     } else {
         $viewerArgs = @('.\src\web_portal.py', '--port', $ViewerPort, '--timed-encoder', 'libx264')
         if ($Service -eq 'LanViewer') {
-            $viewerArgs += @('--lan-address', $LanAddress.IPAddressToString, '--lan-network', $LanNetwork)
+            $viewerArgs += @('--lan-address', $LanAddress.IPAddressToString, '--lan-network', $LanNetwork, '--lan-standalone')
             if ($LanHostname) { $viewerArgs += @('--lan-hostname', $LanHostname) }
         } elseif ($EnableLocalControls) {
             $viewerArgs += '--local-controls'

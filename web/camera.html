@@ -631,9 +631,13 @@ body.player-expanded{overflow:hidden}
     const lanView = document.documentElement.hasAttribute('data-lan-view');
     const accessView = sameOrigin && !lanView && document.documentElement.hasAttribute('data-buffered-only');
     if (lanView) {
-      const link = document.querySelector('.back-btn');
-      link.href = 'https://babycam.m-techlabs.com/';
-      link.textContent = 'Sign in';
+      if (document.documentElement.hasAttribute('data-lan-standalone')) {
+        document.getElementById('local-only').textContent = 'Use the viewer on the Monai-RTC host for camera controls.';
+      } else {
+        const link = document.querySelector('.back-btn');
+        link.href = 'https://babycam.m-techlabs.com/';
+        link.textContent = 'Sign in';
+      }
     }
     if (document.documentElement.hasAttribute('data-buffered-only')) {
       transport.value = 'http';

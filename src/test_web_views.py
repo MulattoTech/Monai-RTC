@@ -643,6 +643,28 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_standalone_lan_viewer_keeps_navigation_local(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.lan_network = ipaddress.IPv4Network('127.0.0.0/8')
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page(service_workers='block')
+                    page.route('**/api/stream-state', lambda route: route.fulfill(json={'ready': False}))
+                    url = f'http://127.0.0.1:{server.server_port}/camera.html'
+                    page.goto(url)
+                    sign_in = page.get_by_role('link', name='Sign in', exact=True)
+                    self.assertEqual(sign_in.get_attribute('href'), 'https://babycam.m-techlabs.com/')
+                    server.lan_standalone = True
+                    page.reload()
+                    self.assertFalse(sign_in.is_visible())
+                    self.assertEqual(page.get_by_role('link', name='Portal', exact=True).get_attribute('href'), '/')
+                    page.get_by_role('button', name='Camera', exact=True).click()
+                    self.assertTrue(page.get_by_text('Use the viewer on the Monai-RTC host for camera controls.').is_visible())
+                    self.assertEqual(page.request.get(url.replace('/camera.html', '/api/settings')).status, 404)
+            finally:
+                server.shutdown()
+
     def test_playback_preferences_work_without_browser_storage(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})

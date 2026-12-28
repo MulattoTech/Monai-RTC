@@ -133,8 +133,9 @@ If the preview is already running, start the LAN viewer separately.
 ```
 
 Open the URL printed by the script on another device on that subnet. Port
-8767 provides live viewing without sign-in. Use the loopback viewer on the
-host PC for camera controls. If your home DNS resolves a name to the viewer
+8767 provides live viewing without sign-in. The standalone preview keeps its
+navigation on your LAN. Use the loopback viewer on the host PC for camera
+controls. If your home DNS resolves a name to the viewer
 PC, pass it as `-LanHostname` when starting the viewer separately. Windows firewall policy must allow the LAN
 connection before other devices can connect. Stop the LAN viewer with Ctrl+C.
 
