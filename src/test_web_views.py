@@ -53,12 +53,21 @@ class WebViews(unittest.TestCase):
                     page.route('**/api/settings', lambda route: route.fulfill(json={
                         'calibrationAvailable': True, 'values': {'cameraPan': 10.5, 'cameraTilt': -2.5},
                     }))
-                    requests = []
+                    requests, redirected = [], []
+                    redirect_control = False
                     def control(route):
                         requests.append(route.request.post_data_json)
-                        route.fulfill(status=202)
+                        if redirect_control:
+                            route.fulfill(status=307, headers={'Location': '/reauth-fixture'})
+                        else:
+                            route.fulfill(status=202)
+
+                    def sign_in(route):
+                        redirected.append(route.request.method)
+                        route.fulfill(status=200)
 
                     page.route('**/api/control', control)
+                    page.route('**/reauth-fixture', sign_in)
                     page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
                     page.locator('[data-panel="camera"]').click()
                     calibrate = page.get_by_role('button', name='Calibrate camera')
@@ -72,6 +81,12 @@ class WebViews(unittest.TestCase):
                     calibrate.click()
                     page.get_by_text('Camera acknowledged calibration. Check the live view for completion.').wait_for()
                     self.assertEqual(requests, ['calibrate'])
+                    redirect_control = True
+                    page.once('dialog', lambda dialog: dialog.accept())
+                    calibrate.click()
+                    page.get_by_text('Camera control unconfirmed. Sign in again and check the live view.').wait_for()
+                    self.assertEqual(requests, ['calibrate', 'calibrate'])
+                    self.assertEqual(redirected, [])
             finally:
                 server.shutdown()
 
@@ -1648,6 +1663,9 @@ class WebViews(unittest.TestCase):
                             if lost_reply == 'expired':
                                 route.fulfill(status=403)
                                 return
+                            if lost_reply == 'redirected':
+                                route.fulfill(status=307, headers={'Location': '/reauth-fixture'})
+                                return
                         else:
                             reads += 1
                             if lost_reply == 'timeout':
@@ -1687,6 +1705,13 @@ class WebViews(unittest.TestCase):
                             },
                         })
 
+                    redirected = []
+
+                    def sign_in(route):
+                        redirected.append(route.request.method)
+                        route.fulfill(status=200)
+
+                    page.route('**/reauth-fixture', sign_in)
                     page.route('**/api/settings', settings)
                     page.route('**/api/quality', lambda route: route.fulfill(json={'requestedClarity': 8}))
                     page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
@@ -1735,18 +1760,20 @@ class WebViews(unittest.TestCase):
                     watermark.wait_for()
                     self.assertFalse(watermark.is_checked())
 
-                    lost_reply = 'expired'
-                    before = (len(writes), reads)
-                    watermark.check()
-                    save_watermark.click()
-                    page.locator('#reported-at').get_by_text(
-                        'Save unconfirmed. Sign in again and read the current setting before retrying.').wait_for()
-                    self.assertEqual((len(writes), reads), (before[0] + 1, before[1]))
-                    lost_reply = None
-                    page.get_by_role('button', name='Read camera', exact=True).click()
-                    watermark.wait_for()
-                    self.assertTrue(watermark.is_checked())
-                    self.assertEqual((len(writes), reads), (before[0] + 1, before[1] + 1))
+                    for response, value in [('expired', True), ('redirected', False)]:
+                        lost_reply = response
+                        before = (len(writes), reads)
+                        watermark.set_checked(value)
+                        save_watermark.click()
+                        page.locator('#reported-at').get_by_text(
+                            'Save unconfirmed. Sign in again and read the current setting before retrying.').wait_for()
+                        self.assertEqual((len(writes), reads), (before[0] + 1, before[1]))
+                        self.assertEqual(redirected, [])
+                        lost_reply = None
+                        page.get_by_role('button', name='Read camera', exact=True).click()
+                        watermark.wait_for()
+                        self.assertEqual(watermark.is_checked(), value)
+                        self.assertEqual((len(writes), reads), (before[0] + 1, before[1] + 1))
 
                     speaker = page.get_by_role('spinbutton', name='Camera speaker volume')
                     listener_before = page.locator('#camera-video').evaluate('video => [video.muted, video.volume]')
