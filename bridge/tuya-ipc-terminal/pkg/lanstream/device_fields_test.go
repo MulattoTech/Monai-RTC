@@ -677,3 +677,61 @@ func TestConcurrentSettingsEditsCannotOverwriteSiblingFields(t *testing.T) {
 		t.Fatal("explicit retry did not preserve both changes")
 	}
 }
+
+type soothingPlaybackFixture struct {
+	fakeLiveDevice
+	lastChange map[string]any
+}
+
+func (d *soothingPlaybackFixture) SetPoints(_ context.Context, change map[string]any) error {
+	d.writes++
+	d.lastChange = change
+	if !d.ignore {
+		points := parsePoints(d.raw)
+		points["248"], _ = json.Marshal(`{"status":0,"closeTime":0,"loop":true}`)
+		d.raw, _ = json.Marshal(map[string]any{"dps": points})
+	}
+	return nil
+}
+
+func TestSoothingPlaybackStopRequiresFreshActiveStatusAndReadback(t *testing.T) {
+	raw := json.RawMessage(`{"dps":{"248":"{\"status\":1,\"title\":\"private-fixture\",\"loop\":true}","250":"{\"comfortOpen\":true}"}}`)
+	device := &soothingPlaybackFixture{fakeLiveDevice: fakeLiveDevice{raw: raw, ignore: true}}
+	state := &cameraSettings{}
+	state.bind(device)
+	const stop = `{"field":"soothingPlayback","expected":1,"value":0}`
+	for _, body := range []string{
+		`{"field":"soothingPlayback","expected":0,"value":1}`,
+		`{"field":"soothingPlayback","expected":1,"value":2}`,
+		`{"field":"soothingPlayback","expected":1,"value":false}`,
+	} {
+		if status, _ := testSettingsCall(state, "/settings", body, ""); status != 400 {
+			t.Fatalf("unsupported playback request returned %d", status)
+		}
+	}
+	if status, _ := testSettingsCall(state, "/settings", stop, "https://foreign.invalid"); status != 403 ||
+		device.queryCount != 0 || device.writes != 0 {
+		t.Fatal("an invalid request reached the device")
+	}
+	if status, _ := testSettingsCall(state, "/settings", `{"field":"soothingPlayback","expected":2,"value":0}`, ""); status != 409 ||
+		device.writes != 0 {
+		t.Fatal("a stale pause status allowed a playback command")
+	}
+	if status, _ := testSettingsCall(state, "/settings", stop, ""); status != 502 || device.writes != 1 {
+		t.Fatal("an acknowledged stop without fresh readback reported success")
+	}
+	if len(device.lastChange) != 1 || device.lastChange["248"] != `{"action":2}` {
+		t.Fatal("the bridge sent a different operation than the native stop command")
+	}
+	device.ignore = false
+	if status, body := testSettingsCall(state, "/settings", stop, ""); status != 200 ||
+		!strings.Contains(body, `"soothingPlayback":0`) || strings.Contains(body, "private-fixture") {
+		t.Fatalf("stop readback returned status %d or leaked catalog fields", status)
+	}
+	if parsePoints(device.raw).values()["soothing"] != true || device.writes != 2 {
+		t.Fatal("stop affected automatic soothing or repeated a command")
+	}
+	if status, _ := testSettingsCall(state, "/settings", stop, ""); status != 409 || device.writes != 2 {
+		t.Fatal("an already stopped device accepted the stale request")
+	}
+}

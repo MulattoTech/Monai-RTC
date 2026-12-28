@@ -37,6 +37,7 @@ var deviceFields = map[string]settingSpec{
 	"trackingActive":   {"241", "", "flag", false},
 	"trackingTarget":   {"241", "", "tracking", true},
 	"detectionOverlay": {"245", "", "bool", true},
+	"soothingPlayback": {"248", "status", "soothingPlayback", true},
 	"crySensitivity":   {"250", "sen", "sensitivity", true},
 	"faceMode":         {"251", "mode", "binary", true},
 	"sleepSchedule":    {"249", "open", "bool", true},
@@ -108,7 +109,7 @@ func (spec settingSpec) valid(value any) bool {
 	case "fenceSensitivity":
 		n, ok := value.(float64)
 		return ok && (n == 1 || n == 2 || n == 3)
-	case "tracking":
+	case "tracking", "soothingPlayback":
 		n, ok := value.(float64)
 		return ok && (n == 0 || n == 1 || n == 2)
 	case "fenceRegion":
@@ -437,6 +438,8 @@ func writableDeviceField(field string, values map[string]any) bool {
 		return status == float64(1) || status == float64(3)
 	}
 	switch field {
+	case "soothingPlayback":
+		return values[field] == float64(1) || values[field] == float64(2)
 	case "fenceRegion":
 		return values["trackingActive"] == false
 	case "fenceEnabled":
@@ -543,6 +546,12 @@ func (p devicePoints) mutation(field string, expected, next any) (string, any, e
 			return "", nil, errors.New("tracking conflicts with active or unreported camera features")
 		}
 		return p.trackingPoint(next.(float64))
+	}
+	if field == "soothingPlayback" {
+		if next != float64(0) {
+			return "", nil, errors.New("only soothing playback stop is supported")
+		}
+		return spec.id, `{"action":2}`, nil
 	}
 	if spec.member == "" && spec.kind != "window" {
 		return spec.id, next, nil

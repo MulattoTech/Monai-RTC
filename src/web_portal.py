@@ -68,6 +68,7 @@ INTEGER_CHOICES = {
     'faceMode': ('Face detection mode', {'0': 'After sleep', '1': 'All day'}),
     'trackingTarget': ('Camera tracking target', {'0': 'Off', '1': 'Baby only', '2': 'Everyone, baby first'}),
 }
+PLAYBACK_STATES = {'0': 'Stopped', '1': 'Playing', '2': 'Paused'}
 CARD_STATES = {'1': 'Ready', '2': 'Card error', '3': 'Low space', '4': 'Formatting', '5': 'No card', '7': 'Waiting for card'}
 CARD_CAPACITY = {'totalKB': 'SD card capacity', 'usedKB': 'SD card used', 'freeKB': 'SD card free'}
 POSITION_FIELDS = {'cameraPan': 'Reported pan position', 'cameraTilt': 'Reported tilt position'}
@@ -130,6 +131,8 @@ def setting_field(name, value):
         label, choices = INTEGER_CHOICES[name]
         if str(value) in choices:
             return {'label': label, 'type': 'choice', 'choices': choices, 'numeric': True}
+    if name == 'soothingPlayback' and type(value) is int and str(value) in PLAYBACK_STATES:
+        return {'label': 'Soothing playback', 'type': 'stop-playback', 'choices': PLAYBACK_STATES}
     if name == 'cardStatus' and type(value) is int and str(value) in CARD_STATES:
         return {'label': 'SD card status', 'type': 'choice', 'choices': CARD_STATES}
     if name in CARD_CAPACITY and type(value) is int and 0 <= value <= 99_999_999_999:
@@ -167,7 +170,8 @@ def filter_snapshot(payload):
             values[name] = value
             field['editable'] = (name not in READ_ONLY_SETTINGS and data.get('connected') is True
                                  and isinstance(editable, list) and name in editable
-                                 and (name not in ('cardRecording', 'cardMode') or card_ready))
+                                 and (name not in ('cardRecording', 'cardMode') or card_ready)
+                                 and (name != 'soothingPlayback' or value in (1, 2)))
             fields[name] = field
     if not values:
         raise ValueError('No supported settings')
@@ -196,6 +200,9 @@ def valid_setting_request(data):
                 or not all(isinstance(item, str) and item in prerequisites for item in disable)
                 or len(set(disable)) != len(disable)):
             return False
+    if name == 'soothingPlayback':
+        before, after = data['expected'], data['value']
+        return type(before) is int and before in (1, 2) and type(after) is int and after == 0
     if name == 'fenceRegion':
         before, after = data['expected'], data['value']
         if (setting_field(name, before) is None or setting_field(name, after) is None

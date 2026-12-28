@@ -157,7 +157,7 @@ hollow/distorted audio compared with the official app.
 |Camera speaker volume|DP160 integer 0–100|The native app sends the slider's integer value. The portal verifies fresh readback. Physical speaker output at 0% remains unverified.|
 |Music play|DP248 string containing JSON action0, type, optional albumId/audioId|Exact APK schema; catalog/hardware playback pending|
 |Music pause/resume|DP248 `{"action":1}` / `{"action":0}` as string|Exact APK schema; physical acceptance pending|
-|Music stop/close|DP248 `{"action":2}` as string|Current APK closeBarPermanently; physical acceptance pending|
+|Music stop/close|DP248 `{"action":2}` as string|The portal requires fresh playing or paused status and verifies stopped status after the write. Physical acceptance pending.|
 |Cry detection/soothing|DP250 JSON string; detectionOpen,humOpen,sen,comfortOpen,startTime,endTime|The app sends the times together in seconds since midnight. Scheduling is separate from music playback.|
 |Sleep schedule|DP249 JSON string; open,startTime,endTime|The app uses seconds since midnight. The web editor preserves the existing on/off value and verifies both times after its write.|
 |Sleep/wake detection|DP239 boolean|Enabling requires a fresh report that tracking is off. Independent of manual privacy and the DP249 schedule.|

@@ -1,6 +1,7 @@
 """Browser regression using only a generated canvas stream and synthetic rectangles."""
 from datetime import datetime
 import ipaddress
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -8,7 +9,7 @@ from types import SimpleNamespace
 import threading
 import unittest
 from unittest.mock import patch
-from web_portal import Portal, ThreadingHTTPServer, find_media_tool
+from web_portal import Portal, ThreadingHTTPServer, filter_snapshot, find_media_tool, valid_setting_request
 
 try:
     from playwright.sync_api import sync_playwright
@@ -1552,6 +1553,49 @@ class WebViews(unittest.TestCase):
                     for actual, fraction in zip(region['points'], [axis for pair in requested for axis in pair], strict=True):
                         self.assertAlmostEqual(actual / 10000, fraction, delta=0.01)
                     page.get_by_role('button', name='Edit boundary').wait_for()
+            finally:
+                server.shutdown()
+
+    def test_soothing_playback_status_and_stop_are_separate_from_automatic_soothing(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.camera_ip = '192.168.1.2'
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page(viewport={'width': 390, 'height': 844})
+                    serve_ready_camera(page)
+                    writes = []
+                    playback = 1
+
+                    def settings(route):
+                        nonlocal playback
+                        edit = route.request.post_data_json
+                        if edit:
+                            self.assertTrue(valid_setting_request(edit))
+                            writes.append(edit)
+                            playback = 0
+                        route.fulfill(json=filter_snapshot(json.dumps({
+                            'at': '2026-12-27T00:00:00Z', 'connected': True,
+                            'values': {'soothingPlayback': playback, 'soothing': True},
+                            'editable': ['soothingPlayback', 'soothing'],
+                        })))
+
+                    page.route('**/api/settings', settings)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.locator('[data-panel="ai"]').click()
+                    page.get_by_text('Camera AI settings', exact=True).click()
+                    stop = page.get_by_role('button', name='Stop soothing playback')
+                    stop.wait_for()
+                    page.locator('#setting-soothingPlayback + dd').get_by_text('Playing', exact=False).wait_for()
+                    stop.click()
+                    page.locator('#setting-soothingPlayback + dd').get_by_text('Stopped', exact=True).wait_for()
+                    self.assertTrue(stop.is_hidden())
+                    self.assertTrue(page.locator('#setting-soothing + dd input').is_checked())
+                    self.assertEqual(writes, [{'field': 'soothingPlayback', 'expected': 1, 'value': 0}])
+                    for expected, value in ((0, 1), (1, 2), (1, False), ('1', 0)):
+                        self.assertFalse(valid_setting_request({'field': 'soothingPlayback',
+                                                                'expected': expected, 'value': value}))
             finally:
                 server.shutdown()
 

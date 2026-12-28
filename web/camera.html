@@ -741,7 +741,7 @@ body.player-expanded{overflow:hidden}
         video.addEventListener(event, () => closeFenceDrawing(event === 'pause'));
       }
       const aiNames = new Set([
-        'detectionOverlay', 'cry', 'coo', 'soothing', 'crySensitivity', 'sootheStart', 'sootheEnd',
+        'detectionOverlay', 'cry', 'coo', 'soothing', 'soothingPlayback', 'crySensitivity', 'sootheStart', 'sootheEnd',
         'trackingActive', 'trackingTarget', 'motionTracking', 'covered', 'missing', 'faceMode', 'fenceEnabled',
         'fenceSensitivity', 'fencePolygon', 'fenceRegion', 'sleepDetection', 'sootheWindow'
       ]);
@@ -800,7 +800,17 @@ body.player-expanded{overflow:hidden}
           term.textContent = spec.label;
           const item = document.createElement('dd');
           term.id = 'setting-' + key;
-          if (spec.type === 'fence-editor') {
+          if (spec.type === 'stop-playback') {
+            item.textContent = spec.choices[original];
+            if (canEdit && spec.editable && original !== 0) {
+              const stop = document.createElement('button');
+              stop.className = 'btn';
+              stop.type = 'button';
+              stop.textContent = 'Stop soothing playback';
+              stop.onclick = () => readSettings({field:key, expected:original, value:0});
+              item.append(' ', stop);
+            }
+          } else if (spec.type === 'fence-editor') {
             const draw = document.createElement('button');
             draw.className = 'btn';
             draw.type = 'button';
