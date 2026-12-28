@@ -24,18 +24,47 @@ import (
 
 func main() {
 	address := flag.String("camera-ip", "", "use this camera IPv4 address for this launch only")
+	lanAddress := flag.String("lan-address", "", "bind a read-only LAN viewer to this PC's private IPv4 address")
+	lanNetwork := flag.String("lan-network", "", "allow the LAN viewer from this private subnet in CIDR notation")
 	flag.Parse()
 	if ip, err := netip.ParseAddr(*address); *address != "" && (err != nil || !ip.Is4()) {
 		fmt.Fprintln(os.Stderr, "The camera IP override must be an IPv4 address.")
 		os.Exit(2)
 	}
-	if err := run(*address); err != nil {
+	lan, err := parseLANBinding(*lanAddress, *lanNetwork)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if err := run(*address, lan); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(address string) error {
+type lanBinding struct {
+	address netip.Addr
+	network netip.Prefix
+}
+
+func parseLANBinding(address, network string) (lanBinding, error) {
+	if address == "" && network == "" {
+		return lanBinding{}, nil
+	}
+	ip, ipErr := netip.ParseAddr(address)
+	subnet, networkErr := netip.ParsePrefix(network)
+	if ipErr == nil && networkErr == nil && ip.Is4() && subnet == subnet.Masked() && subnet.Contains(ip) {
+		for _, block := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"} {
+			private := netip.MustParsePrefix(block)
+			if subnet.Bits() >= private.Bits() && private.Contains(subnet.Addr()) {
+				return lanBinding{address: ip, network: subnet}, nil
+			}
+		}
+	}
+	return lanBinding{}, errors.New("use both -lan-address and -lan-network with the PC's private IPv4 address and its home subnet")
+}
+
+func run(address string, lan lanBinding) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
@@ -54,7 +83,7 @@ func run(address string) error {
 	if err != nil {
 		return err
 	}
-	if err := checkPorts(ctx); err != nil {
+	if err := checkPorts(ctx, lan.address.IsValid()); err != nil {
 		return err
 	}
 	job, err := createJob()
@@ -121,6 +150,23 @@ func run(address string) error {
 	services := []previewService{
 		{name: "Camera bridge", process: bridge, open: startBridge, started: time.Now()},
 		{name: "Viewer", process: viewer, open: startViewer, started: time.Now()},
+	}
+	if lan.address.IsValid() {
+		lanURL := "http://" + net.JoinHostPort(lan.address.String(), "8767")
+		startLAN := func() (*previewProcess, error) {
+			return openViewer(ctx, client, lanURL+"/api/stream-state", func(viewerJob windows.Handle) (windows.Handle, error) {
+				return start(viewerJob, "start_runtime.ps1", "-Service", "LanViewer",
+					"-LanAddress", lan.address.String(), "-LanNetwork", lan.network.String())
+			})
+		}
+		process, err := startLAN()
+		if err != nil {
+			viewer.close()
+			bridge.close()
+			return fmt.Errorf("starting the LAN viewer: %w", err)
+		}
+		services = append(services, previewService{name: "LAN viewer", process: process, open: startLAN, started: time.Now()})
+		fmt.Println("Read-only LAN preview listening at " + lanURL + "/camera.html.")
 	}
 	return supervisePreview(ctx, media, services, reportIngest)
 }
@@ -270,9 +316,13 @@ func ingestStatus(ctx context.Context, client *http.Client, url string) string {
 	return "Waiting for the camera feed."
 }
 
-func checkPorts(ctx context.Context) error {
+func checkPorts(ctx context.Context, lanEnabled bool) error {
 	config := exclusiveListenConfig()
-	for _, port := range []int{8554, 8765, 9889, 9997, 10001} {
+	tcpPorts := []int{8554, 8765, 9889, 9997, 10001}
+	if lanEnabled {
+		tcpPorts = append(tcpPorts, 8767)
+	}
+	for _, port := range tcpPorts {
 		listener, err := config.Listen(ctx, "tcp", ":"+strconv.Itoa(port))
 		if err != nil {
 			return fmt.Errorf("preview TCP port %d is unavailable; close the service using it before starting this preview: %w", port, err)

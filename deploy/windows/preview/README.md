@@ -119,9 +119,14 @@ If the web viewer or camera bridge stops, the preview tries to restart that serv
 
 ## Viewing from another device on the home network
 
-After the preview is running, start a second viewer in a separate PowerShell
-session in the same folder. Use the viewer PC's private IPv4 address and its
-home subnet.
+Start the preview with the viewer PC's private IPv4 address and home subnet.
+The launcher starts the local viewer and the read-only LAN viewer together.
+
+```powershell
+.\monai-preview.exe -lan-address 192.168.1.25 -lan-network 192.168.1.0/24
+```
+
+If the preview is already running, start the LAN viewer separately.
 
 ```powershell
 .\start_runtime.ps1 -Service LanViewer -LanAddress 192.168.1.25 -LanNetwork 192.168.1.0/24
@@ -130,7 +135,7 @@ home subnet.
 Open the URL printed by the script on another device on that subnet. Port
 8767 provides live viewing without sign-in. Use the loopback viewer on the
 host PC for camera controls. If your home DNS resolves a name to the viewer
-PC, pass it as `-LanHostname`. Windows firewall policy must allow the LAN
+PC, pass it as `-LanHostname` when starting the viewer separately. Windows firewall policy must allow the LAN
 connection before other devices can connect. Stop the LAN viewer with Ctrl+C.
 
 ## Upgrade or remove the preview

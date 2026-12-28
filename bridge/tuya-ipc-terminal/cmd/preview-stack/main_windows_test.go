@@ -16,6 +16,31 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func TestPreviewLANRequiresAnExplicitPrivateSubnet(t *testing.T) {
+	off, err := parseLANBinding("", "")
+	if err != nil || off.address.IsValid() {
+		t.Fatal("LAN viewing must be opt-in")
+	}
+	lan, err := parseLANBinding("192.168.4.10", "192.168.4.0/24")
+	if err != nil || lan.address.String() != "192.168.4.10" || lan.network.String() != "192.168.4.0/24" {
+		t.Fatalf("private bind was rejected: %v", err)
+	}
+	for _, invalid := range [][2]string{
+		{"192.168.4.10", ""},
+		{"", "192.168.4.0/24"},
+		{"192.168.4.10", "192.168.3.0/24"},
+		{"192.168.4.10", "192.168.4.1/24"},
+		{"192.168.4.10", "0.0.0.0/0"},
+		{"192.168.4.10", "192.168.0.0/15"},
+		{"127.0.0.1", "127.0.0.0/8"},
+		{"fd00::1", "fd00::/64"},
+	} {
+		if _, err := parseLANBinding(invalid[0], invalid[1]); err == nil {
+			t.Errorf("accepted LAN bind %v", invalid)
+		}
+	}
+}
+
 func TestPreviewReportsViewerAndCameraReadinessSeparately(t *testing.T) {
 	for _, tc := range []struct {
 		body string
@@ -105,7 +130,7 @@ func TestPreviewJobClosesLauncherAndItsDescendant(t *testing.T) {
 }
 
 func TestPreviewRestartsOneServiceWithoutStoppingTheOthers(t *testing.T) {
-	for _, service := range []string{"Camera bridge", "Viewer"} {
+	for _, service := range []string{"Camera bridge", "Viewer", "LAN viewer"} {
 		t.Run(service, func(t *testing.T) {
 			testPreviewServiceRestart(t, service)
 		})
@@ -147,18 +172,30 @@ func testPreviewServiceRestart(t *testing.T, failing string) {
 		bridge.close()
 		t.Fatal(err)
 	}
+	lan, err := startViewer()
+	if err != nil {
+		viewer.close()
+		bridge.close()
+		t.Fatal(err)
+	}
 	services := []previewService{
 		{name: "Camera bridge", process: bridge, open: startBridge, started: time.Now()},
 		{name: "Viewer", process: viewer, open: startViewer, started: time.Now()},
+		{name: "LAN viewer", process: lan, open: startViewer, started: time.Now()},
 	}
 	failedIndex := 0
-	if failing == "Viewer" {
-		failedIndex = 1
+	healthy := []windows.Handle{media}
+	for i, service := range services {
+		if service.name == failing {
+			failedIndex = i
+		} else {
+			healthy = append(healthy, service.process.process)
+		}
 	}
-	healthy := services[1-failedIndex].process.process
 	if err := windows.TerminateProcess(services[failedIndex].process.process, 1); err != nil {
-		viewer.close()
-		bridge.close()
+		for _, service := range services {
+			service.process.close()
+		}
 		t.Fatal(err)
 	}
 
@@ -190,7 +227,7 @@ func testPreviewServiceRestart(t *testing.T, failing string) {
 	case <-ctx.Done():
 		t.Fatalf("%s was not restarted", failing)
 	}
-	for _, process := range []windows.Handle{media, healthy} {
+	for _, process := range healthy {
 		if done, err := processExited(process); err != nil || done {
 			t.Fatalf("a healthy service stopped during %s recovery: %v", failing, err)
 		}
