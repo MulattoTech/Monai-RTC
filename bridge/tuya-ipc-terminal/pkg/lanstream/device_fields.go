@@ -33,6 +33,7 @@ var deviceFields = map[string]settingSpec{
 	"fenceSensitivity": {"236", "", "fenceSensitivity", true},
 	"sleepDetection":   {"239", "", "bool", false},
 	"trackingActive":   {"241", "", "flag", false},
+	"trackingTarget":   {"241", "", "tracking", true},
 	"detectionOverlay": {"245", "", "bool", true},
 	"crySensitivity":   {"250", "sen", "sensitivity", true},
 	"faceMode":         {"251", "mode", "binary", false},
@@ -105,6 +106,9 @@ func (spec settingSpec) valid(value any) bool {
 	case "fenceSensitivity":
 		n, ok := value.(float64)
 		return ok && (n == 1 || n == 2 || n == 3)
+	case "tracking":
+		n, ok := value.(float64)
+		return ok && (n == 0 || n == 1 || n == 2)
 	case "clock":
 		text, ok := value.(string)
 		return ok && clockValue.MatchString(text)
@@ -201,9 +205,50 @@ func (p devicePoints) fencePolygon() []int {
 	return points
 }
 
+func (p devicePoints) followV2() bool {
+	capabilities := p.nested("253")
+	if capabilities == nil {
+		_ = json.Unmarshal(p["253"], &capabilities)
+	}
+	var enabled bool
+	return json.Unmarshal(capabilities["hfV2"], &enabled) == nil && enabled
+}
+
+func (p devicePoints) trackingTarget(v2 bool) (float64, bool) {
+	raw := p["241"]
+	if v2 {
+		object := p.nested("250")
+		var open any
+		if json.Unmarshal(object["hfOpen"], &open) != nil {
+			return 0, false
+		}
+		enabled, ok := open.(bool)
+		if !ok {
+			return 0, false
+		}
+		if !enabled {
+			return 0, true
+		}
+		raw = object["hfMode"]
+	}
+	var mode any
+	if json.Unmarshal(raw, &mode) != nil || !deviceFields["trackingTarget"].valid(mode) {
+		return 0, false
+	}
+	target := mode.(float64)
+	return target, !v2 || target > 0
+}
+
 func (p devicePoints) values() map[string]any {
+	return p.valuesForTracking(p.followV2())
+}
+
+func (p devicePoints) valuesForTracking(v2 bool) map[string]any {
 	values := map[string]any{}
 	for name, spec := range deviceFields {
+		if spec.kind == "tracking" || (v2 && name == "trackingActive") {
+			continue
+		}
 		if spec.kind == "window" {
 			object := p.nested(spec.id)
 			start, end := clockLabel(object["startTime"]), clockLabel(object["endTime"])
@@ -229,6 +274,10 @@ func (p devicePoints) values() map[string]any {
 			}
 			values[name] = value
 		}
+	}
+	if mode, ok := p.trackingTarget(v2); ok {
+		values["trackingActive"] = mode > 0
+		values["trackingTarget"] = mode
 	}
 	if pan, tilt, ok := p.position(); ok {
 		values["cameraPan"] = pan
@@ -282,6 +331,20 @@ func (p devicePoints) mutation(field string, expected, next any) (string, any, e
 	current, exists := values[field]
 	if !exists || !writableDeviceField(field, values) || !reflect.DeepEqual(current, expected) {
 		return "", nil, errors.New("setting changed or unavailable")
+	}
+	if field == "trackingTarget" {
+		if next != float64(0) && (values["fenceEnabled"] != false || values["sleepDetection"] != false ||
+			values["covered"] != false || values["missing"] != false) {
+			return "", nil, errors.New("tracking conflicts with active or unreported camera features")
+		}
+		if p.followV2() {
+			object := p.nested("250")
+			mode := int(next.(float64))
+			object["hfOpen"] = json.RawMessage(strconv.FormatBool(mode > 0))
+			object["hfMode"] = json.RawMessage(strconv.Itoa(max(1, mode)))
+			body, err := json.Marshal(object)
+			return "250", string(body), err
+		}
 	}
 	if spec.member == "" && spec.kind != "window" {
 		return spec.id, next, nil

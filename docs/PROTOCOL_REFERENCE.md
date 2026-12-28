@@ -178,6 +178,15 @@ miss those dependencies. The portal currently displays these camera values.
 The bridge accepts typed settings from unsolicited status reports on the
 active LAN session. Partial reports update the reported fields in the read
 cache. Settings edits still require a fresh query and a camera readback.
+
+The Android app's camera tracking choices map to DP241 on legacy firmware:
+`0` is Off, `1` is Baby only, and `2` is Everyone with baby priority. If the
+camera advertises `hfV2` in DP253, the bridge uses the `hfOpen` flag and
+`hfMode` selector in DP250, preserving its other members. A standalone edit
+to an active mode requires fresh reports that virtual fence, sleep detection,
+face covering, and face missing are all off. Turning tracking off needs only
+the current tracking value. The official app's confirmation flow for changing
+tracking and those other features together is pending.
 Tuya documents alert history through the IPC Message Center. The target's
 Monai alert records and related media have no verified LAN response format.
 [Tuya IPC message center](https://developer.tuya.com/en/docs/app-development/ipccamera?id=Ka8qhzhuq9anj)

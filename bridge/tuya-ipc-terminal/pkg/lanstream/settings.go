@@ -28,6 +28,7 @@ type cameraSettings struct {
 	values           map[string]any
 	fields           map[string]any
 	client           liveDevice
+	followV2         bool
 	calendar         lanmedia.RecordingCalendar
 	calendarRevision uint64
 }
@@ -93,6 +94,7 @@ func (s *cameraSettings) bind(device liveDevice) {
 		s.values = nil
 		s.fields = nil
 		s.seen = time.Time{}
+		s.followV2 = false
 	}
 }
 
@@ -104,20 +106,30 @@ func (s *cameraSettings) update(raw json.RawMessage) {
 }
 
 func (s *cameraSettings) store(p devicePoints) {
-	s.values = p.values()
+	s.followV2 = p.followV2()
+	s.values = p.valuesForTracking(s.followV2)
 	hideUnavailableCardCapacity(s.values)
 	s.fields = p.shape()
 	s.seen = time.Now().UTC()
 }
 
 func (s *cameraSettings) mergeStatus(client liveDevice, raw json.RawMessage) {
-	values := parsePoints(raw).values()
-	if len(values) == 0 {
-		return
-	}
+	points := parsePoints(raw)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.client != client {
+		return
+	}
+	if _, reported := points["253"]; reported {
+		followV2 := points.followV2()
+		if followV2 != s.followV2 {
+			delete(s.values, "trackingActive")
+			delete(s.values, "trackingTarget")
+			s.followV2 = followV2
+		}
+	}
+	values := points.valuesForTracking(s.followV2)
+	if len(values) == 0 {
 		return
 	}
 	if s.values == nil {

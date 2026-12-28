@@ -1101,7 +1101,7 @@ class WebViews(unittest.TestCase):
                     serve_ready_camera(page)
                     page.route('**/api/detections', lambda route: route.fulfill(
                         json={'online': False, 'ttl': 0, 'boxes': []}))
-                    reported = {'watermark': False, 'fenceSensitivity': 2,
+                    reported = {'watermark': False, 'fenceSensitivity': 2, 'trackingTarget': 2,
                                 'sootheWindow': {'start': '19:00', 'end': '07:00'}}
                     writes, reject, lost_reply, reads = [], False, None, 0
 
@@ -1144,6 +1144,9 @@ class WebViews(unittest.TestCase):
                                 'fenceSensitivity': {'label': 'Virtual fence sensitivity', 'type': 'choice',
                                                      'choices': {'1':'Level 1', '2':'Level 2', '3':'Level 3'},
                                                      'editable': True, 'numeric': True},
+                                'trackingTarget': {'label': 'Camera tracking target', 'type': 'choice',
+                                                   'choices': {'0': 'Off', '1': 'Baby only', '2': 'Everyone, baby first'},
+                                                   'editable': True, 'numeric': True},
                                 'sootheWindow': {'label': 'Soothing hours', 'type': 'window', 'editable': True},
                             },
                         })
@@ -1197,6 +1200,16 @@ class WebViews(unittest.TestCase):
 
                     page.locator('[data-panel="ai"]').click()
                     page.get_by_text('Camera AI settings', exact=True).click()
+                    target = page.get_by_role('combobox', name='Camera tracking target')
+                    self.assertEqual(target.input_value(), '2')
+                    self.assertTrue(target.locator('option[value="1"]').is_disabled())
+                    self.assertTrue(target.locator('option[value="2"]').is_disabled())
+                    target.select_option('0')
+                    before = len(writes)
+                    page.locator('#setting-trackingTarget + dd').get_by_role('button', name='Save', exact=True).click()
+                    page.locator('#ai-reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
+                    self.assertEqual(target.input_value(), '0')
+                    self.assertEqual(writes[before:], [{'field': 'trackingTarget', 'expected': 2, 'value': 0}])
                     sensitivity = page.get_by_role('combobox', name='Virtual fence sensitivity')
                     sensitivity.select_option('3')
                     self.assertEqual(page.locator('#setting-fenceEnabled + dd').inner_text(), 'On')

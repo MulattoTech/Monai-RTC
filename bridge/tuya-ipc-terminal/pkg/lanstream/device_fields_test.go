@@ -220,6 +220,55 @@ func TestMonaiAIFieldsKeepCoupledSettingsReadOnly(t *testing.T) {
 	}
 }
 
+func TestTrackingTargetPreservesOtherAISettings(t *testing.T) {
+	legacy := parsePoints(json.RawMessage(`{"dps":{"241":2,"235":false,"239":false,"251":"{\"faceCover\":0,\"faceMiss\":0}"}}`))
+	if values := legacy.values(); values["trackingTarget"] != float64(2) || values["trackingActive"] != true {
+		t.Fatalf("legacy target not reported: %v", values)
+	}
+	id, value, err := legacy.mutation("trackingTarget", float64(2), float64(1))
+	if id != "241" || value != float64(1) || err != nil {
+		t.Fatal("legacy mode did not produce a standalone numeric update")
+	}
+	legacy["235"] = json.RawMessage(`true`)
+	if _, _, err := legacy.mutation("trackingTarget", float64(2), float64(1)); err == nil {
+		t.Fatal("accepted enabling tracking with the fence on")
+	}
+	delete(legacy, "239")
+	legacy["235"] = json.RawMessage(`false`)
+	if _, _, err := legacy.mutation("trackingTarget", float64(2), float64(1)); err == nil {
+		t.Fatal("accepted enabling tracking without current sleep status")
+	}
+	if id, data, err := legacy.mutation("trackingTarget", float64(2), float64(0)); err != nil || id != "241" || data != float64(0) {
+		t.Fatal("turning tracking off was blocked")
+	}
+
+	v2 := parsePoints(json.RawMessage(`{"dps":{"253":"{\"hfV2\":true}","241":1,"235":false,"239":false,"251":"{\"faceCover\":0,\"faceMiss\":0}","250":"{\"hfOpen\":true,\"hfMode\":2,\"sen\":1}"}}`))
+	if values := v2.values(); values["trackingTarget"] != float64(2) {
+		t.Fatalf("V2 target did not override the legacy field: %v", values)
+	}
+	id, value, err = v2.mutation("trackingTarget", float64(2), float64(0))
+	if id != "250" || value != `{"hfMode":1,"hfOpen":false,"sen":1}` || err != nil {
+		t.Fatal("V2 update did not preserve the sibling cry configuration")
+	}
+
+	device := &fakeLiveDevice{}
+	state := &cameraSettings{}
+	state.bind(device)
+	state.store(v2)
+	state.mergeStatus(device, json.RawMessage(`{"dps":{"241":0,"250":"{\"hfOpen\":true,\"hfMode\":1}"}}`))
+	if state.values["trackingTarget"] != float64(1) || state.values["crySensitivity"] != float64(1) {
+		t.Fatal("V2 partial readback selected legacy mode or discarded sibling fields")
+	}
+	state.mergeStatus(device, json.RawMessage(`{"dps":{"253":"{\"hfV2\":false}"}}`))
+	if state.values["trackingTarget"] != nil || state.values["trackingActive"] != nil {
+		t.Fatal("a capability switch exposed a stale target from the previous setting source")
+	}
+	state.mergeStatus(device, json.RawMessage(`{"dps":{"241":2}}`))
+	if state.values["trackingTarget"] != float64(2) {
+		t.Fatal("target unavailable after the legacy source reported it")
+	}
+}
+
 func TestFencePolygonUsesNormalizedCoordinatesAndIsReadOnly(t *testing.T) {
 	points := parsePoints(json.RawMessage(`{"dps":{"237":"[0.12,0.1,0.77,0.3,1,0.92,0.08,0.8]"}}`))
 	got, _ := points.values()["fencePolygon"].([]int)

@@ -66,6 +66,7 @@ INTEGER_CHOICES = {
     'crySensitivity': ('Cry sensitivity', {'0': 'Low', '1': 'Medium', '2': 'High'}),
     'fenceSensitivity': ('Virtual fence sensitivity', {'1': 'Level 1', '2': 'Level 2', '3': 'Level 3'}),
     'faceMode': ('Face detection mode', {'0': 'After sleep', '1': 'All day'}),
+    'trackingTarget': ('Camera tracking target', {'0': 'Off', '1': 'Baby only', '2': 'Everyone, baby first'}),
 }
 CARD_STATES = {'1': 'Ready', '2': 'Card error', '3': 'Low space', '4': 'Formatting', '5': 'No card', '7': 'Waiting for card'}
 CARD_CAPACITY = {'totalKB': 'SD card capacity', 'usedKB': 'SD card used', 'freeKB': 'SD card free'}

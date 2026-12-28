@@ -622,7 +622,7 @@ body.player-expanded{overflow:hidden}
       let showFence = false;
       const aiNames = new Set([
         'detectionOverlay', 'cry', 'coo', 'soothing', 'crySensitivity', 'sootheStart', 'sootheEnd',
-        'trackingActive', 'motionTracking', 'covered', 'missing', 'faceMode', 'fenceEnabled',
+        'trackingActive', 'trackingTarget', 'motionTracking', 'covered', 'missing', 'faceMode', 'fenceEnabled',
         'fenceSensitivity', 'fencePolygon', 'sleepDetection', 'sootheWindow'
       ]);
 
@@ -663,7 +663,7 @@ body.player-expanded{overflow:hidden}
       function renderSettings({values, fields, at}) {
         settingsMessage('Camera read at ' + new Date(at).toLocaleTimeString());
         for (const [key, spec] of Object.entries(fields)) {
-          if (spec.type === 'position') continue;
+          if (spec.type === 'position' || (key === 'trackingActive' && fields.trackingTarget)) continue;
           if ((fields.sleepWindow && ['sleepStart','sleepEnd'].includes(key)) ||
               (fields.sootheWindow && ['sootheStart','sootheEnd'].includes(key))) continue;
           const original = values[key];
@@ -735,8 +735,14 @@ body.player-expanded{overflow:hidden}
             form.className = 'setting-form';
             const input = document.createElement(spec.type === 'choice' ? 'select' : 'input');
             input.setAttribute('aria-labelledby', term.id);
+            const trackingRestricted = key === 'trackingTarget' &&
+              ['fenceEnabled', 'sleepDetection', 'covered', 'missing'].some(name => values[name] !== false);
             if (spec.type === 'choice') {
-              for (const [code, name] of Object.entries(spec.choices)) input.add(new Option(name, code));
+              for (const [code, name] of Object.entries(spec.choices)) {
+                const option = new Option(name, code);
+                option.disabled = trackingRestricted && code !== '0';
+                input.add(option);
+              }
             } else {
               input.type = spec.type === 'boolean' ? 'checkbox' : spec.type;
               if (spec.type === 'number') { input.min = spec.min; input.max = spec.max; }
@@ -760,6 +766,13 @@ body.player-expanded{overflow:hidden}
             });
             form.append(input, save);
             item.append(form);
+            if (trackingRestricted) {
+              const note = document.createElement('p');
+              note.id = 'tracking-restriction';
+              note.textContent = 'Turning tracking on requires virtual fence, sleep detection, and face alerts to be off.';
+              input.setAttribute('aria-describedby', note.id);
+              item.append(note);
+            }
           }
           const list = aiNames.has(key) ? aiFields : cameraFields;
           list.append(term, item);
