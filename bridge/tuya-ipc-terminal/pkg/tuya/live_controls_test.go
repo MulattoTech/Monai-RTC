@@ -3,6 +3,7 @@ package tuya
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -146,5 +147,49 @@ func TestLiveNudgeStopsEvenBeforeFirstAcknowledgement(t *testing.T) {
 	}
 	if err := controls.Nudge(ctx, "5"); err == nil {
 		t.Fatal("unexpected direction accepted")
+	}
+}
+
+func TestCanceledNudgeSendsStopAndDrainsBothReplies(t *testing.T) {
+	client, camera := net.Pipe()
+	defer client.Close()
+	defer camera.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	if err := camera.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	lifetime, end := context.WithDeadline(context.Background(), deadline)
+	defer end()
+	key := []byte("0123456789abcdef")
+	session := &Lan302Session{conn: client, sessionKey: key}
+	controls := session.LiveControls(lifetime)
+	ctx, cancel := context.WithCancel(lifetime)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- controls.Nudge(ctx, "0") }()
+
+	first, err := readV35Frame(camera, key)
+	move, _ := BuildLanDPControl("119", "0")
+	if err != nil || first.Command != lanCmdControlNew || string(first.Payload) != string(move) {
+		t.Fatalf("expected the movement command before canceling: %v", err)
+	}
+	cancel()
+	last, err := readV35Frame(camera, key)
+	stop, _ := BuildLanDPControl("116", true)
+	if err != nil || last.Command != lanCmdControlNew || string(last.Payload) != string(stop) {
+		t.Fatalf("expected STOP after caller cancellation: %v", err)
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected caller cancellation, got %v", err)
+	}
+
+	ack := lanFrame{Command: lanCmdControlNew, Payload: []byte{0, 0, 0, 0}}
+	controls.accept(ack)
+	if _, err := controls.reserve(lifetime, lanCmdControlNew, 1); err == nil {
+		t.Fatal("a single delayed reply unblocked movement before STOP acknowledgment")
+	}
+	controls.accept(ack)
+	if _, err := controls.reserve(lifetime, lanCmdControlNew, 1); err != nil {
+		t.Fatalf("session did not recover after both delayed replies: %v", err)
 	}
 }

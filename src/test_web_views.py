@@ -927,15 +927,17 @@ class WebViews(unittest.TestCase):
                     page.get_by_text('Camera acknowledged movement and stop.').wait_for()
                     self.assertEqual(len(moves), count+1)
 
-                    for interrupt in ('drag', 'reconnect'):
+                    for interrupt in ('drag', 'reconnect', 'resize'):
                         left.hover()
                         page.mouse.down()
                         page.wait_for_timeout(250)
                         if interrupt == 'drag':
                             page.mouse.move(1, 1)
-                        else:
+                        elif interrupt == 'reconnect':
                             page.evaluate("document.querySelector('#camera-video').dispatchEvent("
                                           "new Event('monai-reset'))")
+                        else:
+                            page.set_viewport_size({'width': 844, 'height': 390})
                         page.wait_for_timeout(150)
                         stopped = len(moves)
                         left.hover()

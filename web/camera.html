@@ -1442,6 +1442,7 @@ body.player-expanded{overflow:hidden}
         pad.addEventListener(name, release);
       }
       window.addEventListener('blur', release);
+      window.addEventListener('resize', release);
       window.addEventListener('pagehide', release);
       window.addEventListener('offline', release);
       video.addEventListener('monai-reset', release);
