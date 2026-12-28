@@ -167,10 +167,14 @@ with **Save** when the camera reports the prerequisites for a standalone
 edit. The first face alert requires tracking to be off. Active **After sleep**
 alerts require sleep detection. **Camera tracking target** offers Off, Baby
 only and Everyone with baby priority when the camera supports those modes.
+If another AI feature conflicts with enabling tracking, review the list of
+features that would turn off before confirming. Cancel leaves the current
+settings in place.
 **Sleep detection** can be enabled when tracking is off. It controls the
 camera's AI, independently of the privacy schedule under Camera settings.
-Virtual fence enablement is shown when the camera reports it. Changes that
-depend on switching multiple features together still use the official app.
+Virtual fence enablement is shown when the camera reports it. The official app
+handles coupled changes when starting from the sleep detection or face alert
+controls.
 
 If the camera reports a saved virtual fence, **Show saved boundary** previews
 it on the visible video. It can show a saved region while fence detection is

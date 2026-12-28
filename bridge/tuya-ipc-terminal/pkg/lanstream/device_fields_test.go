@@ -48,6 +48,7 @@ type fakeLiveDevice struct {
 	raw           json.RawMessage
 	writes        int
 	fails, ignore bool
+	ignorePoint   string
 	queryCount    int
 	dir           string
 }
@@ -59,11 +60,15 @@ func (d *fakeLiveDevice) Query(context.Context) (json.RawMessage, error) {
 	}
 	return d.raw, nil
 }
-func (d *fakeLiveDevice) Set(_ context.Context, id string, value any) error {
+func (d *fakeLiveDevice) SetPoints(_ context.Context, change map[string]any) error {
 	d.writes++
 	if !d.ignore {
 		points := parsePoints(d.raw)
-		points[id], _ = json.Marshal(value)
+		for id, value := range change {
+			if id != d.ignorePoint {
+				points[id], _ = json.Marshal(value)
+			}
+		}
 		d.raw, _ = json.Marshal(map[string]any{"dps": points})
 	}
 	return nil
@@ -331,6 +336,42 @@ func TestTrackingTargetPreservesOtherAISettings(t *testing.T) {
 	}
 }
 
+func TestTrackingConfirmationMatchesFreshPrerequisitesAndReadback(t *testing.T) {
+	const initial = `{"dps":{"241":0,"235":true,"239":true,"251":"{\"faceCover\":1,\"faceMiss\":0,\"mode\":0,\"other\":8}"}}`
+	const edit = `{"field":"trackingTarget","expected":0,"value":2,"disable":["fenceEnabled","sleepDetection","covered"]}`
+	device := &fakeLiveDevice{raw: json.RawMessage(initial)}
+	state := &cameraSettings{}
+	state.bind(device)
+	for _, invalid := range []string{
+		`{"field":"trackingTarget","expected":0,"value":2}`,
+		`{"field":"trackingTarget","expected":0,"value":2,"disable":["sleepDetection","covered"]}`,
+		`{"field":"trackingTarget","expected":0,"value":2,"disable":["fenceEnabled","sleepDetection","missing"]}`,
+	} {
+		if code, _ := testSettingsCall(state, "/settings", invalid, ""); code != 409 || device.writes != 0 {
+			t.Fatalf("unconfirmed or stale prerequisites reached the camera: %d", code)
+		}
+	}
+	if code, _ := testSettingsCall(state, "/settings", edit, ""); code != 200 || device.writes != 1 {
+		t.Fatalf("confirmed tracking transition did not complete in one request: %d", code)
+	}
+	points := parsePoints(device.raw)
+	if points.values()["trackingTarget"] != float64(2) || string(points.nested("251")["other"]) != "8" ||
+		string(points.nested("251")["mode"]) != "0" {
+		t.Fatal("combined tracking change lost a sibling or used the wrong mode")
+	}
+	device.raw = json.RawMessage(initial)
+	device.ignorePoint = "239"
+	if code, _ := testSettingsCall(state, "/settings", edit, ""); code != 502 || device.writes != 2 {
+		t.Fatalf("partial readback was reported as a success or automatically replayed: %d", code)
+	}
+	v2 := parsePoints(json.RawMessage(`{"dps":{"235":false,"239":true,"241":1,"250":"{\"hfOpen\":false,\"hfMode\":1,\"sen\":2}","251":"{\"faceCover\":0,\"faceMiss\":0}","253":"{\"hfV2\":true}"}}`))
+	change, err := v2.confirmedTrackingMutation(0, 2, []string{"sleepDetection"})
+	if err != nil || len(change) != 2 || change["239"] != false ||
+		change["250"] != `{"hfMode":2,"hfOpen":true,"sen":2}` {
+		t.Fatalf("V2 combined change did not preserve cry settings or used the legacy point: %v", err)
+	}
+}
+
 func TestFencePolygonUsesNormalizedCoordinatesAndIsReadOnly(t *testing.T) {
 	points := parsePoints(json.RawMessage(`{"dps":{"237":"[0.12,0.1,0.77,0.3,1,0.92,0.08,0.8]"}}`))
 	got, _ := points.values()["fencePolygon"].([]int)
@@ -508,8 +549,8 @@ type blockedSettingDevice struct {
 	releaseSet chan struct{}
 }
 
-func (d *blockedSettingDevice) Set(ctx context.Context, id string, value any) error {
-	body, _ := value.(string)
+func (d *blockedSettingDevice) SetPoints(ctx context.Context, points map[string]any) error {
+	body, _ := points["250"].(string)
 	if strings.Contains(body, `"detectionOpen":true`) && strings.Contains(body, `"humOpen":false`) {
 		close(d.setStarted)
 		select {
@@ -518,7 +559,7 @@ func (d *blockedSettingDevice) Set(ctx context.Context, id string, value any) er
 			return ctx.Err()
 		}
 	}
-	return d.fakeLiveDevice.Set(ctx, id, value)
+	return d.fakeLiveDevice.SetPoints(ctx, points)
 }
 
 func TestConcurrentSettingsEditsCannotOverwriteSiblingFields(t *testing.T) {

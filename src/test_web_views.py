@@ -1103,8 +1103,10 @@ class WebViews(unittest.TestCase):
                         json={'online': False, 'ttl': 0, 'boxes': []}))
                     reported = {'watermark': False, 'fenceSensitivity': 2, 'trackingTarget': 2,
                                 'covered': True, 'missing': False, 'faceMode': 0, 'sleepDetection': False,
+                                'fenceEnabled': True,
                                 'sootheWindow': {'start': '19:00', 'end': '07:00'}}
                     writes, reject, lost_reply, reads = [], False, None, 0
+                    tracking_confirmation = False
 
                     def settings(route):
                         nonlocal reads
@@ -1121,6 +1123,8 @@ class WebViews(unittest.TestCase):
                                 reported[change['field']] = {**change['expected'], 'start': change['value']['start']}
                             else:
                                 reported[change['field']] = change['value']
+                                for name in change.get('disable', []):
+                                    reported[name] = False
                             if lost_reply == 'disconnect':
                                 route.abort('connectionreset')
                                 return
@@ -1131,9 +1135,10 @@ class WebViews(unittest.TestCase):
                                 return
                         route.fulfill(json={
                             'at': '2026-12-27T00:00:00Z',
+                            'trackingConfirmation': tracking_confirmation,
                             'values': {**reported, 'privacy': False, 'cardStatus': 1, 'freeKB': 2000000,
                                        'trackingActive': reported['trackingTarget'] != 0,
-                                       'cameraPan': 12.5, 'cameraTilt': -8.75, 'fenceEnabled': True,
+                                       'cameraPan': 12.5, 'cameraTilt': -8.75,
                                        'fencePolygon': [1200, 1000, 7700, 3000, 10000, 9200, 800, 8000]},
                             'fields': {
                                 'watermark': {'label': 'Timestamp watermark', 'type': 'boolean', 'editable': True},
@@ -1284,6 +1289,33 @@ class WebViews(unittest.TestCase):
                     boundary = page.locator('.fence-outline polygon')
                     boundary.wait_for()
                     self.assertEqual(boundary.get_attribute('points'), '1200,1000 7700,3000 10000,9200 800,8000')
+                    lost_reply = None
+                    tracking_confirmation = True
+                    page.locator('#reload-ai-settings').click()
+                    target.wait_for()
+                    self.assertTrue(target.locator('option[value="1"]').is_enabled())
+                    target.select_option('1')
+                    save_target = page.locator('#setting-trackingTarget + dd').get_by_role('button', name='Save')
+                    before = len(writes)
+                    dialogs = []
+
+                    def cancel_tracking(dialog):
+                        dialogs.append(dialog.message)
+                        dialog.dismiss()
+
+                    page.once('dialog', cancel_tracking)
+                    save_target.click()
+                    self.assertEqual(len(writes), before)
+                    self.assertIn('Virtual fence detection', dialogs[0])
+                    self.assertIn('Sleep detection', dialogs[0])
+                    page.once('dialog', lambda dialog: dialog.accept())
+                    save_target.click()
+                    page.locator('#ai-reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
+                    self.assertEqual(writes[before:], [{
+                        'field': 'trackingTarget', 'expected': 0, 'value': 1,
+                        'disable': ['fenceEnabled', 'sleepDetection'],
+                    }])
+                    self.assertEqual(target.input_value(), '1')
                     for width, height in ((390, 844), (844, 390)):
                         page.set_viewport_size({'width': width, 'height': height})
                         page.wait_for_function("""() => {

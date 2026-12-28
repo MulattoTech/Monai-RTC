@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,7 +19,7 @@ import (
 // discard its snapshot and reject pending replies from the previous session.
 type liveDevice interface {
 	Query(context.Context) (json.RawMessage, error)
-	Set(context.Context, string, any) error
+	SetPoints(context.Context, map[string]any) error
 	Nudge(context.Context, string) error
 }
 
@@ -167,7 +168,10 @@ func (s *cameraSettings) serve(w http.ResponseWriter) {
 			}
 		}
 	}
-	json.NewEncoder(w).Encode(map[string]any{"at": s.seen, "values": s.values, "editable": editable, "connected": s.client != nil})
+	json.NewEncoder(w).Encode(map[string]any{
+		"at": s.seen, "values": s.values, "editable": editable, "connected": s.client != nil,
+		"trackingConfirmation": true,
+	})
 }
 
 func (s *cameraSettings) inspect(w http.ResponseWriter) {
@@ -228,9 +232,10 @@ func (s *cameraSettings) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var edit struct {
-		Field    string `json:"field"`
-		Expected any    `json:"expected"`
-		Value    any    `json:"value"`
+		Field    string   `json:"field"`
+		Expected any      `json:"expected"`
+		Value    any      `json:"value"`
+		Disable  []string `json:"disable"`
 	}
 	if !decodeRequest(w, r, &edit) {
 		http.Error(w, "invalid request", 400)
@@ -239,6 +244,19 @@ func (s *cameraSettings) handle(w http.ResponseWriter, r *http.Request) {
 	if edit.Field == "" && (edit.Expected != nil || edit.Value != nil) {
 		http.Error(w, "setting required", 400)
 		return
+	}
+	if edit.Disable != nil {
+		if edit.Field != "trackingTarget" || edit.Value == float64(0) ||
+			len(edit.Disable) == 0 || len(edit.Disable) > len(trackingDependencies) {
+			http.Error(w, "unsupported tracking confirmation", 400)
+			return
+		}
+		for _, field := range edit.Disable {
+			if !slices.Contains(trackingDependencies[:], field) {
+				http.Error(w, "unsupported tracking prerequisite", 400)
+				return
+			}
+		}
 	}
 	if edit.Field != "" {
 		spec, ok := deviceFields[edit.Field]
@@ -266,12 +284,20 @@ func (s *cameraSettings) handle(w http.ResponseWriter, r *http.Request) {
 		s.serve(w)
 		return
 	}
-	id, payload, err := before.mutation(edit.Field, edit.Expected, edit.Value)
+	var change map[string]any
+	if edit.Disable != nil {
+		change, err = before.confirmedTrackingMutation(edit.Expected.(float64), edit.Value.(float64), edit.Disable)
+	} else {
+		var id string
+		var payload any
+		id, payload, err = before.mutation(edit.Field, edit.Expected, edit.Value)
+		change = map[string]any{id: payload}
+	}
 	if err != nil {
 		http.Error(w, "state changed; read the camera again", 409)
 		return
 	}
-	if err = client.Set(ctx, id, payload); err != nil {
+	if err = client.SetPoints(ctx, change); err != nil {
 		http.Error(w, "change not acknowledged; check the camera", 502)
 		return
 	}
@@ -287,10 +313,18 @@ func (s *cameraSettings) handle(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			break
 		}
-		if value, ok := after.values()[edit.Field]; ok && reflect.DeepEqual(value, edit.Value) {
-			s.serve(w)
-			return
+		values := after.values()
+		if !reflect.DeepEqual(values[edit.Field], edit.Value) {
+			continue
 		}
+		if edit.Disable != nil {
+			conflicts, known := trackingConflicts(values)
+			if !known || len(conflicts) != 0 {
+				continue
+			}
+		}
+		s.serve(w)
+		return
 	}
 	http.Error(w, "camera did not confirm this setting", 502)
 }

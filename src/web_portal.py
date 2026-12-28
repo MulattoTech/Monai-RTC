@@ -163,17 +163,29 @@ def filter_snapshot(payload):
             fields[name] = field
     if not values:
         raise ValueError('No supported settings')
-    return {'at': stamp, 'values': values, 'fields': fields}
+    snapshot = {'at': stamp, 'values': values, 'fields': fields}
+    if data.get('trackingConfirmation') is True:
+        snapshot['trackingConfirmation'] = True
+    return snapshot
 
 
 def valid_setting_request(data):
     if data == {}:
         return True
-    if not isinstance(data, dict) or data.keys() != {'field', 'expected', 'value'}:
+    required = {'field', 'expected', 'value'}
+    if not isinstance(data, dict) or data.keys() not in (required, required | {'disable'}):
         return False
     name = data['field']
     if not isinstance(name, str) or name in READ_ONLY_SETTINGS or (name == 'volume' and data['value'] == 0):
         return False
+    if 'disable' in data:
+        disable = data['disable']
+        prerequisites = {'fenceEnabled', 'sleepDetection', 'covered', 'missing'}
+        if (name != 'trackingTarget' or data['value'] == 0 or not isinstance(disable, list)
+                or not 1 <= len(disable) <= len(prerequisites)
+                or not all(isinstance(item, str) and item in prerequisites for item in disable)
+                or len(set(disable)) != len(disable)):
+            return False
     return (setting_field(name, data['expected']) is not None
             and setting_field(name, data['value']) is not None and data['expected'] != data['value'])
 
@@ -632,6 +644,8 @@ class Portal(BaseHTTPRequestHandler):
             snapshot = filter_snapshot(data)
             if edit and snapshot['values'].get(edit['field']) != edit['value']:
                 raise ValueError('Camera readback did not confirm the setting')
+            if edit and any(snapshot['values'].get(name) is not False for name in edit.get('disable', ())):
+                raise ValueError('Camera readback did not confirm the tracking prerequisites')
             body = json.dumps(snapshot).encode()
             if not locked and self.expires and self.expires <= time.time():
                 return self.deny()

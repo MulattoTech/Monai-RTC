@@ -32,6 +32,10 @@ func TestLiveControlsUseSignalingReader(t *testing.T) {
 			if frame.Command != cmd {
 				t.Errorf("command %d did not match", i)
 			}
+			if cmd == lanCmdControlNew && string(frame.Payload) !=
+				`{"protocol":5,"t":"int","data":{"dps":{"239":false,"241":2}}}` {
+				t.Errorf("expected one command containing both settings, got %s", frame.Payload)
+			}
 			for _, kind := range []uint32{lanCmdStatus, lanCmdHeartbeat, cmd} {
 				payload := []byte{0, 0, 0, 0}
 				if kind == lanCmdStatus {
@@ -53,7 +57,7 @@ func TestLiveControlsUseSignalingReader(t *testing.T) {
 			t.Fatal("query failed", err)
 		}
 		if i == 0 {
-			if err := controls.Set(ctx, "104", true); err != nil {
+			if err := controls.SetPoints(ctx, map[string]any{"239": false, "241": 2}); err != nil {
 				t.Fatal(err)
 			}
 		}

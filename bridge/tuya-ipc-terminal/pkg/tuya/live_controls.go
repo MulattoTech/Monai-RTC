@@ -109,7 +109,11 @@ func (c *LiveDeviceControls) Query(ctx context.Context) (json.RawMessage, error)
 }
 
 func (c *LiveDeviceControls) Set(ctx context.Context, id string, value any) error {
-	payload, err := BuildLanDPControl(id, value)
+	return c.SetPoints(ctx, map[string]any{id: value})
+}
+
+func (c *LiveDeviceControls) SetPoints(ctx context.Context, points map[string]any) error {
+	payload, err := buildLanDPControls(points)
 	if err != nil {
 		return err
 	}

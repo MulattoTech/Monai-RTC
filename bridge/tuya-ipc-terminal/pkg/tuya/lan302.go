@@ -385,7 +385,14 @@ func BuildLan302Offer(config Lan302OfferConfig) ([]byte, error) {
 // Task / Issue: #6
 // Objective: Build a Tuya 3.5 DP control request for local camera controls.
 func BuildLanDPControl(dpID string, value any) ([]byte, error) {
-	if dpID == "" {
+	return buildLanDPControls(map[string]any{dpID: value})
+}
+
+func buildLanDPControls(points map[string]any) ([]byte, error) {
+	if len(points) == 0 {
+		return nil, errors.New("at least one DP is required")
+	}
+	if _, emptyID := points[""]; emptyID {
 		return nil, errors.New("DP identifier is required")
 	}
 	return json.Marshal(struct {
@@ -393,7 +400,7 @@ func BuildLanDPControl(dpID string, value any) ([]byte, error) {
 		Type     string                    `json:"t"`
 		Data     map[string]map[string]any `json:"data"`
 	}{Protocol: 5, Type: "int", Data: map[string]map[string]any{
-		"dps": {dpID: value},
+		"dps": points,
 	}})
 }
 

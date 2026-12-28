@@ -660,8 +660,15 @@ body.player-expanded{overflow:hidden}
         }
       });
 
-      function renderSettings({values, fields, at}) {
+      function renderSettings({values, fields, at, trackingConfirmation = false}) {
         settingsMessage('Camera read at ' + new Date(at).toLocaleTimeString());
+        const trackingPrerequisites = {
+          fenceEnabled:'Virtual fence detection', sleepDetection:'Sleep detection',
+          covered:'Face covered', missing:'Face missing'
+        };
+        const prerequisiteKeys = Object.keys(trackingPrerequisites);
+        const trackingConflicts = prerequisiteKeys.filter(name => values[name] === true);
+        const trackingStateKnown = prerequisiteKeys.every(name => typeof values[name] === 'boolean');
         for (const [key, spec] of Object.entries(fields)) {
           if (spec.type === 'position' || (key === 'trackingActive' && fields.trackingTarget)) continue;
           if ((fields.sleepWindow && ['sleepStart','sleepEnd'].includes(key)) ||
@@ -755,7 +762,7 @@ body.player-expanded{overflow:hidden}
             const input = document.createElement(spec.type === 'choice' ? 'select' : 'input');
             input.setAttribute('aria-labelledby', term.id);
             const trackingRestricted = key === 'trackingTarget' &&
-              ['fenceEnabled', 'sleepDetection', 'covered', 'missing'].some(name => values[name] !== false);
+              (!trackingStateKnown || (trackingConflicts.length > 0 && !trackingConfirmation));
             if (spec.type === 'choice') {
               for (const [code, name] of Object.entries(spec.choices)) {
                 const option = new Option(name, code);
@@ -780,7 +787,16 @@ body.player-expanded{overflow:hidden}
               event.preventDefault();
               const next = value();
               if (!save.disabled && input.checkValidity() && next !== original) {
-                readSettings({field:key, expected:original, value:next});
+                const edit = {field:key, expected:original, value:next};
+                if (key === 'trackingTarget' && next !== 0) {
+                  if (trackingRestricted) return;
+                  if (trackingConflicts.length > 0) {
+                    const labels = trackingConflicts.map(name => trackingPrerequisites[name]).join('\n');
+                    if (!window.confirm('Turn on camera tracking and turn off these camera features?\n\n' + labels)) return;
+                    edit.disable = trackingConflicts;
+                  }
+                }
+                readSettings(edit);
               }
             });
             form.append(input, save);
@@ -876,7 +892,7 @@ body.player-expanded{overflow:hidden}
             const confirmed = typeof requested === 'object'
               ? reported?.start === requested.start && reported?.end === requested.end
               : reported === requested;
-            if (!confirmed) {
+            if (!confirmed || edit.disable?.some(name => snapshot.values?.[name] !== false)) {
               await recoverSettings(edit, revision);
               return;
             }

@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -347,6 +348,67 @@ func writableDeviceField(field string, values map[string]any) bool {
 	return true
 }
 
+var trackingDependencies = [...]string{"fenceEnabled", "sleepDetection", "covered", "missing"}
+
+func trackingConflicts(values map[string]any) ([]string, bool) {
+	var conflicts []string
+	for _, field := range trackingDependencies {
+		enabled, reported := values[field].(bool)
+		if !reported {
+			return nil, false
+		}
+		if enabled {
+			conflicts = append(conflicts, field)
+		}
+	}
+	return conflicts, true
+}
+
+func (p devicePoints) trackingPoint(mode float64) (string, any, error) {
+	if !p.followV2() {
+		return "241", mode, nil
+	}
+	object := p.nested("250")
+	object["hfOpen"] = json.RawMessage(strconv.FormatBool(mode > 0))
+	object["hfMode"] = json.RawMessage(strconv.Itoa(max(1, int(mode))))
+	body, err := json.Marshal(object)
+	return "250", string(body), err
+}
+
+func (p devicePoints) confirmedTrackingMutation(expected, next float64, disable []string) (map[string]any, error) {
+	values := p.values()
+	conflicts, known := trackingConflicts(values)
+	if values["trackingTarget"] != expected || !known || len(conflicts) != len(disable) {
+		return nil, errors.New("tracking prerequisites changed")
+	}
+	for _, field := range conflicts {
+		if !slices.Contains(disable, field) {
+			return nil, errors.New("tracking prerequisites changed")
+		}
+	}
+	id, value, err := p.trackingPoint(next)
+	if err != nil {
+		return nil, err
+	}
+	change := map[string]any{id: value}
+	for _, field := range []string{"fenceEnabled", "sleepDetection"} {
+		if values[field] == true {
+			change[deviceFields[field].id] = false
+		}
+	}
+	if values["covered"] == true || values["missing"] == true {
+		face := p.nested("251")
+		face["faceCover"] = json.RawMessage("0")
+		face["faceMiss"] = json.RawMessage("0")
+		body, err := json.Marshal(face)
+		if err != nil {
+			return nil, err
+		}
+		change["251"] = string(body)
+	}
+	return change, nil
+}
+
 func (p devicePoints) mutation(field string, expected, next any) (string, any, error) {
 	spec, ok := deviceFields[field]
 	if !ok || !spec.writable || !spec.valid(expected) || !spec.valid(next) || reflect.DeepEqual(next, expected) || (field == "volume" && next == float64(0)) {
@@ -358,18 +420,11 @@ func (p devicePoints) mutation(field string, expected, next any) (string, any, e
 		return "", nil, errors.New("setting changed or unavailable")
 	}
 	if field == "trackingTarget" {
-		if next != float64(0) && (values["fenceEnabled"] != false || values["sleepDetection"] != false ||
-			values["covered"] != false || values["missing"] != false) {
+		conflicts, known := trackingConflicts(values)
+		if next != float64(0) && (!known || len(conflicts) > 0) {
 			return "", nil, errors.New("tracking conflicts with active or unreported camera features")
 		}
-		if p.followV2() {
-			object := p.nested("250")
-			mode := int(next.(float64))
-			object["hfOpen"] = json.RawMessage(strconv.FormatBool(mode > 0))
-			object["hfMode"] = json.RawMessage(strconv.Itoa(max(1, mode)))
-			body, err := json.Marshal(object)
-			return "250", string(body), err
-		}
+		return p.trackingPoint(next.(float64))
 	}
 	if spec.member == "" && spec.kind != "window" {
 		return spec.id, next, nil

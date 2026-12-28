@@ -186,6 +186,15 @@ class PortalTests(unittest.TestCase):
         self.assertTrue(valid_setting_request({'field':'crySensitivity', 'expected':1, 'value':2}))
         self.assertFalse(valid_setting_request({'field':'crySensitivity', 'expected':1, 'value':'2'}))
 
+    def test_tracking_confirmation_accepts_only_supported_prerequisites(self):
+        edit = {'field': 'trackingTarget', 'expected': 0, 'value': 2}
+        self.assertTrue(valid_setting_request(edit | {'disable': ['sleepDetection', 'covered']}))
+        for invalid in ([], ['sleepDetection', 'sleepDetection'], ['watermark'], ['239'], None, 'covered'):
+            self.assertFalse(valid_setting_request(edit | {'disable': invalid}))
+        self.assertFalse(valid_setting_request({
+            'field': 'rotate', 'expected': False, 'value': True, 'disable': ['covered'],
+        }))
+
     def test_fence_sensitivity_requires_reported_integer_and_bridge_permission(self):
         payload = {'at': '2026-12-27T00:00:00Z', 'connected': True,
                    'editable': ['fenceSensitivity'], 'values': {'fenceSensitivity': 2, 'fenceEnabled': True}}
@@ -274,6 +283,18 @@ class PortalTests(unittest.TestCase):
                     args = connection.return_value.request.call_args.args
                     self.assertEqual(args[:2], ('POST', '/settings'))
                     self.assertEqual(json.loads(args[2]), change)
+                    tracking_edit = {'field': 'trackingTarget', 'expected': 0, 'value': 2,
+                                     'disable': ['sleepDetection']}
+                    tracking_result = {'at': '2026-12-27T00:00:00Z', 'connected': True,
+                                       'trackingConfirmation': True, 'editable': ['trackingTarget'],
+                                       'values': {'trackingTarget': 2, 'sleepDetection': True}}
+                    response.read.return_value = json.dumps(tracking_result).encode()
+                    self.assertEqual(save(tracking_edit)[0], 502)
+                    tracking_result['values']['sleepDetection'] = False
+                    response.read.return_value = json.dumps(tracking_result).encode()
+                    status, payload = save(tracking_edit)
+                    self.assertEqual(status, 200)
+                    self.assertIs(json.loads(payload)['trackingConfirmation'], True)
             finally:
                 server.shutdown()
 
