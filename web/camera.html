@@ -122,6 +122,10 @@ dd{color:var(--accent)}
 #clip{display:block;width:100%;max-height:45vh}
 section[aria-label]{padding:12px}
 #save-clip{color:var(--accent)}
+.recording-spans{position:relative;height:8px;overflow:hidden;border-radius:4px;background:var(--line)}
+.recording-spans span{position:absolute;height:100%;min-width:1px;background:var(--accent)}
+.recording-axis{display:flex;justify-content:space-between;gap:8px;margin-top:5px;font-size:12px}
+.recording-axis span:last-child{text-align:right}
 .player-container:fullscreen{display:flex;flex-direction:column;border-radius:0}
 body.player-expanded{overflow:hidden}
 .player-container[data-expanded]{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;border-radius:0;
@@ -263,6 +267,10 @@ body.player-expanded{overflow:hidden}
           <label class="line" id="recording-zone-choice" hidden>Clip time zone
             <select id="recording-zone"><option value="local">This device</option><option value="UTC">UTC</option></select>
           </label>
+          <div id="recording-timeline" hidden aria-hidden="true">
+            <div class="recording-spans"></div>
+            <div class="recording-axis"><span></span><span></span></div>
+          </div>
           <ol id="recording-clips" aria-label="Camera recording times"></ol>
         </details>
       </section>
@@ -1142,6 +1150,9 @@ body.player-expanded{overflow:hidden}
       const clipList = document.querySelector('#recording-clips');
       const clipZone = document.querySelector('#recording-zone');
       const clipZoneChoice = document.querySelector('#recording-zone-choice');
+      const clipTimeline = document.querySelector('#recording-timeline');
+      const clipSpans = clipTimeline.querySelector('.recording-spans');
+      const clipAxis = clipTimeline.querySelectorAll('.recording-axis span');
       let shownClips = null;
       let calendarRead = null;
       let calendarCameraOffline = false, cardChecking = false, cardUnavailable = false;
@@ -1157,7 +1168,8 @@ body.player-expanded{overflow:hidden}
       }
       function clearClips() {
         shownClips = null;
-        clipZoneChoice.hidden = true;
+        clipZoneChoice.hidden = clipTimeline.hidden = true;
+        clipSpans.replaceChildren();
         clipList.replaceChildren();
         clipStatus.textContent = '';
       }
@@ -1234,9 +1246,41 @@ body.player-expanded{overflow:hidden}
           finishCalendarRead(request);
         }
       }
+      function renderClipTimeline(day, clips, zone) {
+        clipTimeline.hidden = clips.length === 0;
+        if (!clips.length) {
+          clipSpans.replaceChildren();
+          return;
+        }
+        const utc = zone === 'UTC';
+        const midnight = new Date(day + 'T00:00:00' + (utc ? 'Z' : ''));
+        const tomorrow = new Date(midnight);
+        if (utc) tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+        else tomorrow.setDate(tomorrow.getDate() + 1);
+        // Use the selected day's real length and retain clips spanning its boundaries.
+        let first = +midnight, last = +tomorrow;
+        for (const {start, end} of clips) {
+          first = Math.min(first, +start);
+          last = Math.max(last, +end);
+        }
+        const duration = last - first;
+        const spans = document.createDocumentFragment();
+        for (const {start, end} of clips) {
+          const bar = document.createElement('span');
+          bar.style.left = (100 * (start - first) / duration) + '%';
+          bar.style.width = (100 * (end - start) / duration) + '%';
+          spans.append(bar);
+        }
+        clipSpans.replaceChildren(spans);
+        const format = new Intl.DateTimeFormat(undefined, {
+          month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZone:utc ? 'UTC' : undefined
+        });
+        clipAxis[0].textContent = format.format(first);
+        clipAxis[1].textContent = format.format(last);
+      }
       function renderClips() {
         if (!shownClips) return;
-        const {clips, label} = shownClips;
+        const {clips, day, label} = shownClips;
         const zone = clipZone.value;
         const options = {year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit'};
         if (zone === 'UTC') options.timeZone = 'UTC';
@@ -1259,6 +1303,7 @@ body.player-expanded{overflow:hidden}
           items.append(item);
         }
         clipList.replaceChildren(items);
+        renderClipTimeline(day, clips, zone);
         clipZoneChoice.hidden = clips.length === 0;
         clipStatus.textContent = clips.length
           ? label + ' · ' + clips.length + (clips.length === 1 ? ' clip' : ' clips') + ' returned · ' +
@@ -1281,7 +1326,7 @@ body.player-expanded{overflow:hidden}
                 !Number.isFinite(+start) || !Number.isFinite(+end) || end < start) throw new Error();
             return {start, end};
           });
-          shownClips = {clips, label};
+          shownClips = {clips, day, label};
           renderClips();
         });
       }
