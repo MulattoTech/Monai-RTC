@@ -97,7 +97,7 @@
 
   function display(data, elapsed) {
     clear(false);
-    if (!data.online || !Number.isFinite(data.ttl) || data.ttl > 450 || elapsed >= data.ttl ||
+    if (player.seeking || !data.online || !Number.isFinite(data.ttl) || data.ttl > 450 || elapsed >= data.ttl ||
         !Array.isArray(data.boxes) || performance.now() - lastFrame > 450) {
       publish([]);
       availability(false);
@@ -167,7 +167,7 @@
 
   async function poll() {
     nextPoll = null;
-    if (!needsUpdates() || document.hidden || player.paused || performance.now() - lastFrame > 450) {
+    if (!needsUpdates() || document.hidden || player.paused || player.seeking || performance.now() - lastFrame > 450) {
       reset();
       return;
     }
@@ -221,7 +221,7 @@
   let lastPresented = -1;
   let lastPosition = -1;
   function frame(fromCompositor, mediaTime) {
-    if (document.hidden || player.paused || player.ended || player.readyState < 2 ||
+    if (document.hidden || player.paused || player.seeking || player.ended || player.readyState < 2 ||
         !player.videoWidth || !player.videoHeight) return;
     // Some browser compositors suspend frame callbacks across a resize. Only
     // allow the fallback clock to advance when fresh video actually arrives.
@@ -267,7 +267,7 @@
       try { localStorage.setItem(key, control.checked ? 'on' : 'off'); } catch {}
     });
   }
-  for (const event of ['monai-reset', 'emptied', 'abort', 'waiting', 'pause', 'ended', 'error']) {
+  for (const event of ['monai-reset', 'emptied', 'abort', 'waiting', 'seeking', 'pause', 'ended', 'error']) {
     player.addEventListener(event, reset);
   }
   function reflow() {

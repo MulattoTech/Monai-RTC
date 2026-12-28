@@ -1245,6 +1245,21 @@ class WebViews(unittest.TestCase):
                 self.assertEqual(page.locator('.baby-outline').count(), 1)
                 page.locator('#show-person').check()
                 page.locator('.person-outline').first.wait_for()
+                player = page.locator('#camera-video')
+                self.assertEqual(player.evaluate("""video => {
+                  Object.defineProperty(video, 'seeking', {configurable:true, get:() => true});
+                  video.dispatchEvent(new Event('seeking'));
+                  return document.querySelectorAll('.baby-outline, .person-outline').length;
+                }"""), 0)
+                # Video frames continue arriving in the fixture while the seek is held.
+                page.wait_for_timeout(550)
+                self.assertEqual(page.locator('.baby-outline, .person-outline').count(), 0)
+                player.evaluate("""video => {
+                  delete video.seeking;
+                  video.dispatchEvent(new Event('seeked'));
+                }""")
+                page.locator('.baby-outline').wait_for()
+                page.locator('.person-outline').wait_for()
                 for width, height in [(320, 640), (411, 900), (900, 411), (1440, 900)]:
                     page.set_viewport_size({'width': width, 'height': height})
                     self.assertTrue(page.evaluate('document.documentElement.scrollWidth === innerWidth'))
