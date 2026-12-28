@@ -1170,9 +1170,6 @@ body.player-expanded{overflow:hidden}
     function toggleMute() {
       video.muted = !video.muted;
       muteBtn.textContent = video.muted ? 'Unmute' : 'Mute';
-      if (!video.muted) {
-        video.play().catch(() => {});
-      }
     }
 
     const listenLevel = document.querySelector('#listen-level');

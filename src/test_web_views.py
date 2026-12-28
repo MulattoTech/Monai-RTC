@@ -297,8 +297,14 @@ class WebViews(unittest.TestCase):
                     self.assertTrue(page.evaluate("document.querySelector('#camera-video').muted"))
                     page.get_by_role('button', name='Unmute', exact=True).click()
                     self.assertFalse(page.evaluate("document.querySelector('#camera-video').muted"))
+                    self.assertFalse(page.locator('#camera-video').evaluate('video => video.paused'))
                     page.get_by_role('button', name='Mute', exact=True).click()
                     self.assertTrue(page.evaluate("document.querySelector('#camera-video').muted"))
+                    page.locator('#camera-video').evaluate('video => video.pause()')
+                    page.get_by_role('button', name='Unmute', exact=True).click()
+                    self.assertTrue(page.locator('#camera-video').evaluate('video => video.paused && !video.muted'))
+                    page.locator('#camera-video').evaluate('video => video.play()')
+                    self.assertTrue(page.locator('#camera-video').evaluate('video => !video.paused && !video.muted'))
             finally:
                 server.shutdown()
 
