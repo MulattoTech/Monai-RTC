@@ -403,12 +403,15 @@ body.player-expanded{overflow:hidden}
     video.addEventListener('monai-boxes', event => {
       if (!follow.checked) return;
       const boxes = event.detail;
-      if (boxes.length !== 1 || !video.videoWidth) {
+      const target = boxes[0];
+      // One frame can repeat the same placement in more than one metadata record.
+      const multiple = boxes.some(box => box.some((coordinate, index) => coordinate !== target[index]));
+      if (!target || multiple || !video.videoWidth) {
         frameView(1);
-        followStatus.textContent = boxes.length > 1 ? 'Multiple detections. Showing the full room.' : 'Waiting for one baby in view…';
+        followStatus.textContent = multiple ? 'Multiple detections. Showing the full room.' : 'Waiting for one baby in view…';
         return;
       }
-      const [x, y, right, bottom] = boxes[0];
+      const [x, y, right, bottom] = target;
       const scale = Math.min(plane.clientWidth / video.videoWidth, plane.clientHeight / video.videoHeight);
       frameView(2, (1 - (x + right) / 10000) * video.videoWidth * scale,
                    (1 - (y + bottom) / 10000) * video.videoHeight * scale);
