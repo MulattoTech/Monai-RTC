@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -53,6 +54,38 @@ func TestLocalKeyProvisioningAndLANStartUseWindowsVault(t *testing.T) {
 	if got, err := camerasecrets.ReadLocalKey(id); err != nil || got != key {
 		t.Fatal("did not read the saved key from Windows Credential Manager")
 	}
+	const importedKey = "fixture-key-1234"
+	deviceInfo := func(deviceID, localKey string) string {
+		return fmt.Sprintf(`{"success":true,"result":{"id":%q,"local_key":%q}}`, deviceID, localKey)
+	}
+	importKey := func(body string) error {
+		root := NewRTSPCmd()
+		root.SetIn(strings.NewReader(body))
+		root.SetOut(&output)
+		root.SetErr(&output)
+		root.SetArgs([]string{"save-camera-local-key", "--device-id", id, "--device-info-stdin"})
+		return root.Execute()
+	}
+	for _, body := range []string{
+		deviceInfo(id+"-other", importedKey),
+		deviceInfo(id, "short"),
+		deviceInfo(id, importedKey) + " trailing content",
+		strings.Repeat(" ", 64<<10) + deviceInfo(id, importedKey),
+		`{"success":false}`,
+	} {
+		if err := importKey(body); err == nil || strings.Contains(err.Error(), importedKey) {
+			t.Fatal("device-info import accepted invalid input or leaked a key")
+		}
+		if got, err := camerasecrets.ReadLocalKey(id); err != nil || got != key {
+			t.Fatal("rejected device-info import changed the saved key")
+		}
+	}
+	if err := importKey(deviceInfo(id, importedKey)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := camerasecrets.ReadLocalKey(id); err != nil || got != importedKey {
+		t.Fatal("authorized device-info import did not save the key")
+	}
 	if _, err := camerasecrets.ReadPassword(id); err != camerasecrets.ErrNotFound {
 		t.Fatal("LAN key was not isolated from the media password entry")
 	}
@@ -85,7 +118,7 @@ func TestLocalKeyProvisioningAndLANStartUseWindowsVault(t *testing.T) {
 	if err := check(id + "-other"); err == nil || !strings.Contains(err.Error(), "saved camera local key") {
 		t.Fatal("credential check accepted a different camera")
 	}
-	if strings.Contains(output.String(), key) || strings.Contains(output.String(), password) {
+	if strings.Contains(output.String(), key) || strings.Contains(output.String(), password) || strings.Contains(output.String(), importedKey) {
 		t.Fatal("credential check or provisioning exposed a secret")
 	}
 }

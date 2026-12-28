@@ -47,6 +47,14 @@ During setup, you can save `-CameraMacAddress` in place of `-CameraIP`. The came
 
 To save a corrected IP or switch to the camera's known MAC address, repeat the camera setup command with the new address and add `-UseSavedCredentials`. Use the same device ID, account UID and P2P skill. Setup checks both entries in Windows Credential Manager before saving the new profile, so you can keep the existing keys without entering them again.
 
+If you already have authorized Tuya cloud access to this specific camera, you
+can pipe a successful device-information response into the bridge's
+`rtsp save-camera-local-key --device-id <id> --device-info-stdin` command.
+It checks the returned ID and stores the LAN key in Windows Credential
+Manager. This method still requires a separately obtained camera media password
+and the correct LAN address, account UID and P2P skill. Tuya cloud access
+to an existing Monai-paired camera has yet to be verified. [Tuya device-information API](https://developer.tuya.com/en/docs/cloud/d00d20c097?id=Kag2xtiyewd3r)
+
 To troubleshoot individual components, start each service in a separate PowerShell session.
 
 ```powershell

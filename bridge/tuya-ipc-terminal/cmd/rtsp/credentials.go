@@ -7,8 +7,10 @@
 package rtsp
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -35,17 +37,25 @@ func newSaveCameraLocalKeyCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "save-camera-local-key", Short: "Save a camera local key to this Windows user's credential store"}
 	cmd.Flags().String("device-id", "", "camera identifier")
 	cmd.Flags().String("local-key-env", "", "read the key from this environment variable instead of prompting")
+	cmd.Flags().Bool("device-info-stdin", false, "read an authorized Tuya device-information API response from stdin")
+	cmd.MarkFlagsMutuallyExclusive("device-info-stdin", "local-key-env")
 	_ = cmd.MarkFlagRequired("device-id")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		deviceID, _ := cmd.Flags().GetString("device-id")
 		name, _ := cmd.Flags().GetString("local-key-env")
-		key := os.Getenv(name)
-		if name == "" {
-			var err error
+		importDeviceInfo, _ := cmd.Flags().GetBool("device-info-stdin")
+		var key string
+		var err error
+		switch {
+		case importDeviceInfo:
+			key, err = localKeyFromDeviceInfo(cmd.InOrStdin(), deviceID)
+		case name != "":
+			key = os.Getenv(name)
+		default:
 			key, err = readCameraSecret(cmd, "Camera local key")
-			if err != nil {
-				return err
-			}
+		}
+		if err != nil {
+			return err
 		}
 		if err := camerasecrets.SaveLocalKey(deviceID, key); err != nil {
 			return err
@@ -54,6 +64,32 @@ func newSaveCameraLocalKeyCmd() *cobra.Command {
 		return nil
 	}
 	return cmd
+}
+
+func localKeyFromDeviceInfo(input io.Reader, deviceID string) (string, error) {
+	const maxResponseBytes = 64 << 10
+	data, err := io.ReadAll(io.LimitReader(input, maxResponseBytes+1))
+	defer clear(data)
+	if err != nil || len(data) > maxResponseBytes {
+		return "", errors.New("unable to read the Tuya device-information response")
+	}
+	var response struct {
+		Success bool `json:"success"`
+		Result  struct {
+			ID       string `json:"id"`
+			LocalKey string `json:"local_key"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(data, &response) != nil || !response.Success {
+		return "", errors.New("expected a successful Tuya device-information response")
+	}
+	if deviceID == "" || response.Result.ID != deviceID {
+		return "", errors.New("the Tuya response does not identify the selected camera")
+	}
+	if err := camerasecrets.ValidateLocalKey(response.Result.LocalKey); err != nil {
+		return "", err
+	}
+	return response.Result.LocalKey, nil
 }
 
 func resolveCameraLocalKey(deviceID, envName string, lookup func(string) (string, error)) (string, error) {
