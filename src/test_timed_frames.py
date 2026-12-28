@@ -21,7 +21,7 @@ class TimedFrames(unittest.TestCase):
             return b'[Parsed_showinfo_1 @ 1] User Data=' + data.hex().encode() + b'\n'
 
         green = entry(b'0,3:1100,700;7200,8100\0')
-        other = entry(b'3,4:500,30;400,800;100,400\0')
+        other = entry(b'7,4:500,30;400,800;100,400\0')
         unknown = entry(b'1,8:100,30;500,800\0')
         tracker = Timeline()
         # The first keyframe can carry a backlog from undecodable frames.

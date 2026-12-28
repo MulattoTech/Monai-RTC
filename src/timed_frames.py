@@ -5,7 +5,9 @@ import threading
 import time
 
 
-DETECTION = re.compile(rb'(0,3|3,4):(\d{1,5},\d{1,5}(?:;\d{1,5},\d{1,5}){1,15})')
+# The paired Android renderer selects blue from palette index 4, independent
+# of the first field. Only the observed 0,3 record qualifies as a baby target.
+DETECTION = re.compile(rb'(0,3|\d{1,5},4):(\d{1,5},\d{1,5}(?:;\d{1,5},\d{1,5}){1,15})')
 FRAME = re.compile(rb'\bn:\s*(\d{1,12})\s+pts:\s*(-?\d{1,15})\s')
 USER_DATA = re.compile(rb'User Data=([a-fA-F0-9]{2,2048})\s*$')
 
@@ -21,11 +23,8 @@ def camera_detections(data):
             continue
         label, coordinates = match.groups()
         points = [list(map(int, point.split(b','))) for point in coordinates.split(b';')]
-        if len(points) == 2:
-            (left, top), (right, bottom) = points
-        else:
-            xs, ys = zip(*points)
-            left, top, right, bottom = min(xs), min(ys), max(xs), max(ys)
+        xs, ys = zip(*points)
+        left, top, right, bottom = min(xs), min(ys), max(xs), max(ys)
         if not (0 <= left < right <= 10000 and 0 <= top < bottom <= 10000):
             continue
         outline = [left, top, right, bottom]

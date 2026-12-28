@@ -227,7 +227,7 @@ class Access:
 
 
 def parse_detections(nal):
-    """Return only the observed camera format. Ignore other palette indices."""
+    """Return the observed baby record and vendor blue outlines from HEVC SEI."""
     if len(nal) < 3 or nal[0] >> 1 & 63 != 39:
         return [], []
     payload = nal[2:].replace(b'\x00\x00\x03', b'\x00\x00')
@@ -296,7 +296,7 @@ class Metadata:
             seen, rectangles = self.frame
             age = now - seen
             if not seen or age >= MAX_AGE:
-                return {'online': False, 'boxes': [], 'ttl': 0}
+                return {'online': False, 'boxes': [], 'people': [], 'ttl': 0}
             boxes, people = rectangles
             return {'online': True, 'boxes': boxes, 'people': people, 'ttl': int((MAX_AGE - age) * 1000)}
 

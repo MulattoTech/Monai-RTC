@@ -313,7 +313,7 @@ class PortalTests(unittest.TestCase):
         second = user_data(b'0,3:400,650;7200,8900')
         self.assertEqual(parse_boxes(header + green + second + b'\x80'),
                          [[120, 350, 7000, 6900], [400, 650, 7200, 8900]])
-        for payload in (b'', b'1,3:120,350;7000,6900', b'0,3:400,350;200,500',
+        for payload in (b'', b'1,3:120,350;7000,6900', b'0,3:400,350;400,500',
                         b'0,3:400,350;7500,10001', b'0,3:400,350;7500,'):
             self.assertEqual(parse_boxes(header + user_data(payload) + b'\x80'), [])
         self.assertEqual(parse_boxes(header + green[:-3] + b'\x80'), [])
@@ -325,11 +325,13 @@ class PortalTests(unittest.TestCase):
             return parse_detections(header + user_data(data) + b'\x80')
         first = b'0,3:150,245;3150,4088'
         second = b'3,4:3300,200;8050,7850'
+        alternate_blue = b'7,4:80,120;560,720'
         self.assertEqual(decode(first + b'|' + second), ([[150,245,3150,4088]], [[3300,200,8050,7850]]))
-        self.assertEqual(decode(second + b'|' + second)[0], [])
-        self.assertEqual(len(decode(second + b'|' + second)[1]), 2)
+        self.assertEqual(decode(second + b'|' + alternate_blue), ([], [[3300,200,8050,7850], [80,120,560,720]]))
+        self.assertEqual(decode(first + b'|7,3:80,120;560,720'), ([[150,245,3150,4088]], []))
         self.assertEqual(decode(first + b'|3,9:0,1;2,3'), ([[150,245,3150,4088]], []))
-        self.assertEqual(decode(b'3,4:1,4;0,10000'), ([], []))
+        self.assertEqual(decode(b'7,4:8050,7850;3300,200'), ([], [[3300,200,8050,7850]]))
+        self.assertEqual(decode(b'3,4:1,4;1,10000'), ([], []))
         self.assertEqual(decode(b'3,4:1,4;10,10001'), ([], []))
         self.assertEqual(decode(b''), ([], []))
         self.assertEqual(decode(b'0,3:400,200;300,500;100,400'),
@@ -351,11 +353,12 @@ class PortalTests(unittest.TestCase):
     def test_expiry(self):
         state = Metadata('unused')
         state.stopping.set()
-        state.frame = (100, ([[400, 350, 7500, 8000]], []))
+        state.frame = (100, ([[400, 350, 7500, 8000]], [[800, 450, 8200, 8600]]))
         with patch('web_portal.time.monotonic', return_value=100.1):
             self.assertTrue(state.read()['boxes'])
+            self.assertTrue(state.read()['people'])
         with patch('web_portal.time.monotonic', return_value=100.5):
-            self.assertEqual(state.read()['boxes'], [])
+            self.assertEqual(state.read(), {'online': False, 'boxes': [], 'people': [], 'ttl': 0})
 
 
 if __name__ == '__main__':
