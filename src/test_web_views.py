@@ -535,6 +535,17 @@ class WebViews(unittest.TestCase):
                     page.get_by_text('Camera acknowledged movement and stop.').wait_for()
                     self.assertEqual(moves, ['left', 'left'])
 
+                    left.focus()
+                    page.keyboard.down('Enter')
+                    page.get_by_text('Camera acknowledged movement and stop.').wait_for()
+                    self.assertEqual(moves, ['left', 'left', 'left'])
+                    # Exercise repeat even on browsers that drop focus during a disabled state.
+                    left.focus()
+                    page.keyboard.down('Enter')
+                    page.keyboard.up('Enter')
+                    page.wait_for_timeout(250)
+                    self.assertEqual(moves, ['left', 'left', 'left'])
+
                     left.hover()
                     page.mouse.down()
                     page.wait_for_timeout(410)

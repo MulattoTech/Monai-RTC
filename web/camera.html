@@ -1077,6 +1077,9 @@ body.player-expanded{overflow:hidden}
         if (held && (event?.pointerId === undefined || event.pointerId === held.pointerId)) held = null;
       }
 
+      pad.addEventListener('keydown', event => {
+        if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+      });
       pad.addEventListener('pointerdown', event => {
         const button = event.target.closest('button[data-action]');
         if (!button || !event.isPrimary || event.button !== 0 || button.disabled || controlling) return;
