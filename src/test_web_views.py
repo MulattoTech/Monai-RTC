@@ -1665,6 +1665,61 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_muted_live_recording_keeps_audio_and_survives_track_changes(self):
+        try:
+            ffmpeg = find_media_tool('ffmpeg')
+        except FileNotFoundError:
+            self.skipTest('Requires ffmpeg to verify downloaded audio')
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page()
+                    page.set_default_timeout(6000)
+                    page.add_init_script("""(() => {
+                        document.addEventListener('click', event => {
+                            if (event.target.id !== 'record-btn' || window.testAudio) return;
+                            const audio = new AudioContext();
+                            const destination = audio.createMediaStreamDestination();
+                            const extra = audio.createMediaStreamDestination();
+                            const oscillator = audio.createOscillator();
+                            oscillator.connect(destination);
+                            oscillator.start();
+                            const player = document.querySelector('#camera-video');
+                            const stream = player.srcObject;
+                            stream.addTrack(destination.stream.getAudioTracks()[0]);
+                            window.testAudio = {audio, destination, extra, oscillator, stream};
+                        }, {capture:true});
+                    })();""")
+                    serve_ready_camera(page)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.5")
+                    self.assertTrue(page.locator('#camera-video').evaluate('(video) => video.muted'))
+                    page.get_by_role('button', name='Record', exact=True).click()
+                    stop = page.get_by_role('button', name='Stop recording')
+                    stop.wait_for()
+                    page.wait_for_timeout(600)
+                    page.evaluate('testAudio.stream.addTrack(testAudio.extra.stream.getAudioTracks()[0])')
+                    page.wait_for_timeout(850)
+                    stop.click()
+                    save = page.get_by_role('link', name='Save clip')
+                    with page.expect_download() as pending:
+                        save.click()
+                    path = pending.value.path()
+                    decoded = subprocess.run([
+                        ffmpeg, '-hide_banner', '-nostdin', '-i', str(path), '-vn',
+                        '-af', 'volumedetect', '-f', 'null', '-'
+                    ], capture_output=True, text=True, check=True, timeout=15)
+                    line = next(line for line in decoded.stderr.splitlines() if 'mean_volume:' in line)
+                    self.assertGreater(float(line.split('mean_volume:', 1)[1].split()[0]), -20)
+                    page.wait_for_function("Number.isFinite(document.querySelector('#clip').duration)")
+                    duration = page.locator('#clip').evaluate('(video) => video.duration')
+                    self.assertGreater(duration, 1)
+                    self.assertEqual(page.evaluate('testAudio.stream.getVideoTracks()[0].readyState'), 'live')
+            finally:
+                server.shutdown()
+
     def test_clip_export_can_cancel_and_retry_without_browser_recording(self):
         try:
             ffmpeg = find_media_tool('ffmpeg')

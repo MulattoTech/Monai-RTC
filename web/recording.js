@@ -139,7 +139,8 @@
       try { source = video.captureStream(); } catch {}
     }
     const captured = video.srcObject ? null : source;
-    if (!source?.active || !source.getVideoTracks().length) {
+    const tracks = source?.getTracks().filter(track => track.readyState === 'live') ?? [];
+    if (!tracks.some(track => track.kind === 'video')) {
       captured?.getTracks().forEach(track => track.stop());
       notice.textContent = 'Wait for live video before recording.';
       return;
@@ -148,7 +149,9 @@
     let failed = false;
     stopNote = '';
     try {
-      recorder = new MediaRecorder(source);
+      // MediaRecorder stops with an error if tracks are added to or removed
+      // from its input. Keep the current tracks without changing the player.
+      recorder = new MediaRecorder(new MediaStream(tracks));
       recorder.ondataavailable = event => {
         if (event.data.size) chunks.push(event.data);
       };
@@ -178,7 +181,7 @@
     }
     quality.disabled = true;
     button.textContent = 'Stop recording';
-    notice.textContent = source.getAudioTracks().length
+    notice.textContent = tracks.some(track => track.kind === 'audio')
       ? 'Recording video and camera audio locally · 5 min limit'
       : 'Recording silent video locally · 5 min limit';
     limit = setTimeout(stop, 300000);
