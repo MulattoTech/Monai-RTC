@@ -32,7 +32,7 @@
 
   // The raw HTML media element remains the fallback for engines that cannot
   // append the timed MP4. Both paths use the same server presentation clock.
-  window.MonaiBufferedPlayback = function (video, url, onFailure, onPlayBlocked) {
+  window.MonaiBufferedPlayback = function (video, url, onFailure, onPlayBlocked, onAudioTrack) {
     const controller = new AbortController();
     const {signal} = controller;
     const source = new MediaBuffer();
@@ -125,6 +125,7 @@
 
         await update(() => buffer.appendBuffer(initial));
         initial = null;
+        if (!signal.aborted) onAudioTrack?.(codec.includes('mp4a'));
         video.play().catch(error => {
           if (signal.aborted || error.name !== 'NotAllowedError') return;
           awaitingGesture = true;

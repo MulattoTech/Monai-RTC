@@ -212,6 +212,7 @@ body.player-expanded{overflow:hidden}
           </span>
         </label>
         <p id="device-volume-tip" role="status" hidden>Use your device volume controls.</p>
+        <p id="audio-track-status" role="status" hidden>No audio track in this stream.</p>
         <label class="line">Playback quality<select id="quality" aria-label="Stream quality">
           <option value="MonaiBabyCameraBrowser">Full resolution</option>
           <option value="MonaiBabyCamera480">Up to 480p</option>
@@ -1663,6 +1664,22 @@ body.player-expanded{overflow:hidden}
 
     const listenLevel = document.querySelector('#listen-level');
     const listenValue = document.querySelector('#listen-level-value');
+    const audioTrackStatus = document.querySelector('#audio-track-status');
+    function setAudioTrackPresence(present) {
+      audioTrackStatus.hidden = present !== false;
+    }
+    function readMediaAudioTracks() {
+      if (video.srcObject) {
+        setAudioTrackPresence(video.srcObject.getAudioTracks().some(track => track.readyState === 'live'));
+      } else if (video.audioTracks) {
+        setAudioTrackPresence(video.audioTracks.length > 0);
+      }
+    }
+    video.addEventListener('loadedmetadata', readMediaAudioTracks);
+    video.addEventListener('monai-reset', () => setAudioTrackPresence(null));
+    for (const name of ['addtrack', 'removetrack']) {
+      video.audioTracks?.addEventListener(name, readMediaAudioTracks);
+    }
     function useDeviceVolume() {
       document.querySelector('#listen-level-row').hidden = true;
       document.querySelector('#device-volume-tip').hidden = false;
@@ -2062,6 +2079,8 @@ body.player-expanded{overflow:hidden}
             reloadStream(true, 'Reconnecting with compatible playback…');
           }, () => {
             if (current === generation && !leaving) setStatus('PAUSED', 'Tap play to start video.');
+          }, hasAudio => {
+            if (current === generation && !leaving) setAudioTrackPresence(hasAudio);
           });
           return;
         }
@@ -2107,6 +2126,11 @@ body.player-expanded{overflow:hidden}
             rtcPlayout = {receiver:event.receiver, highSamples:0};
           }
           video.srcObject = event.streams[0] || new MediaStream([event.track]);
+          const stream = video.srcObject;
+          readMediaAudioTracks();
+          event.track?.addEventListener('ended', () => {
+            if (current === generation && stream === video.srcObject) readMediaAudioTracks();
+          }, {once:true});
           refreshPlaybackButton();
           video.play().catch(error => {
             if (current === generation) setStatus('PAUSED', 'Tap play to start video');

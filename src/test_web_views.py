@@ -620,6 +620,7 @@ class WebViews(unittest.TestCase):
                     page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
                     page.wait_for_function("document.querySelector('#camera-video').currentTime > 0.2", timeout=5000)
                     page.get_by_text('Use your device volume controls.').wait_for(timeout=3000)
+                    page.get_by_text('No audio track in this stream.', exact=True).wait_for(timeout=3000)
                     self.assertTrue(page.locator('#listen-level-row').is_hidden())
                     self.assertTrue(page.evaluate("document.querySelector('#camera-video').muted"))
                     page.get_by_role('button', name='Unmute', exact=True).click()
@@ -1366,12 +1367,16 @@ class WebViews(unittest.TestCase):
             ffmpeg = find_media_tool('ffmpeg')
         except FileNotFoundError:
             self.skipTest('Requires FFmpeg')
-        video = subprocess.check_output([
-            ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=15',
-            '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
-            '-movflags', 'empty_moov+default_base_moof+frag_keyframe',
-            '-frag_duration', '250000', '-f', 'mp4', 'pipe:1',
-        ], timeout=10)
+        def media(*audio_input):
+            return subprocess.check_output([
+                ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=15', *audio_input,
+                '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+                '-movflags', 'empty_moov+default_base_moof+frag_keyframe',
+                '-frag_duration', '250000', '-f', 'mp4', 'pipe:1',
+            ], timeout=10)
+
+        video = media()
+        video_with_audio = media('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono')
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
             server.lan_network = ipaddress.IPv4Network('127.0.0.0/8')
@@ -1382,7 +1387,7 @@ class WebViews(unittest.TestCase):
                     page = browser.new_page()
                     page.set_default_timeout(6000)
                     ready, drift, requests = False, False, []
-                    fail_mse = fail_metadata = False
+                    fail_mse = fail_metadata = audio_present = False
                     page.add_init_script("""(() => {
                       Object.defineProperty(document, 'pictureInPictureEnabled', {value:false});
                       const video = HTMLVideoElement.prototype;
@@ -1414,7 +1419,7 @@ class WebViews(unittest.TestCase):
                         if fail_mse and route.request.resource_type == 'fetch':
                             route.fulfill(body=b'invalid init', content_type='video/mp4')
                         else:
-                            route.fulfill(body=video, content_type='video/mp4')
+                            route.fulfill(body=video_with_audio if audio_present else video, content_type='video/mp4')
 
                     page.route('**/live/**', stream)
                     page.goto(f'http://127.0.0.1:{server.server_port}/')
@@ -1424,6 +1429,8 @@ class WebViews(unittest.TestCase):
                     ready = True
                     page.wait_for_function("document.querySelector('video').currentTime > 0.2")
                     self.assertTrue(page.locator('#camera-video').evaluate("video => video.src.startsWith('blob:')"))
+                    audio_status = page.get_by_text('No audio track in this stream.', exact=True)
+                    audio_status.wait_for()
                     self.assertIn('?view=', requests[0])
                     self.assertTrue(page.locator('#show-person').is_enabled())
                     baby, person = page.locator('.baby-outline'), page.locator('.person-outline')
@@ -1475,6 +1482,7 @@ class WebViews(unittest.TestCase):
                     self.assertAlmostEqual(baseline, shifted, delta=1)
                     page.locator('#show-baby').uncheck()
                     page.locator('#show-person').uncheck()
+                    audio_present = True
                     drift = True
                     view = requests[0].split('view=')[1]
                     page.wait_for_function("""old => {
@@ -1483,6 +1491,8 @@ class WebViews(unittest.TestCase):
                     }""", arg=view, timeout=8000)
                     self.assertEqual(len(requests), 2)
                     self.assertFalse(page.locator('#show-person').is_checked())
+                    self.assertFalse(audio_status.is_visible())
+                    self.assertTrue(page.locator('#camera-video').evaluate('video => video.muted'))
 
                     drift = False
                     fail_mse = True
