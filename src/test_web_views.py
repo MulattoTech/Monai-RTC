@@ -776,7 +776,7 @@ class WebViews(unittest.TestCase):
             self.skipTest('Requires FFmpeg')
         video = subprocess.check_output([
             ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=15',
-            '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+            '-t', '10', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
             '-movflags', 'empty_moov+default_base_moof+frag_keyframe',
             '-frag_duration', '250000', '-f', 'mp4', 'pipe:1',
         ], timeout=10)
@@ -790,7 +790,7 @@ class WebViews(unittest.TestCase):
                     page = browser.new_page()
                     page.set_default_timeout(6000)
                     ready, drift, requests = False, False, []
-                    fail_mse = False
+                    fail_mse = fail_metadata = False
                     page.add_init_script("""(() => {
                       Object.defineProperty(document, 'pictureInPictureEnabled', {value:false});
                       const video = HTMLVideoElement.prototype;
@@ -805,9 +805,14 @@ class WebViews(unittest.TestCase):
                     page.route('**/api/stream-state', lambda route: route.fulfill(json={'ready': ready}))
 
                     def detections(route):
+                        if fail_metadata:
+                            route.fulfill(status=503)
+                            return
                         position = int(route.request.url.rsplit('=', 1)[1])
                         gap = 20000 if drift and len(requests) == 1 else 1500
-                        route.fulfill(json={'frames': [], 'latest': position + gap})
+                        frames = [[moment, [[1000, 2000, 3000, 5000]], [[6000, 2000, 8000, 8000]]]
+                                  for frame in range(150) if position - 200 <= (moment := round(frame * 1000 / 15)) <= position + 2000]
+                        route.fulfill(json={'frames': frames, 'latest': position + gap})
 
                     page.route('**/api/frames/**', detections)
 
@@ -828,6 +833,18 @@ class WebViews(unittest.TestCase):
                     self.assertTrue(page.locator('#camera-video').evaluate("video => video.src.startsWith('blob:')"))
                     self.assertIn('?view=', requests[0])
                     self.assertTrue(page.locator('#show-person').is_enabled())
+                    baby, person = page.locator('.baby-outline'), page.locator('.person-outline')
+                    baby.wait_for()
+                    person.wait_for()
+                    with page.expect_response(lambda response: '/api/frames/' in response.url and response.status == 503):
+                        fail_metadata = True
+                    page.wait_for_timeout(100)
+                    self.assertEqual((baby.count(), person.count()), (1, 1))
+                    baby.wait_for(state='detached', timeout=1700)
+                    self.assertEqual(person.count(), 0)
+                    fail_metadata = False
+                    baby.wait_for()
+                    person.wait_for()
                     page.get_by_role('button', name='Float video').click()
                     self.assertTrue(page.get_by_role('button', name='Return video').is_visible())
                     stayed_floating = page.evaluate("""() => {

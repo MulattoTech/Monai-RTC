@@ -204,10 +204,15 @@
       }
     } catch {
       if (active !== sequence) return;
-      frames = [];
       behindSince = null;
-      clear();
-      availability(false);
+      if (view) {
+        // A failed poll cannot invalidate an already received match. The same
+        // frame and freshness checks still apply until the next poll succeeds.
+        showTimedFrame();
+      } else {
+        clear();
+        availability(false);
+      }
       delay = 500;
     } finally {
       clearTimeout(timeout);
