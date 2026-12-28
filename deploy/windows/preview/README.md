@@ -1,6 +1,17 @@
 # Monai-RTC Windows preview
 
-This preview includes a prebuilt Windows x64 bridge and the web viewer. Start each PowerShell session from the extracted folder. On Windows 10 or 11, run setup once with an Internet connection and enough space for the tools and temporary downloads.
+This preview includes a prebuilt Windows x64 bridge and the web viewer. Before extracting a downloaded preview, save the ZIP and its matching `.zip.sha256` file from the same distribution. In PowerShell, change the filename below to match the ZIP you downloaded.
+
+```powershell
+$archive = '.\Monai-RTC-preview.zip'
+$expected = (Get-Content -LiteralPath "$archive.sha256" -Raw).Trim()
+$actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or $actual -ne $expected) {
+    throw 'The Monai-RTC ZIP checksum does not match. Download both files again.'
+}
+```
+
+Extract the verified archive to a fresh folder. Start each PowerShell session from that folder. On Windows 10 or 11, run setup once with an Internet connection and enough space for the tools and temporary downloads.
 
 ```powershell
 .\setup_runtime.ps1

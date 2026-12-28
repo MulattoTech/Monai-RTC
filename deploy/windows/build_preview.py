@@ -1,6 +1,7 @@
 """Build a local Windows x64 preview without packaging the development checkout."""
 
 import argparse
+import hashlib
 import os
 import subprocess
 from pathlib import Path
@@ -31,6 +32,9 @@ def main():
     args = parser.parse_args()
     if args.output.suffix.lower() != '.zip' or args.output.exists():
         parser.error('Choose a new .zip output path.')
+    checksum = args.output.with_suffix(args.output.suffix + '.sha256')
+    if checksum.exists():
+        parser.error('Choose an output path without an existing .zip.sha256 file.')
     with TemporaryDirectory(prefix='monai-preview-build-') as staging:
         binary = Path(staging) / 'tuya-ipc-terminal.exe'
         launcher = Path(staging) / 'monai-preview.exe'
@@ -45,6 +49,10 @@ def main():
                 package.write(ROOT / 'deploy/windows/preview' / name, name)
             package.write(binary, (BRIDGE / binary.name).as_posix())
             package.write(launcher, launcher.name)
+    with args.output.open('rb') as archive:
+        digest = hashlib.file_digest(archive, 'sha256').hexdigest()
+    with checksum.open('x', encoding='ascii') as output:
+        output.write(digest + '\n')
 
 
 if __name__ == '__main__':

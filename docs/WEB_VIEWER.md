@@ -11,7 +11,7 @@ Open [the player](http://127.0.0.1:8765/camera.html). Ctrl+C stops this viewer.
 The viewer uses the existing loopback RTSP server on 8554 and WebRTC server on 9889.
 The default process rejects forwarded requests. Never publish this port, the raw MediaMTX services, or the desktop control endpoint.
 
-To build a local Windows x64 preview archive, run `python deploy/windows/build_preview.py Monai-RTC-preview.zip` from the repository with Go available. The archive includes a prebuilt bridge, the browser viewer and loopback setup instructions. Run `setup_runtime.ps1` from the extracted preview to download its pinned runtime tools. Use the preview README for setup with your paired camera.
+To build a local Windows x64 preview archive, run `python deploy/windows/build_preview.py Monai-RTC-preview.zip` from the repository with Python 3.11 or later and Go available. The build produces both the ZIP and its `.zip.sha256` checksum file. Keep them together for distribution. The archive includes a prebuilt bridge, the browser viewer and loopback setup instructions. Follow the preview README to verify the ZIP before extracting it, download the pinned runtime tools and set up the paired camera.
 
 For synchronized buffered playback on a PC without AMD AMF, use an FFmpeg build with `libx264` and start the viewer with `./start_viewer.ps1 -TimedEncoder libx264` (or pass `--timed-encoder libx264` to `src/web_portal.py`). Choose **Buffered HTTP** under **Connection** if that selector is visible. The CPU encoder preserves frame timestamps for detection overlays. Select 480p on hosts that cannot keep up at full resolution.
 
