@@ -928,12 +928,12 @@ body.player-expanded{overflow:hidden}
         month:'short', day:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit'
       });
       let calendarRead = null;
-      let cardChecking = false, cardUnavailable = false;
+      let calendarCameraOffline = false, cardChecking = false, cardUnavailable = false;
       const calendarTimeoutMessage = 'The camera did not reply in time. Try again.';
       function calendarBusy(busy) {
         monthInput.disabled = busy;
         cancelRead.hidden = !busy;
-        const readsBlocked = busy || cardChecking || cardUnavailable;
+        const readsBlocked = busy || calendarCameraOffline || cardChecking || cardUnavailable;
         monthButton.disabled = readsBlocked || !monthInput.checkValidity() || monthInput.value.startsWith('0000');
         previousMonth.disabled = monthButton.disabled || monthInput.value === '0001-01';
         nextMonth.disabled = monthButton.disabled || monthInput.value === '9999-12';
@@ -959,6 +959,15 @@ body.player-expanded{overflow:hidden}
       }
       cancelRead.addEventListener('click', () => stopCalendarRead('Stopped waiting for the camera reply.'));
       window.addEventListener('pagehide', () => stopCalendarRead('Stopped waiting for the camera reply.'));
+      video.addEventListener('monai-camera-available', event => {
+        calendarCameraOffline = !event.detail;
+        if (calendarCameraOffline) {
+          stopCalendarRead('Stopped waiting for the camera reply.');
+          clearCalendar();
+        }
+        monthStatus.textContent = calendarCameraOffline ? 'Waiting for the camera to reconnect.' : '';
+        calendarBusy(Boolean(calendarRead));
+      });
       video.addEventListener('monai-card-state', event => {
         const {checking, state, label} = event.detail;
         cardChecking = Boolean(checking);
@@ -1005,7 +1014,7 @@ body.player-expanded{overflow:hidden}
         }
       }
       function readClips(day, label) {
-        if (calendarRead || cardChecking || cardUnavailable) return;
+        if (calendarRead || calendarCameraOffline || cardChecking || cardUnavailable) return;
         clipList.replaceChildren();
         readCalendar('day=' + encodeURIComponent(day), clipStatus, {
           waiting:'Reading clips for ' + label + '…',

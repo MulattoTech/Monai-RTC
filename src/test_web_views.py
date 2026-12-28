@@ -402,6 +402,8 @@ class WebViews(unittest.TestCase):
                     page = browser.new_page(locale='en-US', timezone_id='America/Los_Angeles',
                                             viewport={'width': 390, 'height': 844})
                     serve_ready_camera(page)
+                    ready = True
+                    page.route('**/api/stream-state', lambda route: route.fulfill(json={'ready': ready}))
                     page.route('**/api/settings', lambda route: route.fulfill(status=503))
                     page.route('**/api/quality', lambda route: route.fulfill(json={'requestedClarity': 4}))
                     start = int(datetime.fromisoformat('2026-02-02T07:59:00+00:00').timestamp())
@@ -436,6 +438,46 @@ class WebViews(unittest.TestCase):
                     self.assertIn('Feb 1', clip.text_content())
                     self.assertIn('Feb 2', clip.text_content())
                     self.assertIn('America/Los_Angeles', page.locator('#recording-clips-status').text_content())
+
+                    ready = False
+                    page.evaluate('reloadStream()')
+                    page.get_by_text('The bridge is waiting for the camera.', exact=False).wait_for()
+                    self.assertEqual(page.locator('#recording-dates li, #recording-clips li').count(), 0)
+                    self.assertTrue(page.get_by_role('button', name='Read dates').is_disabled())
+                    self.assertTrue(page.get_by_role('button', name='Next month').is_disabled())
+                    self.assertEqual(month.input_value(), '2026-02')
+
+                    ready = True
+                    page.evaluate('reloadStream()')
+                    page.get_by_role('button', name='Read dates').click()
+                    page.evaluate("""() => {
+                      const fetchResponse = window.fetch;
+                      window.fetch = async (url, options) => {
+                        const response = await fetchResponse(url, options);
+                        if (!String(url).startsWith('/api/recordings?day=')) return response;
+                        const clips = await response.json();
+                        return {ok: response.ok, status: response.status, json: () => new Promise(resolve => {
+                          window.finishOldDay = () => {
+                            window.fetch = fetchResponse;
+                            resolve(clips);
+                          };
+                        })};
+                      };
+                    }""")
+                    date.click()
+                    page.wait_for_function("typeof window.finishOldDay === 'function'")
+                    ready = False
+                    page.evaluate('reloadStream()')
+                    self.assertTrue(page.get_by_role('button', name='Cancel read').is_hidden())
+                    ready = True
+                    page.evaluate("""async () => {
+                      await reloadStream();
+                      window.finishOldDay();
+                    }""")
+                    self.assertEqual(clip.count(), 0)
+                    page.get_by_role('button', name='Read dates').click()
+                    date.click()
+                    clip.wait_for()
                     timed_out = True
                     date.click()
                     page.get_by_text('The camera did not reply in time. Try again.', exact=True).wait_for()
@@ -776,7 +818,7 @@ class WebViews(unittest.TestCase):
             self.skipTest('Requires FFmpeg')
         video = subprocess.check_output([
             ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=15',
-            '-t', '10', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+            '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
             '-movflags', 'empty_moov+default_base_moof+frag_keyframe',
             '-frag_duration', '250000', '-f', 'mp4', 'pipe:1',
         ], timeout=10)
@@ -810,8 +852,9 @@ class WebViews(unittest.TestCase):
                             return
                         position = int(route.request.url.rsplit('=', 1)[1])
                         gap = 20000 if drift and len(requests) == 1 else 1500
+                        moments = (round(frame * 1000 / 15) for frame in range(90))
                         frames = [[moment, [[1000, 2000, 3000, 5000]], [[6000, 2000, 8000, 8000]]]
-                                  for frame in range(150) if position - 200 <= (moment := round(frame * 1000 / 15)) <= position + 2000]
+                                  for moment in moments if position - 200 <= moment <= position + 2000]
                         route.fulfill(json={'frames': frames, 'latest': position + gap})
 
                     page.route('**/api/frames/**', detections)
