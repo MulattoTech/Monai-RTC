@@ -445,9 +445,8 @@ body.player-expanded{overflow:hidden}
         return;
       }
       const [x, y, right, bottom] = target;
-      const scale = Math.min(plane.clientWidth / video.videoWidth, plane.clientHeight / video.videoHeight);
-      frameView(2, (1 - (x + right) / 10000) * video.videoWidth * scale,
-                   (1 - (y + bottom) / 10000) * video.videoHeight * scale);
+      // Retain the target in video coordinates when the current layout clamps the crop.
+      frameView(2, 1 - (x + right) / 10000, 1 - (y + bottom) / 10000, 'video');
       setFollowStatus('Following the detected baby');
     });
     const tabs = document.querySelectorAll('[data-panel]');

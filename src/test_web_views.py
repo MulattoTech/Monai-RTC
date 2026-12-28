@@ -2349,6 +2349,38 @@ class WebViews(unittest.TestCase):
                 self.assertIsNone(page.evaluate("localStorage.getItem('monai-delivery')"))
                 zoom = "document.querySelector('#zoom-btn').innerText"
                 page.wait_for_function(zoom + ".includes('2×')")
+                offsets = page.evaluate("""async () => {
+                  const player = document.querySelector('#camera-video');
+                  const plane = player.parentElement;
+                  const wrapper = plane.parentElement;
+                  const paint = () => new Promise(resolve => {
+                    requestAnimationFrame(() => requestAnimationFrame(resolve));
+                  });
+                  // Hold one presented detection while the viewport changes shape.
+                  const target = new CustomEvent('monai-boxes', {detail:[[4000, 7500, 6000, 9500]]});
+                  const hold = event => {
+                    if (event !== target) event.stopImmediatePropagation();
+                  };
+                  const offset = () => new DOMMatrix(plane.style.transform).f;
+                  player.addEventListener('monai-boxes', hold, true);
+                  try {
+                    wrapper.style.width = '360px';
+                    wrapper.style.height = '720px';
+                    await paint();
+                    player.dispatchEvent(target);
+                    const portrait = offset();
+                    wrapper.style.width = '';
+                    wrapper.style.height = '';
+                    await paint();
+                    return [portrait, offset(), -plane.clientHeight / 2];
+                  } finally {
+                    wrapper.style.width = '';
+                    wrapper.style.height = '';
+                    player.removeEventListener('monai-boxes', hold, true);
+                  }
+                }""")
+                self.assertAlmostEqual(offsets[0], 0, delta=1)
+                self.assertAlmostEqual(offsets[1], offsets[2], delta=1)
                 changes = page.evaluate("""() => new Promise((resolve, reject) => {
                   const player = document.querySelector('#camera-video');
                   const status = document.querySelector('#follow-status');
