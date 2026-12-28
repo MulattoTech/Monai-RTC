@@ -172,6 +172,8 @@ def filter_snapshot(payload):
     snapshot = {'at': stamp, 'values': values, 'fields': fields}
     if data.get('trackingConfirmation') is True:
         snapshot['trackingConfirmation'] = True
+    if data.get('connected') is True and data.get('calibrationAvailable') is True:
+        snapshot['calibrationAvailable'] = True
     return snapshot
 
 
@@ -598,7 +600,7 @@ class Portal(BaseHTTPRequestHandler):
                 return self.send_error(400)
             return self.forward_settings(action)
         directions = ('up', 'right', 'down', 'left')
-        if not isinstance(action, str) or action not in (*directions, '2', '4', '8'):
+        if not isinstance(action, str) or action not in (*directions, '2', '4', '8', 'calibrate'):
             self.send_error(400)
             return
         if not self.server.control_lock.acquire(blocking=False):
@@ -609,6 +611,8 @@ class Portal(BaseHTTPRequestHandler):
                 return self.send_error(403)
             if action in directions:
                 path, payload, accepted = '/nudge', {'direction': action}, 204
+            elif action == 'calibrate':
+                path, payload, accepted = '/calibrate', {'confirmed': True}, 202
             else:
                 path, payload, accepted = '/quality', {'clarity': int(action)}, 202
             conn = http.client.HTTPConnection('127.0.0.1', 10001, timeout=8)

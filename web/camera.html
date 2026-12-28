@@ -230,6 +230,7 @@ body.player-expanded{overflow:hidden}
           <p>Tap for one short step. Hold for several steps.</p>
           <p id="reported-position" role="status"></p>
           <button class="btn" type="button" id="read-position">Read camera position</button>
+          <button class="btn" type="button" data-action="calibrate" hidden>Calibrate camera</button>
           <h3>Camera resolution</h3>
           <div class="row"><button data-action="2">480p</button><button data-action="4">1080p</button><button data-action="8">4K</button></div>
           <p id="requested-quality" role="status">Reading camera resolution…</p>
@@ -1055,14 +1056,18 @@ body.player-expanded{overflow:hidden}
       const requestedQuality = document.querySelector('#requested-quality');
       const position = document.querySelector('#reported-position');
       const positionButton = document.querySelector('#read-position');
+      const calibration = controls.querySelector('[data-action="calibrate"]');
       const pad = controls.querySelector('.pad');
       const controlTimeout = 12000;
       let held = null;
       let controlling = false;
+      let positionRevision = 0;
 
       async function readCameraPosition() {
         if (positionButton.disabled) return;
+        const revision = positionRevision;
         positionButton.disabled = true;
+        calibration.hidden = true;
         position.textContent = 'Reading camera position…';
         try {
           const reply = await fetch('/api/settings', {
@@ -1070,7 +1075,9 @@ body.player-expanded{overflow:hidden}
             body:'{}', cache:'no-store', signal:AbortSignal.timeout(controlTimeout)
           });
           if (!reply.ok || reply.status === 204) throw new Error();
-          const {values} = await reply.json();
+          const {values, calibrationAvailable} = await reply.json();
+          if (revision !== positionRevision) return;
+          calibration.hidden = calibrationAvailable !== true;
           if (!Number.isFinite(values.cameraPan) || !Number.isFinite(values.cameraTilt)) {
             position.textContent = 'The camera did not report its position.';
           } else {
@@ -1079,12 +1086,23 @@ body.player-expanded{overflow:hidden}
               ' · Tilt ' + format.format(values.cameraTilt);
           }
         } catch {
-          position.textContent = 'Camera position unavailable. Try reading it again.';
+          if (revision === positionRevision) position.textContent = 'Camera position unavailable. Try reading it again.';
         } finally {
           positionButton.disabled = false;
         }
       }
       positionButton.addEventListener('click', readCameraPosition);
+      video.addEventListener('monai-reset', () => {
+        positionRevision++;
+        calibration.hidden = true;
+      });
+      video.addEventListener('monai-camera-available', event => {
+        positionRevision++;
+        if (!event.detail) {
+          calibration.hidden = true;
+          position.textContent = 'Camera position unavailable. Try reading it again.';
+        }
+      });
 
       let qualitySequence = 0;
 
@@ -1372,8 +1390,12 @@ body.player-expanded{overflow:hidden}
             }
             if (!response.ok) throw new Error();
             if (response.status === 202) {
-              feedback.textContent = 'Quality requested. Check the resolution after reconnect.';
-              await readCameraQuality();
+              if (action === 'calibrate') {
+                feedback.textContent = 'Camera acknowledged calibration. Check the live view for completion.';
+              } else {
+                feedback.textContent = 'Quality requested. Check the resolution after reconnect.';
+                await readCameraQuality();
+              }
               return;
             }
             if (response.status !== 204) throw new Error();
@@ -1392,6 +1414,9 @@ body.player-expanded{overflow:hidden}
       controls.addEventListener('click', event => {
         const button = event.target.closest('button[data-action]');
         if (!button || button.disabled || (pad.contains(button) && event.detail > 0)) return;
+        if (button === calibration && (controlling || !window.confirm(
+          'Calibrate the camera? The camera may move. Keep the area around it clear.'
+        ))) return;
         runControl(button.dataset.action);
       });
     }

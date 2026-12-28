@@ -152,6 +152,9 @@ The bridge sends a stop for each step.
 Use **Read camera position** to request the current pan and tilt coordinates
 when the camera reports them. After a nudge, the viewer checks the position
 again. The numbers are camera coordinates with no verified physical units.
+If calibration is available after reading the position, **Calibrate camera**
+asks before sending a command that may move the camera. Watch the live view
+for completion after the camera acknowledges the command.
 Saved views on the View tab are digital crops. Native preset commands need
 separate confirmation on this camera.
 

@@ -595,6 +595,36 @@ func TestCameraSpeakerVolumeAcceptsZeroAndRestoresPreviousLevel(t *testing.T) {
 	}
 }
 
+func TestCalibrationRequiresConfirmationAndFreshCameraPosition(t *testing.T) {
+	state := &cameraSettings{}
+	const confirm = `{"confirmed":true}`
+	if status, _ := testSettingsCall(state, "/calibrate", confirm, ""); status != 503 {
+		t.Fatal("calibration accepted without a camera session")
+	}
+	device := &fakeLiveDevice{raw: []byte(`{"dps":{"105":false,"232":"10.5,-2.5"}}`)}
+	state.bind(device)
+	for _, body := range []string{`{}`, `{"confirmed":false}`, `{"confirmed":true,"point":132}`} {
+		if status, _ := testSettingsCall(state, "/calibrate", body, ""); status != 400 {
+			t.Fatal("invalid calibration request was accepted")
+		}
+	}
+	if status, _ := testSettingsCall(state, "/calibrate", confirm, "https://foreign.invalid"); status != 403 ||
+		device.queryCount != 0 || device.writes != 0 {
+		t.Fatal("invalid calibration reached the camera")
+	}
+	device.raw = []byte(`{"dps":{"105":true,"232":"10.5,-2.5"}}`)
+	if status, _ := testSettingsCall(state, "/calibrate", confirm, ""); status != 503 || device.writes != 0 {
+		t.Fatal("calibrated with privacy enabled")
+	}
+	device.raw = []byte(`{"dps":{"105":false,"232":"10.5,-2.5"}}`)
+	if status, _ := testSettingsCall(state, "/calibrate", confirm, ""); status != 202 || device.writes != 1 {
+		t.Fatalf("confirmed calibration command did not return an acknowledgment: %d", status)
+	}
+	if points := parsePoints(device.raw); string(points["132"]) != "true" || string(points["232"]) != `"10.5,-2.5"` {
+		t.Fatal("calibration sent the wrong data point or altered stored position")
+	}
+}
+
 type blockedSettingDevice struct {
 	fakeLiveDevice
 	setStarted chan struct{}

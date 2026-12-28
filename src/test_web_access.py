@@ -233,10 +233,10 @@ class OriginTests(unittest.TestCase):
             headers = {'Host': REMOTE_HOST, 'Content-Type': 'application/json',
                        'Origin': 'https://' + REMOTE_HOST, 'X-Monai-Control': 'local'}
 
-            def send(**extra):
+            def send(action='left', **extra):
                 client = connection('127.0.0.1', server.server_port, timeout=3)
                 try:
-                    client.request('POST', '/api/control', '"left"', headers | extra)
+                    client.request('POST', '/api/control', f'"{action}"', headers | extra)
                     return client.getresponse().status
                 finally:
                     client.close()
@@ -254,6 +254,11 @@ class OriginTests(unittest.TestCase):
                     self.assertEqual(send(**auth), 204)
                     self.assertEqual(bridge.return_value.request.call_args.args[1], '/nudge')
                     self.assertNotIn('Cf-Access-Jwt-Assertion', bridge.return_value.request.call_args.args[3])
+                    self.assertEqual(send('calibrate'), 403)
+                    bridge.return_value.getresponse.return_value.status = 202
+                    self.assertEqual(send('calibrate', **auth), 202)
+                    self.assertEqual(bridge.return_value.request.call_args.args[1:3],
+                                     ('/calibrate', b'{"confirmed": true}'))
             finally:
                 server.shutdown()
 

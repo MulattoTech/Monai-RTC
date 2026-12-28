@@ -164,6 +164,10 @@ func hideUnavailableCardCapacity(values map[string]any) {
 	}
 }
 
+func calibrationAvailable(values map[string]any) bool {
+	return values["privacy"] == false && values["cameraPan"] != nil && values["cameraTilt"] != nil
+}
+
 func (s *cameraSettings) serve(w http.ResponseWriter) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -181,7 +185,7 @@ func (s *cameraSettings) serve(w http.ResponseWriter) {
 	}
 	json.NewEncoder(w).Encode(map[string]any{
 		"at": s.seen, "values": s.values, "editable": editable, "connected": s.client != nil,
-		"trackingConfirmation": true,
+		"trackingConfirmation": true, "calibrationAvailable": s.client != nil && calibrationAvailable(s.values),
 	})
 }
 
@@ -240,6 +244,27 @@ func (s *cameraSettings) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.URL.Path == "/calibrate" {
+		var request struct{ Confirmed bool }
+		if !decodeRequest(w, r, &request) || !request.Confirmed {
+			http.Error(w, "calibration confirmation required", http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 7*time.Second)
+		defer cancel()
+		points, err := s.refresh(ctx, client)
+		if err != nil || !calibrationAvailable(points.values()) {
+			http.Error(w, "camera position unavailable or privacy is on", http.StatusServiceUnavailable)
+			return
+		}
+		if err := client.SetPoints(ctx, map[string]any{"132": true}); err != nil {
+			http.Error(w, "calibration command unconfirmed", http.StatusBadGateway)
+			return
+		}
+		// The command acknowledgment does not describe the motor's completion.
+		w.WriteHeader(http.StatusAccepted)
 		return
 	}
 	var edit struct {

@@ -44,7 +44,9 @@ func controlHandler(initial int, updates chan int, settings *cameraSettings) htt
 			settings.inspect(w)
 			return
 		}
-		if r.URL.Path != "/quality" && r.URL.Path != "/settings" && r.URL.Path != "/nudge" && r.URL.Path != "/recordings" {
+		switch r.URL.Path {
+		case "/quality", "/settings", "/nudge", "/recordings", "/calibrate":
+		default:
 			http.NotFound(w, r)
 			return
 		}

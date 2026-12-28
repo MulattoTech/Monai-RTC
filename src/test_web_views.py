@@ -39,6 +39,40 @@ def serve_ready_camera(page, reader=READER):
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_calibration_confirmation_and_command_acknowledgment(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.camera_ip = '192.168.1.2'
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page()
+                    serve_ready_camera(page)
+                    page.route('**/api/settings', lambda route: route.fulfill(json={
+                        'calibrationAvailable': True, 'values': {'cameraPan': 10.5, 'cameraTilt': -2.5},
+                    }))
+                    requests = []
+                    def control(route):
+                        requests.append(route.request.post_data_json)
+                        route.fulfill(status=202)
+
+                    page.route('**/api/control', control)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.locator('[data-panel="camera"]').click()
+                    calibrate = page.get_by_role('button', name='Calibrate camera')
+                    self.assertFalse(calibrate.is_visible())
+                    page.get_by_role('button', name='Read camera position').click()
+                    calibrate.wait_for()
+                    page.once('dialog', lambda dialog: dialog.dismiss())
+                    calibrate.click()
+                    self.assertEqual(requests, [])
+                    page.once('dialog', lambda dialog: dialog.accept())
+                    calibrate.click()
+                    page.get_by_text('Camera acknowledged calibration. Check the live view for completion.').wait_for()
+                    self.assertEqual(requests, ['calibrate'])
+            finally:
+                server.shutdown()
+
     def test_webrtc_recovers_sustained_playout_delay_without_reopen_loop(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})

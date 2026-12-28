@@ -151,7 +151,7 @@ hollow/distorted audio compared with the official app.
 | Capability | Protocol | Evidence/status |
 | --- | --- | --- |
 |PTZ|DP119 enum strings0up/2right/4down/6left; DP116 booleantrue stop|Owner verified movement and stopping|
-|PTZ calibration|DP132 boolean true|The installed app confirms before sending it. The target's completion signal and behavior remain unverified. [Tuya IPC configuration](https://developer.tuya.com/en/docs/iot-device-dev/ipc_basic_solution_configuration?id=Kayhjmxb2v9li)|
+|PTZ calibration|DP132 boolean true|The installed app confirms before sending it. The portal requires a fresh position with privacy off before sending one request. The acknowledgment confirms command receipt. Motor completion remains unverified. [Tuya IPC configuration](https://developer.tuya.com/en/docs/iot-device-dev/ipc_basic_solution_configuration?id=Kayhjmxb2v9li)|
 |Quality|native command9, values2/4/8|Measured480p/1080p/4K|
 |Listen|conv2 PT99 converted as above|Decoded; owner reports hollow/distorted quality; fidelity unresolved|
 |Camera speaker volume|DP160 integer 0–100|The native app sends the slider's integer value. The portal verifies fresh readback. Physical speaker output at 0% remains unverified.|
