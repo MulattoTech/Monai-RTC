@@ -39,7 +39,7 @@ def main():
         binary = Path(staging) / 'tuya-ipc-terminal.exe'
         launcher = Path(staging) / 'monai-preview.exe'
         env = {**os.environ, 'GOOS': 'windows', 'GOARCH': 'amd64', 'CGO_ENABLED': '0'}
-        for program, package_dir in ((binary, '.'), (launcher, './cmd/preview-stack')):
+        for program, package_dir in ((binary, './cmd/preview-bridge'), (launcher, './cmd/preview-stack')):
             subprocess.run([args.go, 'build', '-trimpath', '-buildvcs=false', '-o', str(program), package_dir],
                            cwd=ROOT / BRIDGE, check=True, env=env)
         with ZipFile(args.output, 'x', compression=ZIP_DEFLATED) as package:

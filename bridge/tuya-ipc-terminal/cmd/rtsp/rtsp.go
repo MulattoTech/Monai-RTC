@@ -23,21 +23,28 @@ func SetStorageManager(sm *storage.StorageManager) {
 }
 
 func NewRTSPCmd() *cobra.Command {
+	cmd := pairedCommands(newLANStartCmd())
+	cmd.Long = "Commands to start, stop, and manage the RTSP server for camera streaming."
+	cmd.AddCommand(newStartCmd(), newStopCmd(), newStatusCmd(), newListEndpointsCmd())
+	return cmd
+}
+
+// NewPairedRTSPCmd exposes the local bridge and vault commands without an
+// account-session store or cloud sign-in.
+func NewPairedRTSPCmd() *cobra.Command {
+	return pairedCommands(lanStartCmd(false))
+}
+
+func pairedCommands(ingest *cobra.Command) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rtsp",
 		Short: "Manage RTSP server",
-		Long:  "Commands to start, stop, and manage the RTSP server for camera streaming.",
 	}
-
-	cmd.AddCommand(newStartCmd())
-	cmd.AddCommand(newLANStartCmd())
+	cmd.AddCommand(ingest)
 	cmd.AddCommand(newSaveCameraPasswordCmd())
 	cmd.AddCommand(newSaveCameraLocalKeyCmd())
 	cmd.AddCommand(newCheckCameraCredentialsCmd())
 	cmd.AddCommand(newPTZCmd())
-	cmd.AddCommand(newStopCmd())
-	cmd.AddCommand(newStatusCmd())
-	cmd.AddCommand(newListEndpointsCmd())
 
 	return cmd
 }

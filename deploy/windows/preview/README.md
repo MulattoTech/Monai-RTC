@@ -35,6 +35,8 @@ Obtain your paired camera's device ID, P2P skill, account UID, LAN key, and medi
 
 Both credentials go to Windows Credential Manager for the current Windows user. Setup saves the address, device ID, account UID and P2P skill in `camera-settings.json` alongside the extracted files. Keep that profile local. If setup stops during credential entry, run setup again to finish saving the profile.
 
+The bundled bridge is for an already-paired camera on the local network. It does not create a Tuya account session store in the preview folder.
+
 Start the saved camera profile, media server and viewer together.
 
 ```powershell

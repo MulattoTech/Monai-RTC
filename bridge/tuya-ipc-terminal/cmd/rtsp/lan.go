@@ -34,14 +34,20 @@ import (
 // Task / Issue: #1
 // Objective: Expose the local LAN 302 media pipeline as a long-running CLI command.
 func newLANStartCmd() *cobra.Command {
+	return lanStartCmd(true)
+}
+
+func lanStartCmd(allowMQTT bool) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "lan-start",
 		Short: "Stream a Tuya IPC camera over the local LAN",
-		Long:  "Negotiate MQTT Protocol 302 (or legacy LAN TCP), receive direct LAN AES/KCP media, and publish RTP to MediaMTX.",
+		Long:  "Receive media from the paired camera on the local network and publish RTP to MediaMTX.",
 		RunE:  runLANStart,
 	}
 	cmd.Flags().String("camera-ip", "", "camera IPv4 address")
-	cmd.Flags().String("signaling", "lan", "signaling transport: lan (verified native camera path) or mqtt")
+	if allowMQTT {
+		cmd.Flags().String("signaling", "lan", "signaling transport: lan (verified native camera path) or mqtt")
+	}
 	cmd.Flags().Int("clarity", 4, "camera clarity: 2 SD, 4 HD, 8 UHD (actual dimensions depend on hardware)")
 	cmd.Flags().String("control-address", "127.0.0.1:10001", "local desktop quality control address; empty disables")
 	cmd.Flags().Bool("once", false, "perform one bounded stream attempt without reconnecting")
@@ -138,6 +144,9 @@ func runLANStart(cmd *cobra.Command, _ []string) error {
 	p2pSkill, _ := cmd.Flags().GetInt("p2p-skill")
 	mediamtxRTP, _ := cmd.Flags().GetString("mediamtx-rtp")
 	signaling, _ := cmd.Flags().GetString("signaling")
+	if cmd.Flags().Lookup("signaling") == nil {
+		signaling = "lan"
+	}
 	once, _ := cmd.Flags().GetBool("once")
 	probe, _ := cmd.Flags().GetBool("probe-speaker")
 	calendar, _ := cmd.Flags().GetString("probe-recordings")
