@@ -31,7 +31,7 @@ var deviceFields = map[string]settingSpec{
 	"cardMode":         {"151", "", "recording", true},
 	"fenceEnabled":     {"235", "", "bool", false},
 	"fenceSensitivity": {"236", "", "fenceSensitivity", true},
-	"sleepDetection":   {"239", "", "bool", false},
+	"sleepDetection":   {"239", "", "bool", true},
 	"trackingActive":   {"241", "", "flag", false},
 	"trackingTarget":   {"241", "", "tracking", true},
 	"detectionOverlay": {"245", "", "bool", true},
@@ -322,6 +322,9 @@ func writableDeviceField(field string, values map[string]any) bool {
 		return status == float64(1) || status == float64(3)
 	}
 	switch field {
+	case "sleepDetection":
+		// The app asks to turn tracking off when enabling sleep detection.
+		return values["sleepDetection"] == true || values["trackingActive"] == false
 	case "covered", "missing":
 		if values[field] == true {
 			return true

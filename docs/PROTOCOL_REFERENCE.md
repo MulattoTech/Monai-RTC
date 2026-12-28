@@ -160,6 +160,7 @@ hollow/distorted audio compared with the official app.
 |Music stop/close|DP248 `{"action":2}` as string|Current APK closeBarPermanently; physical acceptance pending|
 |Cry detection/soothing|DP250 JSON string; detectionOpen,humOpen,sen,comfortOpen,startTime,endTime|The app sends the times together in seconds since midnight. Scheduling is separate from music playback.|
 |Sleep schedule|DP249 JSON string; open,startTime,endTime|The app uses seconds since midnight. The web editor preserves the existing on/off value and verifies both times after its write.|
+|Sleep/wake detection|DP239 boolean|Enabling requires a fresh report that tracking is off. Independent of manual privacy and the DP249 schedule.|
 |Face covering/missing|DP251 JSON string; integer faceCover and faceMiss flags, mode 0 After sleep and 1 All day|Target readback and installed Android app. Standalone edits preserve other fields and require readback.|
 |Virtual fence sensitivity|DP236 integer 1–3|APK writes this field independently. Web read/write supported when reported by the bridge. Target change and reconnect readback pending.|
 |Virtual fence region|DP237 JSON-array string of 3–8 alternating x/y normalized pairs. The app rounds to four decimals and can write DP235, 236 and 241 in the same update.|Web read-only boundary preview. Target region, rotation alignment and coupled writes need live verification.|

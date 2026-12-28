@@ -71,7 +71,7 @@ INTEGER_CHOICES = {
 CARD_STATES = {'1': 'Ready', '2': 'Card error', '3': 'Low space', '4': 'Formatting', '5': 'No card', '7': 'Waiting for card'}
 CARD_CAPACITY = {'totalKB': 'SD card capacity', 'usedKB': 'SD card used', 'freeKB': 'SD card free'}
 POSITION_FIELDS = {'cameraPan': 'Reported pan position', 'cameraTilt': 'Reported tilt position'}
-READ_ONLY_SETTINGS = frozenset(('privacy', 'cardStatus', 'fenceEnabled', 'fencePolygon', 'sleepDetection', 'trackingActive', *CARD_CAPACITY, *POSITION_FIELDS))
+READ_ONLY_SETTINGS = frozenset(('privacy', 'cardStatus', 'fenceEnabled', 'fencePolygon', 'trackingActive', *CARD_CAPACITY, *POSITION_FIELDS))
 
 
 def camera_ready():

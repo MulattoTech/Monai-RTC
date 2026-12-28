@@ -744,6 +744,11 @@ body.player-expanded{overflow:hidden}
                 : 'The first face alert requires camera tracking to be off.';
               item.append(note);
             }
+            if (canEdit && key === 'sleepDetection' && original === false && values.trackingActive !== false) {
+              const note = document.createElement('p');
+              note.textContent = 'Turning on sleep detection requires camera tracking to be off.';
+              item.append(note);
+            }
           } else {
             const form = document.createElement('form');
             form.className = 'setting-form';
@@ -784,6 +789,14 @@ body.player-expanded{overflow:hidden}
               const note = document.createElement('p');
               note.id = 'tracking-restriction';
               note.textContent = 'Turning tracking on requires virtual fence, sleep detection, and face alerts to be off.';
+              input.setAttribute('aria-describedby', note.id);
+              item.append(note);
+            }
+            if (key === 'sleepDetection' && original && values.faceMode === 0 &&
+                (values.covered === true || values.missing === true)) {
+              const note = document.createElement('p');
+              note.id = 'sleep-detection-face-alerts';
+              note.textContent = 'After-sleep face alerts depend on sleep detection.';
               input.setAttribute('aria-describedby', note.id);
               item.append(note);
             }

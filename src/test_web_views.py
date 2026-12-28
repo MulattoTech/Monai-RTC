@@ -1102,7 +1102,7 @@ class WebViews(unittest.TestCase):
                     page.route('**/api/detections', lambda route: route.fulfill(
                         json={'online': False, 'ttl': 0, 'boxes': []}))
                     reported = {'watermark': False, 'fenceSensitivity': 2, 'trackingTarget': 2,
-                                'covered': True, 'missing': False, 'faceMode': 0,
+                                'covered': True, 'missing': False, 'faceMode': 0, 'sleepDetection': False,
                                 'sootheWindow': {'start': '19:00', 'end': '07:00'}}
                     writes, reject, lost_reply, reads = [], False, None, 0
 
@@ -1132,6 +1132,7 @@ class WebViews(unittest.TestCase):
                         route.fulfill(json={
                             'at': '2026-12-27T00:00:00Z',
                             'values': {**reported, 'privacy': False, 'cardStatus': 1, 'freeKB': 2000000,
+                                       'trackingActive': reported['trackingTarget'] != 0,
                                        'cameraPan': 12.5, 'cameraTilt': -8.75, 'fenceEnabled': True,
                                        'fencePolygon': [1200, 1000, 7700, 3000, 10000, 9200, 800, 8000]},
                             'fields': {
@@ -1153,6 +1154,8 @@ class WebViews(unittest.TestCase):
                                 'faceMode': {'label': 'Face detection mode', 'type': 'choice',
                                              'choices': {'0': 'After sleep', '1': 'All day'},
                                              'editable': True, 'numeric': True},
+                                'sleepDetection': {'label': 'Sleep detection', 'type': 'boolean',
+                                                   'editable': reported['trackingTarget'] == 0},
                                 'sootheWindow': {'label': 'Soothing hours', 'type': 'window', 'editable': True},
                             },
                         })
@@ -1228,12 +1231,21 @@ class WebViews(unittest.TestCase):
                     self.assertEqual(target.input_value(), '2')
                     self.assertTrue(target.locator('option[value="1"]').is_disabled())
                     self.assertTrue(target.locator('option[value="2"]').is_disabled())
+                    sleep_detection = page.get_by_role('checkbox', name='Sleep detection')
+                    self.assertEqual(sleep_detection.count(), 0)
+                    self.assertIn('Turning on sleep detection requires camera tracking to be off.',
+                                  page.locator('#setting-sleepDetection + dd').inner_text())
                     target.select_option('0')
                     before = len(writes)
                     page.locator('#setting-trackingTarget + dd').get_by_role('button', name='Save', exact=True).click()
                     page.locator('#ai-reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
                     self.assertEqual(target.input_value(), '0')
                     self.assertEqual(writes[before:], [{'field': 'trackingTarget', 'expected': 2, 'value': 0}])
+                    sleep_detection.check()
+                    page.locator('#setting-sleepDetection + dd').get_by_role('button', name='Save').click()
+                    page.locator('#ai-reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
+                    self.assertTrue(sleep_detection.is_checked())
+                    self.assertEqual(writes[-1], {'field': 'sleepDetection', 'expected': False, 'value': True})
                     sensitivity = page.get_by_role('combobox', name='Virtual fence sensitivity')
                     sensitivity.select_option('3')
                     self.assertEqual(page.locator('#setting-fenceEnabled + dd').inner_text(), 'On')

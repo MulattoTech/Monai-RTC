@@ -213,10 +213,42 @@ func TestMonaiAIFieldsKeepCoupledSettingsReadOnly(t *testing.T) {
 		!strings.Contains(data.(string), `"detectionOpen":true`) {
 		t.Fatal("cry sensitivity edit changed a sibling setting or wrote the wrong type")
 	}
-	for _, name := range []string{"sleepDetection", "fenceEnabled", "trackingActive"} {
+	for _, name := range []string{"fenceEnabled", "trackingActive"} {
 		if deviceFields[name].writable {
 			t.Errorf("coupled setting %s advertised writable", name)
 		}
+	}
+}
+
+func TestSleepDetectionChangesWithoutEditingPrivacyScheduleOrTracking(t *testing.T) {
+	const original = `{"dps":{"105":false,"239":false,"241":2,"249":"{\"open\":false,\"startTime\":72000,\"endTime\":25200}"}}`
+	device := &fakeLiveDevice{raw: json.RawMessage(original)}
+	state := &cameraSettings{}
+	state.bind(device)
+	const turnOn = `{"field":"sleepDetection","expected":false,"value":true}`
+	const turnOff = `{"field":"sleepDetection","expected":true,"value":false}`
+	if code, _ := testSettingsCall(state, "/settings", turnOn, ""); code != 409 || device.writes != 0 {
+		t.Fatal("enabled sleep detection while tracking was active")
+	}
+	points := parsePoints(device.raw)
+	delete(points, "241")
+	if _, _, err := points.mutation("sleepDetection", false, true); err == nil {
+		t.Fatal("enabled sleep detection with unreported tracking status")
+	}
+	points["241"] = json.RawMessage("0")
+	device.raw, _ = json.Marshal(map[string]any{"dps": points})
+	if code, reply := testSettingsCall(state, "/settings", turnOn, ""); code != 200 ||
+		!strings.Contains(reply, `"sleepDetection":true`) {
+		t.Fatalf("sleep detection did not read back as on: %d", code)
+	}
+	if code, reply := testSettingsCall(state, "/settings", turnOff, ""); code != 200 ||
+		!strings.Contains(reply, `"sleepDetection":false`) {
+		t.Fatalf("sleep detection did not read back as off: %d", code)
+	}
+	final := parsePoints(device.raw)
+	if device.writes != 2 || string(final["105"]) != "false" || string(final["241"]) != "0" ||
+		string(final["249"]) != string(points["249"]) {
+		t.Fatal("sleep detection edit changed manual privacy, tracking, or the privacy schedule")
 	}
 }
 
