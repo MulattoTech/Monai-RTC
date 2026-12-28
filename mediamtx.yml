@@ -42,6 +42,12 @@ paths:
     runOnDemandRestart: yes
     runOnDemandStartTimeout: 35s
     runOnDemandCloseAfter: 8s
+  MonaiBabyCamera1080:
+    source: publisher
+    runOnDemand: powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ./start_browser_relay.ps1 -Variant 1080p
+    runOnDemandRestart: yes
+    runOnDemandStartTimeout: 35s
+    runOnDemandCloseAfter: 8s
   MonaiBabyCamera:
     source: udp+rtp://127.0.0.1:10000
     rtpSDP: |

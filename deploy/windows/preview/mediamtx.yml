@@ -18,6 +18,8 @@ paths:
     runOnDemand: powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ./start_browser_relay.ps1 -Variant full
   MonaiBabyCamera480:
     runOnDemand: powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ./start_browser_relay.ps1 -Variant 480p
+  MonaiBabyCamera1080:
+    runOnDemand: powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ./start_browser_relay.ps1 -Variant 1080p
   MonaiBabyCamera:
     source: udp+rtp://127.0.0.1:10000
     rtpSDP: |

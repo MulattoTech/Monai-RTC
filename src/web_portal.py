@@ -28,8 +28,10 @@ RECORDING_DAY = re.compile(r'day=([0-9]{4}-[0-9]{2}-[0-9]{2})')
 # 28 bytes of envelope. Allow space for the corresponding JSON response.
 MAX_RECORDING_CLIPS = ((128 << 10) - 28) // 12
 MAX_AGE = 0.45
-WHEP_PATH = re.compile(r'/(MonaiBabyCameraBrowser|MonaiBabyCamera480)/whep(?:/([a-zA-Z0-9_-]{1,128}))?')
-LIVE_CLIP_PATH = re.compile(r'/clip/(MonaiBabyCameraBrowser|MonaiBabyCamera480).mp4')
+BROWSER_VARIANT = r'MonaiBabyCamera(?:Browser|1080|480)'
+WHEP_PATH = re.compile(rf'/({BROWSER_VARIANT})/whep(?:/([a-zA-Z0-9_-]{{1,128}}))?')
+LIVE_MP4_PATH = re.compile(rf'/live/({BROWSER_VARIANT})\.mp4')
+LIVE_CLIP_PATH = re.compile(rf'/clip/({BROWSER_VARIANT})\.mp4')
 LIVE_CLIP_LIMIT = 16 << 20
 REMOTE_HOST = 'babycam.m-techlabs.com'
 LAN_RANGES = tuple(map(ipaddress.IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
@@ -37,7 +39,6 @@ LAN_HOSTNAME = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.local)?')
 VIEWER_PATHS = frozenset((
     '/camera.html', '/icon-192.png', '/icon-512.png', '/manifest.json',
     '/reader.js', '/buffered.js', '/detections.js', '/recording.js', '/viewer-sw.js', '/api/stream-state',
-    '/live/MonaiBabyCameraBrowser.mp4', '/live/MonaiBabyCamera480.mp4',
 ))
 
 
@@ -91,6 +92,23 @@ def camera_ready():
     finally:
         conn.close()
     return None
+
+
+def has_1080p_relay():
+    """Advertise the preset only after MediaMTX has its path configured."""
+    conn = http.client.HTTPConnection('127.0.0.1', 9997, timeout=1)
+    try:
+        conn.request('GET', '/v3/config/paths/get/MonaiBabyCamera1080')
+        response = conn.getresponse()
+        if response.status != 200:
+            return False
+        raw = response.read(8193)
+        config = json.loads(raw) if len(raw) <= 8192 else None
+        return isinstance(config, dict) and config.get('name') == 'MonaiBabyCamera1080'
+    except (OSError, http.client.HTTPException, ValueError):
+        return False
+    finally:
+        conn.close()
 
 
 def setting_field(name, value):
@@ -709,18 +727,19 @@ class Portal(BaseHTTPRequestHandler):
         path, _, query = self.path.partition('?')
         frames = FRAME_ROUTE.fullmatch(self.path)
         clip = LIVE_CLIP_PATH.fullmatch(self.path)
+        stream = LIVE_MP4_PATH.fullmatch(path)
         lan_view = getattr(self.server, 'lan_network', None) is not None
         lan_webrtc = lan_view and getattr(self.server, 'lan_webrtc', False)
         if self.expires or lan_view:
             if path in ('/', '/index.html'):
                 path = '/camera.html'
-            if (not frames and not clip and path not in VIEWER_PATHS and not (path == '/api/detections' and lan_webrtc)
+            if (not frames and not clip and not stream and path not in VIEWER_PATHS
+                    and not (path == '/api/detections' and lan_webrtc)
                     and not (path in ('/api/settings', '/api/quality', '/api/recordings') and self.control_origin())):
                 self.send_error(404)
                 return
         if clip:
             return self.live_clip(clip[1])
-        stream = re.fullmatch(r'/live/(MonaiBabyCameraBrowser|MonaiBabyCamera480)\.mp4', path)
         if stream:
             if not query:
                 return self.stream_mp4(stream[1])
@@ -773,6 +792,9 @@ class Portal(BaseHTTPRequestHandler):
                 body = body.replace(b'<html lang="en">', b'<html lang="en" data-local-gateway>')
                 if name == 'camera.html' and getattr(self.server, 'metadata', None):
                     features = b'data-timed ' if self.expires else b'data-timed data-live-clip '
+                    check_1080p = getattr(self.server, 'check_1080p', None)
+                    if check_1080p and check_1080p():
+                        features += b'data-1080p '
                     body = body.replace(b'<html lang="en" ', b'<html lang="en" ' + features)
                 if self.control_origin():
                     body = body.replace(b'data-local-gateway>', b'data-local-gateway data-controls>')
@@ -862,6 +884,7 @@ def main():
             server.local_controls_enabled = True
             server.control_lock = threading.Lock()
         server.metadata = Metadata(find_media_tool('ffmpeg'), args.timed_encoder)
+        server.check_1080p = has_1080p_relay
         print(f'http://{bind}:{server.server_port}/camera.html', flush=True)
         publisher = None
         try:

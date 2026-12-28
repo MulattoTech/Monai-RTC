@@ -42,6 +42,9 @@ def command(ffmpeg, stream, variant, encoder='h264_amf'):
     filters = 'settb=1/90000,showinfo=checksum=0'
     if small:
         filters += ',scale=-2:480:flags=fast_bilinear'
+    elif variant == 'MonaiBabyCamera1080':
+        rate = '4M'
+        filters += r',scale=-2:trunc(min(1080\,ih)/2)*2:flags=fast_bilinear'
     encoder_args = {
         'h264_amf': ['-profile:v', 'constrained_baseline', '-usage', 'lowlatency', '-rc', 'cbr',
                      '-forced_idr', '1', '-header_spacing', '1', '-async_depth', '1'],

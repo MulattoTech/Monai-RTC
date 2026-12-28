@@ -7,7 +7,7 @@
 param(
     [string]$FFmpegPath = $env:MONAI_FFMPEG,
     [ValidateSet('h264_amf', 'libx264')][string]$Encoder = 'h264_amf',
-    [ValidateSet('both', 'full', '480p')][string]$Variant = 'both',
+    [ValidateSet('both', 'full', '1080p', '480p')][string]$Variant = 'both',
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
@@ -48,6 +48,13 @@ if ($Variant -in @('both', 'full')) {
         @('-b:v', '6M', '-maxrate', '8M', '-bufsize', '1M',
           '-f', 'rtsp', '-rtsp_transport', 'tcp',
           "$rtspBase/MonaiBabyCameraBrowser")
+}
+if ($Variant -eq '1080p') {
+    $arguments += @('-map', '0:v:0', '-map', '0:a:0?',
+        '-vf', 'scale=-2:trunc(min(1080\,ih)/2)*2:flags=fast_bilinear') + $codec +
+        @('-b:v', '4M', '-maxrate', '4M', '-bufsize', '1M',
+          '-f', 'rtsp', '-rtsp_transport', 'tcp',
+          "$rtspBase/MonaiBabyCamera1080")
 }
 if ($Variant -in @('both', '480p')) {
     $arguments += @('-map', '0:v:0', '-map', '0:a:0',

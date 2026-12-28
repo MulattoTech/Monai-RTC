@@ -56,6 +56,25 @@ class TimedFrames(unittest.TestCase):
             with self.subTest(encoder=encoder):
                 self.check_timed_encoder(encoder)
 
+    def test_1080p_encoder_caps_height_without_upscaling(self):
+        try:
+            ffmpeg, ffprobe = (find_media_tool(tool) for tool in ('ffmpeg', 'ffprobe'))
+        except FileNotFoundError:
+            self.skipTest('Requires FFmpeg and FFprobe')
+        args = command(ffmpeg, 'unused', 'MonaiBabyCamera1080', 'libx264')
+        for source, dimensions in (('2560x1440', (1920, 1080)), ('640x360', (640, 360))):
+            with self.subTest(source=source):
+                encoded = subprocess.check_output([
+                    ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', f'color=s={source}:r=10',
+                    '-frames:v', '2', *args[args.index('-i') + 2:],
+                ], timeout=15)
+                result = subprocess.check_output([
+                    ffprobe, '-v', 'error', '-select_streams', 'v:0',
+                    '-show_entries', 'stream=width,height', '-of', 'json', 'pipe:0',
+                ], input=encoded, timeout=10)
+                stream = json.loads(result)['streams'][0]
+                self.assertEqual((stream['width'], stream['height']), dimensions)
+
     def check_timed_encoder(self, encoder):
         try:
             ffmpeg, ffprobe = (find_media_tool(tool) for tool in ('ffmpeg', 'ffprobe'))

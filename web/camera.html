@@ -1215,8 +1215,11 @@ body.player-expanded{overflow:hidden}
       retryDelay = Math.min(20000, retryDelay * 2);
     }
 
+    if (document.documentElement.hasAttribute('data-1080p')) {
+      quality.add(new Option('Up to 1080p', 'MonaiBabyCamera1080'), quality.options[1]);
+    }
     const savedQuality = readPlaybackPreference('monai-view-quality');
-    if (['MonaiBabyCameraBrowser', 'MonaiBabyCamera480'].includes(savedQuality)) {
+    if (Array.from(quality.options).some(option => option.value === savedQuality)) {
       quality.value = savedQuality;
     }
 
@@ -1307,7 +1310,7 @@ body.player-expanded{overflow:hidden}
         const dimensions = `${video.videoWidth} × ${video.videoHeight}`;
         if (resolution.textContent !== dimensions) resolution.textContent = dimensions;
         if (transport.value === 'http') setStatus('BUFFERED', plainHttp ? 'Video only · Detection data unavailable' : 'Buffered video · Extra delay');
-        else setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? 'Low bandwidth' : 'Full resolution');
+        else setStatus('LIVE', quality.value === 'MonaiBabyCamera480' ? 'Low bandwidth' : quality.selectedOptions[0].textContent);
       }
     }
 

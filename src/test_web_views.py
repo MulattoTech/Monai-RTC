@@ -39,6 +39,41 @@ def serve_ready_camera(page, reader=READER):
 
 @unittest.skipUnless(sync_playwright, 'Requires Playwright and Chrome')
 class WebViews(unittest.TestCase):
+    def test_1080p_is_a_viewer_preference_and_requires_the_relay(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            available = True
+            server.check_1080p = lambda: available
+            try:
+                with pw.chromium.launch(channel='chrome', args=['--mute-audio']) as browser:
+                    page = browser.new_page()
+                    controls = []
+                    reader = READER.replace('this.canvas =', 'window.relayURL = options.url; this.canvas =')
+                    serve_ready_camera(page, reader)
+                    def capture_control(route):
+                        controls.append(route.request.method)
+                        route.fulfill(status=204)
+
+                    page.route('**/api/control', capture_control)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    quality = page.locator('#quality')
+                    quality.select_option('MonaiBabyCamera1080')
+                    page.wait_for_function("window.relayURL?.endsWith('/MonaiBabyCamera1080/whep')")
+                    available = False
+                    page.reload()
+                    page.wait_for_function("window.relayURL?.endsWith('/MonaiBabyCameraBrowser/whep')")
+                    self.assertEqual(quality.input_value(), 'MonaiBabyCameraBrowser')
+                    self.assertEqual(quality.locator('option[value="MonaiBabyCamera1080"]').count(), 0)
+                    self.assertEqual(page.evaluate("localStorage.getItem('monai-view-quality')"), 'MonaiBabyCamera1080')
+                    available = True
+                    page.reload()
+                    page.wait_for_function("window.relayURL?.endsWith('/MonaiBabyCamera1080/whep')")
+                    self.assertEqual(quality.input_value(), 'MonaiBabyCamera1080')
+                    self.assertEqual(controls, [])
+            finally:
+                server.shutdown()
+
     def test_settings_reconnect_ignores_old_save_reply_and_reads_again(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             server.camera_ip = '192.168.1.2'

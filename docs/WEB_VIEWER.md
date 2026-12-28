@@ -36,6 +36,8 @@ The lookup uses the Windows IPv4 neighbor cache. If the cache has no entry or mo
 For optional local controls, append `--camera-ip <private-camera-ip>` with an updated native bridge already running.
 Use the 127.0.0.1 URL. A direction sends one 150 ms native PTZ nudge. Changing camera clarity affects all viewers. A successful request only means the bridge accepted it. Check the decoded resolution afterwards. The camera panel shows the requested source setting. The player reports the decoded dimensions. The playback quality selector switches relays without changing camera configuration.
 
+**Up to 1080p** caps playback at 1080 lines without enlarging a lower-resolution source. It becomes available when the corresponding MediaMTX relay is installed. **Full resolution** continues to follow the camera's current source resolution, up to 4K on supported hardware.
+
 When a native session drops, the bridge retries after 250 ms. Repeated failures
 back off to one attempt every eight seconds. Five seconds of advancing video
 resets the next retry to the short delay. The Windows guardian waits about 30 seconds before restarting a stalled bridge. Further restarts wait about 60 seconds and then two minutes, so they do not keep resetting the native retry loop. Three advancing health samples restore the usual watchdog interval.
