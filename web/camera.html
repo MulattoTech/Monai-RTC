@@ -1242,13 +1242,14 @@ body.player-expanded{overflow:hidden}
       const clipAxis = clipTimeline.querySelectorAll('.recording-axis span');
       let shownClips = null;
       let calendarRead = null;
+      let calendarAccessDenied = false;
       let calendarCameraOffline = false, cardChecking = false, cardUnavailable = false;
       let monthNeedsRead = true;
       const calendarTimeoutMessage = 'The camera did not reply in time. Try again.';
       function calendarBusy(busy) {
-        monthInput.disabled = busy;
+        monthInput.disabled = busy || calendarAccessDenied;
         cancelRead.hidden = !busy;
-        const readsBlocked = busy || calendarCameraOffline || cardChecking || cardUnavailable;
+        const readsBlocked = busy || calendarAccessDenied || calendarCameraOffline || cardChecking || cardUnavailable;
         monthButton.disabled = readsBlocked || !monthInput.checkValidity() || monthInput.value.startsWith('0000');
         previousMonth.disabled = monthButton.disabled || monthInput.value === '0001-01';
         nextMonth.disabled = monthButton.disabled || monthInput.value === '9999-12';
@@ -1280,7 +1281,16 @@ body.player-expanded{overflow:hidden}
       }
       cancelRead.addEventListener('click', () => stopCalendarRead('Stopped waiting for the camera reply.'));
       window.addEventListener('pagehide', () => stopCalendarRead('Stopped waiting for the camera reply.'));
+      video.addEventListener('monai-access-required', () => {
+        calendarAccessDenied = true;
+        const message = 'Sign in again to browse recordings.';
+        stopCalendarRead(message);
+        clearCalendar();
+        monthStatus.textContent = message;
+        calendarBusy(false);
+      });
       video.addEventListener('monai-camera-available', event => {
+        if (calendarAccessDenied) return;
         calendarCameraOffline = !event.detail;
         if (calendarCameraOffline) {
           stopCalendarRead('Stopped waiting for the camera reply.');
@@ -1324,8 +1334,14 @@ body.player-expanded{overflow:hidden}
         calendarBusy(true);
         status.textContent = messages.waiting;
         try {
-          const response = await fetch('/api/recordings?' + query, {cache:'no-store', signal: controller.signal});
+          const response = await fetch('/api/recordings?' + query, {
+            cache:'no-store', signal:controller.signal, redirect:'manual'
+          });
           if (calendarRead !== request) return;
+          if (accessView && (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403)) {
+            requireAccessSignIn();
+            return;
+          }
           if (response.status === 409) {
             status.textContent = 'Another camera command is running. Try again when it finishes.';
             return;
@@ -1410,7 +1426,7 @@ body.player-expanded{overflow:hidden}
       clipZone.addEventListener('change', renderClips);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) renderClips(); });
       function readClips(day, label) {
-        if (calendarRead || calendarCameraOffline || cardChecking || cardUnavailable) return;
+        if (calendarRead || calendarAccessDenied || calendarCameraOffline || cardChecking || cardUnavailable) return;
         clearClips();
         readCalendar('day=' + encodeURIComponent(day), clipStatus, {
           waiting:'Reading clips for ' + label + '…',
@@ -1992,6 +2008,7 @@ body.player-expanded{overflow:hidden}
       refreshPlaybackButton();
       resolution.textContent = 'Access required';
       setStatus('SIGN IN', 'Sign in again to resume live video.');
+      video.dispatchEvent(new Event('monai-access-required'));
     }
 
     function requireAccessSignIn() {

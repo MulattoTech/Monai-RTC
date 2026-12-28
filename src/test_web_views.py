@@ -1257,6 +1257,55 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_expired_access_clears_recording_dates_and_requests_sign_in(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page(service_workers='block')
+                    serve_ready_camera(page)
+                    dates = []
+                    redirects = []
+                    page.route('**/buffered.js', lambda route: route.fulfill(
+                        body='window.MonaiBufferedPlayback = () => () => {};', content_type='text/javascript'))
+
+                    def access_page(route):
+                        response = route.fetch()
+                        source = response.text().replace('data-local-gateway', 'data-local-gateway data-buffered-only', 1)
+                        if ' data-controls>' not in source:
+                            source = source.replace('data-buffered-only', 'data-buffered-only data-controls', 1)
+                        route.fulfill(body=source, content_type='text/html; charset=utf-8')
+
+                    def calendar(route):
+                        query = route.request.url.split('?', 1)[1]
+                        field, value = query.split('=')
+                        dates.append(field)
+                        if field == 'month':
+                            route.fulfill(json={'month': value, 'days': [1]})
+                        else:
+                            route.fulfill(status=302, headers={'Location': '/fixture-login'})
+
+                    def redirected(route):
+                        redirects.append(route.request.url)
+                        route.abort()
+
+                    page.route('**/camera.html', access_page)
+                    page.route('**/api/settings', lambda route: route.fulfill(json={'values': {}}))
+                    page.route('**/api/recordings?*', calendar)
+                    page.route('**/fixture-login', redirected)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.get_by_role('button', name='Camera', exact=True).click()
+                    page.get_by_text('SD card calendar', exact=True).click()
+                    page.locator('#recording-dates button').click()
+                    page.get_by_role('link', name='Sign in again').wait_for(timeout=3000)
+                    self.assertEqual(page.locator('#recording-dates li, #recording-clips li').count(), 0)
+                    self.assertTrue(page.get_by_role('button', name='Read dates').is_disabled())
+                    self.assertEqual(dates, ['month', 'day'])
+                    self.assertEqual(redirects, [])
+            finally:
+                server.shutdown()
+
     def test_webrtc_retries_when_no_first_frame_arrives(self):
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
             threading.Thread(target=server.serve_forever, daemon=True).start()
