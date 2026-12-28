@@ -31,8 +31,10 @@
   layer.append(fence, detections);
   wrapper.append(layer);
 
+  const frameFallbackDelay = 125;
   let sequence = 0;
   let lastFrame = 0;
+  let lastTimedCompositorFrame = -Infinity;
   let expiry;
   let pending;
   let nextPoll;
@@ -88,6 +90,7 @@
     pending?.abort();
     pending = null;
     lastFrame = 0;
+    lastTimedCompositorFrame = -Infinity;
     frames = [];
     receivedAt = 0;
     presentedAt = -1;
@@ -228,6 +231,11 @@
   function frame(fromCompositor, mediaTime) {
     if (document.hidden || player.paused || player.seeking || player.ended || player.readyState < 2 ||
         !player.videoWidth || !player.videoHeight) return;
+    const view = player.dataset.view;
+    const now = performance.now();
+    // Layout and timeupdate can run between compositor callbacks while
+    // currentTime is already ahead of the displayed frame.
+    if (view && !fromCompositor && now - lastTimedCompositorFrame < frameFallbackDelay) return;
     // Some browser compositors suspend frame callbacks across a resize. Only
     // allow the fallback clock to advance when fresh video actually arrives.
     const quality = player.getVideoPlaybackQuality?.();
@@ -235,11 +243,12 @@
     if (!fromCompositor && (presented > 0 ? presented === lastPresented : player.currentTime === lastPosition)) return;
     lastPresented = presented;
     lastPosition = player.currentTime;
-    lastFrame = performance.now();
+    lastFrame = now;
     if (boundary.hasAttribute('points')) fence.style.display = 'block';
     player.dispatchEvent(new Event('monai-frame'));
-    if (player.dataset.view) {
+    if (view) {
       exact = fromCompositor && Number.isFinite(mediaTime);
+      if (exact) lastTimedCompositorFrame = now;
       presentedAt = Math.round((exact ? mediaTime : player.currentTime) * 1000);
       showTimedFrame();
     }
@@ -288,8 +297,8 @@
   player.addEventListener('timeupdate', () => frame(false));
   setInterval(() => {
     if (performance.now() - lastFrame > 450) fence.style.display = 'none';
-    if (!document.hidden && !player.paused && performance.now() - lastFrame >= 125) frame(false);
-  }, 125);
+    if (!document.hidden && !player.paused && performance.now() - lastFrame >= frameFallbackDelay) frame(false);
+  }, frameFallbackDelay);
   align();
   if (player.requestVideoFrameCallback) {
     function onFrame(now, metadata) {

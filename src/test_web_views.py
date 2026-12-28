@@ -1500,6 +1500,58 @@ class WebViews(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_timed_resize_prefers_recent_compositor_position(self):
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with pw.chromium.launch(channel='chrome', headless=True) as browser:
+                    page = browser.new_page()
+                    page.route('**/camera.html', lambda route: route.fulfill(content_type='text/html', body="""
+                      <div style="position:relative;width:640px;height:360px">
+                        <video id="camera-video" data-view="fixture" width="640" height="360"></video>
+                      </div>
+                      <input type="checkbox" id="show-baby" checked>
+                      <input type="checkbox" id="show-person" checked>
+                      <span id="box-state"></span>
+                      <script>
+                        const video = document.querySelector('video');
+                        let compositorCallback, playhead = 1, frames = 1;
+                        Object.defineProperties(video, {
+                          readyState: {value:2}, paused: {value:false},
+                          videoWidth: {value:640}, videoHeight: {value:360},
+                          currentTime: {get:() => playhead}
+                        });
+                        video.getVideoPlaybackQuality = () => ({totalVideoFrames:frames, droppedVideoFrames:0});
+                        video.requestVideoFrameCallback = callback => { compositorCallback = callback; };
+                        window.present = mediaTime => compositorCallback(performance.now(), {mediaTime});
+                        window.shiftPlayheadAndResize = () => {
+                          playhead = 1.2;
+                          frames++;
+                          video.dispatchEvent(new Event('resize'));
+                        };
+                      </script>
+                      <script src="/detections.js"></script>
+                    """))
+                    page.route('**/api/frames/**', lambda route: route.fulfill(json={
+                        'frames': [[1000, [[1000, 2000, 3000, 5000]], [[5000, 2000, 6000, 5000]]],
+                                   [1200, [[3000, 2000, 5000, 5000]], [[7000, 2000, 8000, 5000]]]],
+                    }))
+                    page.goto(f'http://127.0.0.1:{server.server_port}/camera.html')
+                    page.evaluate('present(1)')
+                    baby = page.locator('.baby-outline')
+                    baby.wait_for()
+                    positions = page.evaluate("""() => {
+                      present(1);
+                      shiftPlayheadAndResize();
+                      return ['.baby-outline', '.person-outline'].map(selector =>
+                        document.querySelector(selector)?.style.left);
+                    }""")
+                    self.assertEqual(positions, ['10%', '50%'])
+                    # If callbacks stop and the decoded-frame count advances, the fallback can take over.
+                    page.wait_for_function("document.querySelector('.baby-outline')?.style.left === '30%'")
+            finally:
+                server.shutdown()
+
     def test_resize_with_suspended_frame_callback(self):
         """Resize while video advances but the compositor callback stops arriving."""
         with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
