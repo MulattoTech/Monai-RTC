@@ -267,6 +267,9 @@ with the existing paired LAN credentials. The target uses a 20-byte reply
 with the shorter layout. The camera returned three recorded days for
 December 2026 without starting playback.
 Daily clip queries and recorded-media playback are separate operations.
+Calendar requests stop retransmitting after the camera acknowledges transport
+delivery. The bridge waits for the matching calendar reply before returning
+dates or clip ranges. An acknowledgment alone does not verify the result.
 [Tuya Memory Card Recording](https://developer.tuya.com/en/docs/app-development/ipc-key-sample-sd-playback?id=Kdmyzlv497uqo)
 
 ## 5. Fleet architecture contract

@@ -51,7 +51,7 @@ func (p *recordingMonthProbe) run(ctx context.Context, startupDone <-chan struct
 	if err != nil {
 		return err
 	}
-	reply, err := waitNativeReply(ctx, write, packet, p.reply, 8*time.Second, 0)
+	reply, err := waitNativeReply(ctx, write, packet, p.reply, 8*time.Second, 0, nil)
 	if err != nil {
 		return err
 	}

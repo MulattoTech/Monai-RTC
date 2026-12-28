@@ -153,6 +153,37 @@ func TestLiveCalendarCorrelatesMonthsAndClipsWithoutClosingSession(t *testing.T)
 	}
 }
 
+func TestDailyCalendarWaitsForReplyWithoutRepeatingDeliveredRequest(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	ready := make(chan struct{})
+	close(ready)
+	key := []byte("0123456789abcdef")
+	calendar := &recordingCalendar{
+		ctx: ctx, startupDone: ready, ready: ready, key: key, sequence: 6, request: recordingMonthRequest,
+	}
+	day := time.Date(2026, time.April, 9, 0, 0, 0, 0, time.UTC)
+	writes := 0
+	calendar.write = func(packet []byte) (int, error) {
+		writes++
+		if writes == 1 {
+			ack := encodeKCPSegment(MediaControlConversation, kcpACK, 0, 512, 0, 6, 7, nil)
+			calendar.observeTransport(appendDatagramHMAC(ack, key))
+			// Delay the actual clip list across two retransmission ticks.
+			time.AfterFunc(600*time.Millisecond, func() {
+				reply := nativeTestReply(recordingMonthRequest, recordingMonthCommand, recordingClipFixture(day))
+				binary.LittleEndian.PutUint16(reply[14:], recordingClipVariant)
+				calendar.observe(reply)
+			})
+		}
+		return len(packet), nil
+	}
+	clips, err := calendar.Clips(ctx, day)
+	if err != nil || len(clips) != 1 || clips[0].Start != day.Unix() || writes != 1 || calendar.sequence != 7 {
+		t.Fatalf("calendar did not wait for the clip list after delivery: clips=%d, writes=%d, err=%v", len(clips), writes, err)
+	}
+}
+
 func recordingClipFixture(day time.Time) []byte {
 	payload := make([]byte, 40)
 	fields := []uint32{0, uint32(day.Year()), uint32(day.Month()), uint32(day.Day()), 1, 7, uint32(day.Unix()), uint32(day.Unix()) + 30}

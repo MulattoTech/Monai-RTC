@@ -27,6 +27,7 @@ type recordingCalendar struct {
 	sequence uint32
 	request  uint32
 	reply    chan nativeReply
+	delivery chan struct{}
 	acked    bool
 	blocked  bool
 }
@@ -45,6 +46,9 @@ func (c *recordingCalendar) observeTransport(datagram []byte) {
 	// request does not describe this sender's sequence.
 	if ok && receipts.una <= c.sequence+1 {
 		c.acked = receipts.una == c.sequence+1 || slices.Contains(receipts.selective, c.sequence)
+		if c.acked && c.delivery != nil {
+			close(c.delivery)
+		}
 		if c.acked && c.blocked {
 			c.advance()
 		}
@@ -133,13 +137,16 @@ func (c *recordingCalendar) query(ctx context.Context, date time.Time, variant u
 		return nativeReply{}, err
 	}
 	results := make(chan nativeReply, 1)
+	delivered := make(chan struct{})
 	c.acked = false
 	c.reply = results
+	c.delivery = delivered
 	c.mu.Unlock()
 
-	reply, err := waitNativeReply(ctx, c.write, packet, results, 8*time.Second, variant)
+	reply, err := waitNativeReply(ctx, c.write, packet, results, 8*time.Second, variant, delivered)
 	c.mu.Lock()
 	c.reply = nil
+	c.delivery = nil
 	if reply.requestID == c.request || c.acked {
 		c.advance()
 	} else {
