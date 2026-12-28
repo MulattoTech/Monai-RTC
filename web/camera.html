@@ -127,6 +127,14 @@ section[aria-label]{padding:12px}
 .recording-spans span{position:absolute;height:100%;min-width:1px;background:var(--accent)}
 .recording-axis{display:flex;justify-content:space-between;gap:8px;margin-top:5px;font-size:12px}
 .recording-axis span:last-child{text-align:right}
+#recording-weekdays,#recording-dates{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+#recording-weekdays{color:var(--muted);font-size:12px;overflow-wrap:anywhere;margin-top:10px}
+#recording-dates{list-style:none;margin:4px 0 12px;padding:0}
+#recording-dates li{min-width:0}
+#recording-dates button,#recording-dates time{display:grid;place-items:center;min-height:44px;width:100%;padding:0}
+#recording-dates time{color:var(--muted)}
+#recording-dates button{background:#263752;color:var(--accent);border:1px solid var(--line)}
+#recording-dates button:hover,#recording-dates button[aria-pressed="true"]{background:#354f78;border-color:var(--accent);color:white}
 .player-container:fullscreen{display:flex;flex-direction:column;border-radius:0}
 body.player-expanded{overflow:hidden}
 .player-container[data-expanded]{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;border-radius:0;
@@ -268,7 +276,8 @@ body.player-expanded{overflow:hidden}
             <button class="btn" type="button" id="recording-next">Next month</button>
           </div>
           <p id="recording-calendar-status" role="status"></p>
-          <ul id="recording-dates" aria-label="Dates with camera recordings"></ul>
+          <div id="recording-weekdays" aria-hidden="true" hidden></div>
+          <ul id="recording-dates" aria-label="Recording calendar" hidden></ul>
           <p id="recording-clips-status" role="status"></p>
           <label class="line" id="recording-zone-choice" hidden>Clip time zone
             <select id="recording-zone"><option value="local">This device</option><option value="UTC">UTC</option></select>
@@ -1227,6 +1236,7 @@ body.player-expanded{overflow:hidden}
       const monthForm = document.querySelector('#recording-month-form');
       const monthInput = document.querySelector('#recording-month');
       const dates = document.querySelector('#recording-dates');
+      const weekdays = document.querySelector('#recording-weekdays');
       const cardNote = document.querySelector('#recording-card-status');
       const monthStatus = document.querySelector('#recording-calendar-status');
       const monthButton = monthForm.querySelector('button[type="submit"]');
@@ -1263,6 +1273,7 @@ body.player-expanded{overflow:hidden}
         clipStatus.textContent = '';
       }
       function clearCalendar() {
+        dates.hidden = weekdays.hidden = true;
         dates.replaceChildren();
         clearClips();
       }
@@ -1456,6 +1467,60 @@ body.player-expanded{overflow:hidden}
         if (records.open && monthNeedsRead) readMonth();
       }
       records.addEventListener('toggle', readMonthWhenOpen);
+      function showCalendarMonth(month, days) {
+        const first = new Date(month + '-01T12:00:00Z');
+        const last = new Date(first);
+        last.setUTCMonth(first.getUTCMonth() + 1, 0);
+        const datesInMonth = last.getUTCDate();
+        if (!days.every(day => Number.isInteger(day) && day >= 1 && day <= datesInMonth)) throw new Error();
+        const marked = new Set(days);
+        const locale = typeof Intl.Locale === 'function' ? new Intl.Locale(navigator.language) : null;
+        const weekInfo = locale?.getWeekInfo?.() ?? locale?.weekInfo;
+        const weekStart = (weekInfo?.firstDay ?? 7) % 7;
+        const weekdayFormat = new Intl.DateTimeFormat(undefined, {weekday:'short', timeZone:'UTC'});
+        const dayFormat = new Intl.DateTimeFormat(undefined, {day:'numeric', timeZone:'UTC'});
+        const dateFormat = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeZone:'UTC'});
+        const headings = [];
+        const weekday = new Date(first);
+        weekday.setUTCDate(1 - first.getUTCDay() + weekStart);
+        for (let offset = 0; offset < 7; offset++) {
+          const heading = document.createElement('span');
+          heading.textContent = weekdayFormat.format(weekday);
+          headings.push(heading);
+          weekday.setUTCDate(weekday.getUTCDate() + 1);
+        }
+        const items = [];
+        for (let day = 1; day <= datesInMonth; day++) {
+          const date = month + '-' + String(day).padStart(2, '0');
+          const instant = new Date(date + 'T12:00:00Z');
+          const item = document.createElement('li');
+          if (day === 1) item.style.gridColumnStart = (first.getUTCDay() - weekStart + 7) % 7 + 1;
+          if (marked.has(day)) {
+            const label = dateFormat.format(instant);
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.setAttribute('aria-label', label);
+            button.setAttribute('aria-pressed', 'false');
+            button.textContent = dayFormat.format(instant);
+            button.addEventListener('click', () => {
+              dates.querySelector('button[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+              button.setAttribute('aria-pressed', 'true');
+              readClips(date, label);
+            });
+            item.append(button);
+          } else {
+            const dayLabel = document.createElement('time');
+            dayLabel.dateTime = date;
+            dayLabel.textContent = dayFormat.format(instant);
+            item.append(dayLabel);
+          }
+          items.push(item);
+        }
+        weekdays.replaceChildren(...headings);
+        dates.replaceChildren(...items);
+        dates.hidden = weekdays.hidden = false;
+        monthStatus.textContent = days.length ? 'Dates with recordings' : 'No recordings this month.';
+      }
       function readMonth() {
         if (monthButton.disabled) return;
         monthNeedsRead = false;
@@ -1466,22 +1531,7 @@ body.player-expanded{overflow:hidden}
           unavailable:'The camera calendar is unavailable. Try again while the camera is connected.'
         }, result => {
           if (result.month !== month || !Array.isArray(result.days)) throw new Error();
-          const format = new Intl.DateTimeFormat(undefined, {dateStyle:'medium'});
-          const items = document.createDocumentFragment();
-          for (const day of result.days) {
-            const date = month + '-' + String(day).padStart(2, '0');
-            const label = format.format(new Date(date + 'T12:00:00'));
-            const item = document.createElement('li');
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'btn';
-            button.textContent = label;
-            button.addEventListener('click', () => readClips(date, label));
-            item.append(button);
-            items.append(item);
-          }
-          dates.replaceChildren(items);
-          monthStatus.textContent = result.days.length ? 'Dates with recordings' : 'No recordings this month.';
+          showCalendarMonth(month, result.days);
         });
       }
       monthForm.addEventListener('submit', event => {
