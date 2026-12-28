@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -100,5 +101,84 @@ func TestPreviewJobClosesLauncherAndItsDescendant(t *testing.T) {
 		if state, err := windows.WaitForSingleObject(process, 5000); err != nil || state != windows.WAIT_OBJECT_0 {
 			t.Fatal("a fixture process was still running after closing the launcher job")
 		}
+	}
+}
+
+func TestPreviewRestartsViewerWithoutStoppingMediaOrBridge(t *testing.T) {
+	root := t.TempDir()
+	powershell := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	startFixture := func(job windows.Handle) (windows.Handle, error) {
+		return startInJob(job, root, powershell, "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 30")
+	}
+	stackJob, err := createJob()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(stackJob)
+	media, err := startFixture(stackJob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(media)
+	bridge, err := startFixture(stackJob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(bridge)
+
+	ready := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ready.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	viewer, err := openViewer(ctx, ready.Client(), ready.URL, startFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.TerminateProcess(viewer.process, 1); err != nil {
+		viewer.close()
+		t.Fatal(err)
+	}
+
+	restarted := make(chan int, 1)
+	finished := make(chan error, 1)
+	go func() {
+		attempts := 0
+		finished <- supervisePreview(ctx, media, bridge, viewer, func() (*viewerProcess, error) {
+			attempts++
+			if attempts == 1 {
+				return nil, errors.New("fixture viewer launch failure")
+			}
+			replacement, err := openViewer(ctx, ready.Client(), ready.URL, startFixture)
+			if err == nil {
+				restarted <- attempts
+			}
+			return replacement, err
+		}, func() {})
+	}()
+	select {
+	case attempts := <-restarted:
+		if attempts != 2 {
+			t.Fatalf("viewer restarted after %d attempts, want 2", attempts)
+		}
+	case err := <-finished:
+		t.Fatalf("preview stopped during a viewer failure: %v", err)
+	case <-ctx.Done():
+		t.Fatal("viewer was not restarted")
+	}
+	for _, process := range []windows.Handle{media, bridge} {
+		if done, err := processExited(process); err != nil || done {
+			t.Fatalf("a healthy service stopped during viewer recovery: %v", err)
+		}
+	}
+	cancel()
+	select {
+	case err := <-finished:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("preview did not shut down after cancellation")
 	}
 }

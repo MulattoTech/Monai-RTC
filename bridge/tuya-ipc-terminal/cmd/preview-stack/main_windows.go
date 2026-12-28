@@ -63,15 +63,15 @@ func run(address string) error {
 	}
 	defer windows.CloseHandle(job)
 
-	start := func(script string, args ...string) (windows.Handle, error) {
+	start := func(processJob windows.Handle, script string, args ...string) (windows.Handle, error) {
 		powershell := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-		return startInJob(job, root, powershell, append([]string{"-NoProfile", "-NonInteractive", "-File", filepath.Join(root, script)}, args...)...)
+		return startInJob(processJob, root, powershell, append([]string{"-NoProfile", "-NonInteractive", "-File", filepath.Join(root, script)}, args...)...)
 	}
 	var cameraArgs []string
 	if address != "" {
 		cameraArgs = []string{"-ProfileCameraIP", address}
 	}
-	preflight, err := start("start_camera.ps1", append([]string{"-CheckOnly"}, cameraArgs...)...)
+	preflight, err := start(job, "start_camera.ps1", append([]string{"-CheckOnly"}, cameraArgs...)...)
 	if err != nil {
 		return err
 	}
@@ -79,7 +79,7 @@ func run(address string) error {
 	if err := waitForPreflight(ctx, preflight); err != nil {
 		return err
 	}
-	media, err := start("start_runtime.ps1", "-Service", "Media")
+	media, err := start(job, "start_runtime.ps1", "-Service", "Media")
 	if err != nil {
 		return err
 	}
@@ -89,18 +89,19 @@ func run(address string) error {
 	if err := waitForHTTP(ctx, client, media, "MediaMTX", "http://127.0.0.1:9997/v3/config/global/get"); err != nil {
 		return err
 	}
-	bridge, err := start("start_camera.ps1", cameraArgs...)
+	bridge, err := start(job, "start_camera.ps1", cameraArgs...)
 	if err != nil {
 		return err
 	}
 	defer windows.CloseHandle(bridge)
-	viewer, err := start("start_runtime.ps1", "-Service", "Viewer", "-EnableLocalControls")
-	if err != nil {
-		return err
-	}
-	defer windows.CloseHandle(viewer)
 	const streamState = "http://127.0.0.1:8765/api/stream-state"
-	if err := waitForHTTP(ctx, client, viewer, "viewer", streamState); err != nil {
+	startViewer := func() (*viewerProcess, error) {
+		return openViewer(ctx, client, streamState, func(viewerJob windows.Handle) (windows.Handle, error) {
+			return start(viewerJob, "start_runtime.ps1", "-Service", "Viewer", "-EnableLocalControls")
+		})
+	}
+	viewer, err := startViewer()
+	if err != nil {
 		return err
 	}
 	fmt.Println("Preview listening at http://127.0.0.1:8765/camera.html. Press Ctrl+C to stop.")
@@ -112,11 +113,20 @@ func run(address string) error {
 			lastStatus = status
 		}
 	}
+	return supervisePreview(ctx, media, bridge, viewer, startViewer, reportIngest)
+}
+
+func supervisePreview(ctx context.Context, media, bridge windows.Handle, viewer *viewerProcess,
+	startViewer func() (*viewerProcess, error), reportIngest func()) error {
+	defer func() { viewer.close() }()
 	reportIngest()
 	statusTicker := time.NewTicker(2 * time.Second)
 	defer statusTicker.Stop()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
+	viewerStarted := time.Now()
+	viewerRestarts := 0
+	var restartErr error
 	for {
 		select {
 		case <-ctx.Done():
@@ -127,12 +137,79 @@ func run(address string) error {
 			for _, service := range []struct {
 				name string
 				h    windows.Handle
-			}{{"MediaMTX", media}, {"camera bridge", bridge}, {"viewer", viewer}} {
+			}{{"MediaMTX", media}, {"camera bridge", bridge}} {
 				if done, err := processExited(service.h); err != nil || done {
 					return fmt.Errorf("%s stopped; the preview is shutting down", service.name)
 				}
 			}
+			if viewer != nil {
+				if done, err := processExited(viewer.process); err != nil {
+					return fmt.Errorf("checking the viewer process: %w", err)
+				} else if !done {
+					continue
+				}
+				if time.Since(viewerStarted) >= time.Minute {
+					viewerRestarts = 0
+				}
+				viewer.close()
+				viewer = nil
+			}
+			if viewerRestarts == 3 {
+				if restartErr != nil {
+					return fmt.Errorf("the viewer did not stay running after three restart attempts: %w", restartErr)
+				}
+				return errors.New("the viewer did not stay running after three restart attempts")
+			}
+			delay := time.Second << viewerRestarts
+			viewerRestarts++
+			fmt.Printf("Viewer stopped. Restarting it in %s.\n", delay)
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil
+			case <-timer.C:
+			}
+			viewer, restartErr = startViewer()
+			if ctx.Err() != nil {
+				return nil
+			}
+			if viewer != nil {
+				viewerStarted = time.Now()
+				fmt.Println("Viewer available again.")
+				reportIngest()
+			}
 		}
+	}
+}
+
+type viewerProcess struct {
+	job     windows.Handle
+	process windows.Handle
+}
+
+func openViewer(ctx context.Context, client *http.Client, url string, launch func(windows.Handle) (windows.Handle, error)) (*viewerProcess, error) {
+	job, err := createJob()
+	if err != nil {
+		return nil, err
+	}
+	process, err := launch(job)
+	if err != nil {
+		windows.CloseHandle(job)
+		return nil, err
+	}
+	viewer := &viewerProcess{job: job, process: process}
+	if err := waitForHTTP(ctx, client, process, "viewer", url); err != nil {
+		viewer.close()
+		return nil, err
+	}
+	return viewer, nil
+}
+
+func (p *viewerProcess) close() {
+	if p != nil {
+		windows.CloseHandle(p.job)
+		windows.CloseHandle(p.process)
 	}
 }
 
@@ -274,7 +351,11 @@ func waitForHTTP(ctx context.Context, client *http.Client, process windows.Handl
 		if err != nil || done {
 			return false, fmt.Errorf("%s stopped before becoming ready", name)
 		}
-		response, err := client.Get(url)
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return false, err
+		}
+		response, err := client.Do(request)
 		if err != nil {
 			return false, nil
 		}
