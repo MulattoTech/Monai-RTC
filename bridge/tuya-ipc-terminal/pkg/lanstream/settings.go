@@ -55,21 +55,25 @@ func (s *cameraSettings) serveCalendar(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "waiting for camera calendar", http.StatusServiceUnavailable)
 		return
 	}
+	var result map[string]any
 	if field == "day" {
-		clips, err := query.Clips(r.Context(), requested)
-		if err != nil {
-			http.Error(w, "camera did not return clips for this day", http.StatusBadGateway)
-			return
-		}
-		json.NewEncoder(w).Encode(map[string]any{"day": date, "clips": clips})
-		return
+		var clips []lanmedia.RecordingClip
+		clips, err = query.Clips(r.Context(), requested)
+		result = map[string]any{"day": date, "clips": clips}
+	} else {
+		var days []int
+		days, err = query.Days(r.Context(), requested)
+		result = map[string]any{"month": date, "days": days}
 	}
-	days, err := query.Days(r.Context(), requested)
 	if err != nil {
-		http.Error(w, "camera did not return a recording calendar", http.StatusBadGateway)
+		if errors.Is(err, context.DeadlineExceeded) {
+			http.Error(w, "camera recording query timed out", http.StatusGatewayTimeout)
+		} else {
+			http.Error(w, "camera recording information unavailable", http.StatusBadGateway)
+		}
 		return
 	}
-	json.NewEncoder(w).Encode(map[string]any{"month": date, "days": days})
+	json.NewEncoder(w).Encode(result)
 }
 
 func (s *cameraSettings) bind(device liveDevice) {

@@ -611,7 +611,7 @@ class Portal(BaseHTTPRequestHandler):
             if self.expires and self.expires <= time.time():
                 return self.deny()
             if reply.status != 200:
-                return self.send_error(reply.status if reply.status in (409, 503) else 502)
+                return self.send_error(reply.status if reply.status in (409, 503, 504) else 502)
             limit = 512 << 10 if date else 512
             payload = reply.read(limit + 1)
             if self.expires and self.expires <= time.time():
@@ -646,6 +646,8 @@ class Portal(BaseHTTPRequestHandler):
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        except TimeoutError:
+            self.send_error(504)
         except (OSError, http.client.HTTPException, ValueError):
             self.send_error(502)
         finally:

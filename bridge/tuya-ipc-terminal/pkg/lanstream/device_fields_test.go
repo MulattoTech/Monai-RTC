@@ -8,7 +8,41 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"tuya-ipc-terminal/pkg/lanmedia"
 )
+
+type recordingErrorCalendar struct{ err error }
+
+func (c recordingErrorCalendar) Days(context.Context, time.Time) ([]int, error) {
+	return nil, c.err
+}
+
+func (c recordingErrorCalendar) Clips(context.Context, time.Time) ([]lanmedia.RecordingClip, error) {
+	return nil, c.err
+}
+
+func TestRecordingCalendarDistinguishesTimeoutFromInvalidReply(t *testing.T) {
+	for _, path := range []string{"/recordings?month=2026-02", "/recordings?day=2026-02-01"} {
+		for _, tc := range []struct {
+			err  error
+			code int
+		}{
+			{context.DeadlineExceeded, 504},
+			{errors.New("invalid camera reply"), 502},
+		} {
+			settings := &cameraSettings{calendar: recordingErrorCalendar{err: tc.err}}
+			request := httptest.NewRequest("GET", "http://127.0.0.1:10001"+path, nil)
+			request.Header.Set("X-Monai-Control", "desktop")
+			response := httptest.NewRecorder()
+			controlHandler(4, make(chan int, 1), settings).ServeHTTP(response, request)
+			if response.Code != tc.code {
+				t.Fatalf("%s returned %d for %v; want %d", path, response.Code, tc.err, tc.code)
+			}
+		}
+	}
+}
 
 type fakeLiveDevice struct {
 	raw           json.RawMessage

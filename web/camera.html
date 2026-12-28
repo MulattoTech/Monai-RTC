@@ -907,6 +907,7 @@ body.player-expanded{overflow:hidden}
       });
       let calendarRead = null;
       let cardChecking = false, cardUnavailable = false;
+      const calendarTimeoutMessage = 'The camera did not reply in time. Try again.';
       function calendarBusy(busy) {
         monthInput.disabled = busy;
         cancelRead.hidden = !busy;
@@ -957,7 +958,7 @@ body.player-expanded{overflow:hidden}
         const request = {controller, status};
         calendarRead = request;
         request.timer = setTimeout(() => {
-          if (calendarRead === request) stopCalendarRead('The camera did not reply in time. Try again.');
+          if (calendarRead === request) stopCalendarRead(calendarTimeoutMessage);
         }, 12000);
         calendarBusy(true);
         status.textContent = messages.waiting;
@@ -966,6 +967,10 @@ body.player-expanded{overflow:hidden}
           if (calendarRead !== request) return;
           if (response.status === 409) {
             status.textContent = 'Another camera command is running. Try again when it finishes.';
+            return;
+          }
+          if (response.status === 504) {
+            status.textContent = calendarTimeoutMessage;
             return;
           }
           if (!response.ok) throw new Error();

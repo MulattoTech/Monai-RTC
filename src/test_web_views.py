@@ -369,11 +369,15 @@ class WebViews(unittest.TestCase):
                     page.route('**/api/settings', lambda route: route.fulfill(status=503))
                     page.route('**/api/quality', lambda route: route.fulfill(json={'requestedClarity': 4}))
                     start = int(datetime.fromisoformat('2026-02-02T07:59:00+00:00').timestamp())
+                    timed_out = False
 
                     def calendar(route):
                         query = route.request.url.split('?', 1)[1]
                         if query == 'day=2026-02-01':
-                            route.fulfill(json={'day': '2026-02-01', 'clips': [{'start': start, 'end': start + 120}]})
+                            if timed_out:
+                                route.fulfill(status=504)
+                            else:
+                                route.fulfill(json={'day': '2026-02-01', 'clips': [{'start': start, 'end': start + 120}]})
                         elif query == 'month=2026-02':
                             route.fulfill(json={'month': '2026-02', 'days': [1]})
                         elif query == 'month=2025-12':
@@ -396,6 +400,11 @@ class WebViews(unittest.TestCase):
                     self.assertIn('Feb 1', clip.text_content())
                     self.assertIn('Feb 2', clip.text_content())
                     self.assertIn('America/Los_Angeles', page.locator('#recording-clips-status').text_content())
+                    timed_out = True
+                    date.click()
+                    page.get_by_text('The camera did not reply in time. Try again.', exact=True).wait_for()
+                    self.assertEqual(clip.count(), 0)
+                    self.assertTrue(date.is_enabled())
 
                     month.fill('2026-01')
                     self.assertEqual(clip.count(), 0)
