@@ -238,6 +238,14 @@ This diagnostic takes a camera session for its short run, so use it at a time
 when briefly pausing the PC's live feed is appropriate. It exits after the
 stop attempt and reports a missing or rejected reply.
 
+A running bridge with desktop controls also accepts a loopback-only
+`POST /speaker-check` with `X-Monai-Control: desktop` and JSON
+`{"confirmed":true}`. This sends START and STOP in the current media session,
+and reports success only when both replies are acknowledged. It sends no
+audio samples. If STOP cannot be confirmed, the bridge ends that media session
+and reconnects to clear the uncertain state. Run it during a quiet test window
+when a reconnect is acceptable.
+
 `ThingNetProtocolManager::SendAudioData` builds this little-endian header:
 
 |Offset|Value|

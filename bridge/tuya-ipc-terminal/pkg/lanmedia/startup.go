@@ -199,8 +199,8 @@ func (r *UDPReceiver) ServeMediaConnWithStartup(ctx context.Context, conn net.Co
 		return err
 	}
 	sender := newMediaStartSender(packets, mediaKey)
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	defer conn.Close()
 	stopClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stopClose()
@@ -233,7 +233,7 @@ func (r *UDPReceiver) ServeMediaConnWithStartup(ctx context.Context, conn net.Co
 		}()
 	} else if config.BindCalendar != nil {
 		calendar = &recordingCalendar{
-			ctx: ctx, startupDone: sender.done, write: conn.Write, ready: make(chan struct{}),
+			ctx: ctx, startupDone: sender.done, write: conn.Write, disconnect: cancel, ready: make(chan struct{}),
 			key: append([]byte(nil), mediaKey...), sequence: uint32(len(packets)), request: recordingMonthRequest,
 		}
 		r.controlProbe = calendar
@@ -252,7 +252,7 @@ func (r *UDPReceiver) ServeMediaConnWithStartup(ctx context.Context, conn net.Co
 		senderStopped = true
 	default:
 	}
-	cancel()
+	cancel(nil)
 	_ = conn.Close()
 	if !senderStopped {
 		<-sendErr
@@ -266,6 +266,9 @@ func (r *UDPReceiver) ServeMediaConnWithStartup(ctx context.Context, conn net.Co
 	}
 	if startupErr != nil && readErr != nil {
 		return startupErr
+	}
+	if cause := context.Cause(ctx); cause != context.Canceled && cause != context.DeadlineExceeded {
+		return cause
 	}
 	return readErr
 }

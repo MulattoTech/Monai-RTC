@@ -113,3 +113,69 @@ func TestTalkPacketIsProprietaryPCMNotRTP(t *testing.T) {
 		t.Fatal("PCM changed")
 	}
 }
+func TestLiveSpeakerCheckCleansUpOnClientCancellationAndLostReplies(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		loseStart  bool
+		rejectStop bool
+	}{
+		{name: "client canceled after START"},
+		{name: "transport confirmed START but reply lost", loseStart: true},
+		{name: "STOP rejected", rejectStop: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session, disconnect := context.WithCancelCause(context.Background())
+			defer disconnect(nil)
+			client, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			ready := make(chan struct{})
+			close(ready)
+			key := []byte("0123456789abcdef")
+			control := &recordingCalendar{
+				ctx: session, startupDone: ready, ready: ready, key: key,
+				sequence: 7, request: recordingMonthRequest + 1, disconnect: disconnect,
+			}
+			writes := 0
+			control.write = func(packet []byte) (int, error) {
+				kcp, err := verifyAndStripDatagramHMAC(packet, key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, err := decryptSegmentCBC(kcp[kcpHeaderLength:], key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				sequence := binary.LittleEndian.Uint32(kcp[12:])
+				id := binary.LittleEndian.Uint32(body[4:])
+				if binary.LittleEndian.Uint32(kcp) != MediaControlConversation ||
+					len(body) != 28 || binary.LittleEndian.Uint16(body[12:]) != speakerCommand ||
+					sequence != uint32(7+writes) || id != recordingMonthRequest+1+uint32(writes) ||
+					binary.LittleEndian.Uint32(body[24:]) != uint32(writes) {
+					t.Fatal("speaker check sent an unexpected packet or replay")
+				}
+				writes++
+				reply := nativeTestReply(id, speakerCommand, nil)
+				if writes == 1 {
+					cancel()
+					control.observe(nativeTestReply(id, recordingMonthCommand, nil))
+					if tc.loseStart {
+						ack := encodeKCPSegment(MediaControlConversation, kcpACK, 0, 512, 0, sequence, sequence+1, nil)
+						control.observeTransport(appendDatagramHMAC(ack, key))
+						return len(packet), nil
+					}
+				} else if tc.rejectStop {
+					binary.LittleEndian.PutUint16(reply[14:], 4)
+				}
+				control.observe(reply)
+				return len(packet), nil
+			}
+			err := control.CheckSpeaker(client)
+			if (err != nil) != (tc.loseStart || tc.rejectStop) || writes != 2 {
+				t.Fatalf("speaker result=%v writes=%d", err, writes)
+			}
+			if (context.Cause(session) != nil) != tc.rejectStop {
+				t.Fatalf("unexpected media session result: %v", context.Cause(session))
+			}
+		})
+	}
+}

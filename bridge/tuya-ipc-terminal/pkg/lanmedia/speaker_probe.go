@@ -88,6 +88,41 @@ func (p *speakerProbe) run(ctx context.Context, startupDone <-chan struct{}, wri
 	return errors.Join(startErr, stopErr)
 }
 
+// CheckSpeaker verifies command acknowledgments on the active media session.
+// It never writes PCM. If STOP cannot be confirmed, cancel that session so
+// the supervisor can reconnect with a fresh media-control sequence.
+func (c *recordingCalendar) CheckSpeaker(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !c.operation.TryLock() {
+		return errors.New("camera media control is busy")
+	}
+	defer c.operation.Unlock()
+	// Once START is attempted, finish cleanup even if the desktop client
+	// disconnects. exchange still bounds each operation by the media session.
+	operation := func(op uint32) (nativeReply, bool, error) {
+		return c.exchange(c.ctx, speakerCommand, 0, speakerReplyTimeout, func() ([]byte, error) {
+			return buildNativeControl(c.sequence, c.request, uint32(speakerCommand), []uint32{0, op}, c.key)
+		})
+	}
+	_, attempted, startErr := operation(0)
+	if !attempted {
+		return startErr
+	}
+	// If START delivery is unknown, exchange refuses to send STOP with an
+	// unverified sequence. A session reset is the only remaining cleanup.
+	_, _, stopErr := operation(1)
+	if stopErr != nil {
+		stopErr = fmt.Errorf("speaker stop unconfirmed: %w", stopErr)
+		c.disconnect(stopErr)
+	}
+	if startErr != nil {
+		startErr = fmt.Errorf("speaker start unconfirmed: %w", startErr)
+	}
+	return errors.Join(startErr, stopErr)
+}
+
 func waitNativeReply(ctx context.Context, write func([]byte) (int, error), packet []byte, result <-chan nativeReply, timeout time.Duration, expectedReplyCode uint16, delivered <-chan struct{}) (nativeReply, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

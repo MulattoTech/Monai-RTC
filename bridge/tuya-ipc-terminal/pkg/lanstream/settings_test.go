@@ -86,3 +86,59 @@ func TestCameraSettings(t *testing.T) {
 		}
 	}
 }
+
+type speakerCheckFixture struct {
+	calendarReadFixture
+	check func() error
+}
+
+func (f speakerCheckFixture) CheckSpeaker(context.Context) error {
+	return f.check()
+}
+
+func TestSpeakerCheckRequiresDesktopConfirmationAndCurrentSession(t *testing.T) {
+	settings := &cameraSettings{}
+	handler := controlHandler(4, make(chan int, 1), settings)
+	run := func(method, host, origin, header, body string) int {
+		request := httptest.NewRequest(method, "http://"+host+"/speaker-check", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("X-Monai-Control", header)
+		request.Header.Set("Origin", origin)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response.Code
+	}
+	calls := 0
+	settings.bindCalendar(speakerCheckFixture{check: func() error {
+		calls++
+		return nil
+	}})
+	const loopback = "127.0.0.1:10001"
+	const confirmed = `{"confirmed":true}`
+	for _, tc := range []struct {
+		method, host, origin, header, body string
+		status                             int
+	}{
+		{"GET", loopback, "", "desktop", confirmed, 405},
+		{"POST", "camera.invalid:10001", "", "desktop", confirmed, 403},
+		{"POST", loopback, "https://site.invalid", "desktop", confirmed, 403},
+		{"POST", loopback, "", "", confirmed, 415},
+		{"POST", loopback, "", "desktop", `{"confirmed":false}`, 400},
+		{"POST", loopback, "", "desktop", confirmed + " {}", 400},
+		{"POST", loopback, "", "desktop", confirmed, 200},
+	} {
+		if got := run(tc.method, tc.host, tc.origin, tc.header, tc.body); got != tc.status {
+			t.Errorf("speaker check returned %d, want %d", got, tc.status)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("speaker invoked %d times, want only the confirmed local request", calls)
+	}
+	settings.bindCalendar(speakerCheckFixture{check: func() error {
+		settings.bindCalendar(nil)
+		return nil
+	}})
+	if got := run("POST", loopback, "", "desktop", confirmed); got != 503 {
+		t.Fatalf("speaker acknowledged a replaced session: status %d", got)
+	}
+}

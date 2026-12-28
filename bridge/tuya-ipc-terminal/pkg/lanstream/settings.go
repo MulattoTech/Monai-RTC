@@ -88,6 +88,38 @@ func (s *cameraSettings) serveCalendar(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(result)
 }
 
+func (s *cameraSettings) serveSpeakerCheck(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Confirmed bool `json:"confirmed"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF || !body.Confirmed {
+		http.Error(w, "speaker check requires confirmation", http.StatusBadRequest)
+		return
+	}
+	s.mu.RLock()
+	check, ok := s.calendar.(interface{ CheckSpeaker(context.Context) error })
+	revision := s.calendarRevision
+	s.mu.RUnlock()
+	if !ok {
+		http.Error(w, "waiting for a camera media session", http.StatusServiceUnavailable)
+		return
+	}
+	if err := check.CheckSpeaker(r.Context()); err != nil {
+		http.Error(w, "camera speaker start and stop were not both confirmed", http.StatusBadGateway)
+		return
+	}
+	s.mu.RLock()
+	current := revision == s.calendarRevision
+	s.mu.RUnlock()
+	if !current {
+		http.Error(w, "camera media session changed", http.StatusServiceUnavailable)
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]bool{"startAcknowledged": true, "stopAcknowledged": true})
+}
+
 func (s *cameraSettings) bind(device liveDevice) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

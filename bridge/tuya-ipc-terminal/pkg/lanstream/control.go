@@ -45,7 +45,7 @@ func controlHandler(initial int, updates chan int, settings *cameraSettings) htt
 			return
 		}
 		switch r.URL.Path {
-		case "/quality", "/settings", "/nudge", "/recordings", "/calibrate":
+		case "/quality", "/settings", "/nudge", "/recordings", "/calibrate", "/speaker-check":
 		default:
 			http.NotFound(w, r)
 			return
@@ -74,6 +74,10 @@ func controlHandler(initial int, updates chan int, settings *cameraSettings) htt
 		contentType, _, typeErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if typeErr != nil || contentType != "application/json" || r.Header.Get("X-Monai-Control") != "desktop" {
 			http.Error(w, "JSON required", 415)
+			return
+		}
+		if r.URL.Path == "/speaker-check" {
+			settings.serveSpeakerCheck(w, r)
 			return
 		}
 		if r.URL.Path != "/quality" {

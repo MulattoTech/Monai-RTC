@@ -19,17 +19,20 @@ type recordingCalendar struct {
 	ctx         context.Context
 	startupDone <-chan struct{}
 	write       func([]byte) (int, error)
+	disconnect  context.CancelCauseFunc
 	ready       chan struct{}
 	readyOnce   sync.Once
 
-	mu       sync.Mutex
-	key      []byte
-	sequence uint32
-	request  uint32
-	reply    chan nativeReply
-	delivery chan struct{}
-	acked    bool
-	blocked  bool
+	operation sync.Mutex
+	mu        sync.Mutex
+	command   uint16
+	key       []byte
+	sequence  uint32
+	request   uint32
+	reply     chan nativeReply
+	delivery  chan struct{}
+	acked     bool
+	blocked   bool
 }
 
 func (c *recordingCalendar) observeTransport(datagram []byte) {
@@ -61,16 +64,19 @@ func (c *recordingCalendar) observe(message []byte) {
 		return
 	}
 	reply, ok := parseNativeReply(message)
-	if !ok || reply.command != recordingMonthCommand {
+	if !ok {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.blocked && reply.requestID == c.request {
+	if reply.command != c.command || reply.requestID != c.request {
+		return
+	}
+	if c.blocked {
 		c.advance()
 		return
 	}
-	if c.reply != nil && reply.requestID == c.request {
+	if c.reply != nil {
 		c.acked = true
 		select {
 		case c.reply <- reply:
@@ -111,49 +117,67 @@ func (c *recordingCalendar) Clips(ctx context.Context, day time.Time) ([]Recordi
 }
 
 func (c *recordingCalendar) query(ctx context.Context, date time.Time, variant uint16, day uint32) (nativeReply, error) {
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	if !c.operation.TryLock() {
+		return nativeReply{}, errors.New("camera media control is busy")
+	}
+	defer c.operation.Unlock()
+	reply, _, err := c.exchange(ctx, recordingMonthCommand, variant, 8*time.Second, func() ([]byte, error) {
+		return buildRecordingQuery(c.sequence, c.request, date, variant, day, c.key)
+	})
+	return reply, err
+}
+
+// exchange runs one command under operation, sharing the same sequence space
+// across the recording and speaker commands. build runs with mu held.
+func (c *recordingCalendar) exchange(ctx context.Context, command, status uint16, timeout time.Duration, build func() ([]byte, error)) (nativeReply, bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	stop := context.AfterFunc(c.ctx, cancel)
 	defer stop()
 	select {
 	case <-c.startupDone:
 	case <-ctx.Done():
-		return nativeReply{}, ctx.Err()
+		return nativeReply{}, false, ctx.Err()
 	}
 	select {
 	case <-c.ready:
 	case <-ctx.Done():
-		return nativeReply{}, ctx.Err()
+		return nativeReply{}, false, ctx.Err()
 	}
 
 	c.mu.Lock()
 	if c.reply != nil || c.blocked || c.key == nil || ctx.Err() != nil {
 		c.mu.Unlock()
-		return nativeReply{}, errors.New("camera calendar control is unavailable")
+		return nativeReply{}, false, errors.New("camera media control is unavailable")
 	}
-	packet, err := buildRecordingQuery(c.sequence, c.request, date, variant, day, c.key)
+	packet, err := build()
 	if err != nil {
 		c.mu.Unlock()
-		return nativeReply{}, err
+		return nativeReply{}, false, err
 	}
 	results := make(chan nativeReply, 1)
 	delivered := make(chan struct{})
 	c.acked = false
+	c.command = command
 	c.reply = results
 	c.delivery = delivered
 	c.mu.Unlock()
 
-	reply, err := waitNativeReply(ctx, c.write, packet, results, 8*time.Second, variant, delivered)
+	attempted := false
+	reply, err := waitNativeReply(ctx, func(packet []byte) (int, error) {
+		attempted = true
+		return c.write(packet)
+	}, packet, results, timeout, status, delivered)
 	c.mu.Lock()
 	c.reply = nil
 	c.delivery = nil
 	if reply.requestID == c.request || c.acked {
 		c.advance()
-	} else {
+	} else if attempted {
 		// Without a command reply or a transport receipt, the receiver may
 		// still be waiting for this sequence. Keep live media running.
 		c.blocked = true
 	}
 	c.mu.Unlock()
-	return reply, err
+	return reply, attempted, err
 }
