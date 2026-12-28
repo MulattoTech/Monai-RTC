@@ -23,18 +23,20 @@ type liveDevice interface {
 }
 
 type cameraSettings struct {
-	mu       sync.RWMutex
-	seen     time.Time
-	values   map[string]any
-	fields   map[string]any
-	client   liveDevice
-	calendar lanmedia.RecordingCalendar
+	mu               sync.RWMutex
+	seen             time.Time
+	values           map[string]any
+	fields           map[string]any
+	client           liveDevice
+	calendar         lanmedia.RecordingCalendar
+	calendarRevision uint64
 }
 
 func (s *cameraSettings) bindCalendar(calendar lanmedia.RecordingCalendar) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calendar = calendar
+	s.calendarRevision++
 }
 
 func (s *cameraSettings) serveCalendar(w http.ResponseWriter, r *http.Request) {
@@ -49,7 +51,7 @@ func (s *cameraSettings) serveCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.RLock()
-	query := s.calendar
+	query, revision := s.calendar, s.calendarRevision
 	s.mu.RUnlock()
 	if query == nil {
 		http.Error(w, "waiting for camera calendar", http.StatusServiceUnavailable)
@@ -64,6 +66,13 @@ func (s *cameraSettings) serveCalendar(w http.ResponseWriter, r *http.Request) {
 		var days []int
 		days, err = query.Days(r.Context(), requested)
 		result = map[string]any{"month": date, "days": days}
+	}
+	s.mu.RLock()
+	current := s.calendarRevision == revision
+	s.mu.RUnlock()
+	if !current {
+		http.Error(w, "camera calendar session changed", http.StatusServiceUnavailable)
+		return
 	}
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {

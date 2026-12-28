@@ -245,6 +245,10 @@ class OriginTests(unittest.TestCase):
                     self.assertEqual(fetch(day_path), (200, b'{"day": "2026-02-01", "clips": [{"start": 1769904000, "end": 1769904030}]}'))
                     backend.read.return_value = b'{"day":"2026-02-01","clips":[{"start":1769904030,"end":1769904000}]}'
                     self.assertEqual(fetch(day_path)[0], 502)
+                    backend.status = 503
+                    backend.read.reset_mock()
+                    self.assertEqual(fetch(day_path)[0], 503)
+                    backend.read.assert_not_called()
                     backend.status = 504
                     self.assertEqual(fetch(day_path)[0], 504)
                     bridge.return_value.getresponse.side_effect = TimeoutError
