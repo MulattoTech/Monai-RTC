@@ -117,6 +117,22 @@ The viewer offers **Full resolution**, **Up to 1080p**, and **480p**. These sett
 
 If the web viewer or camera bridge stops, the preview tries to restart that service while the other services continue running. After three failed attempts the preview exits and reports the failure. Press Ctrl+C to stop the launcher during a retry.
 
+## Viewing from another device on the home network
+
+After the preview is running, start a second viewer in a separate PowerShell
+session in the same folder. Use the viewer PC's private IPv4 address and its
+home subnet.
+
+```powershell
+.\start_runtime.ps1 -Service LanViewer -LanAddress 192.168.1.25 -LanNetwork 192.168.1.0/24
+```
+
+Open the URL printed by the script on another device on that subnet. Port
+8767 provides live viewing without sign-in. Use the loopback viewer on the
+host PC for camera controls. If your home DNS resolves a name to the viewer
+PC, pass it as `-LanHostname`. Windows firewall policy must allow the LAN
+connection before other devices can connect. Stop the LAN viewer with Ctrl+C.
+
 ## Upgrade or remove the preview
 
 Verify and extract the newer ZIP to a fresh folder, then run its runtime setup. In that folder, import the previous release's profile under the same Windows account.
