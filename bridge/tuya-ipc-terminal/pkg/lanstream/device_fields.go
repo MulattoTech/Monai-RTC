@@ -36,7 +36,7 @@ var deviceFields = map[string]settingSpec{
 	"trackingTarget":   {"241", "", "tracking", true},
 	"detectionOverlay": {"245", "", "bool", true},
 	"crySensitivity":   {"250", "sen", "sensitivity", true},
-	"faceMode":         {"251", "mode", "binary", false},
+	"faceMode":         {"251", "mode", "binary", true},
 	"sleepSchedule":    {"249", "open", "bool", true},
 	"sleepStart":       {"249", "startTime", "clock", true},
 	"sleepEnd":         {"249", "endTime", "clock", true},
@@ -47,8 +47,8 @@ var deviceFields = map[string]settingSpec{
 	"sootheStart":      {"250", "startTime", "clock", true},
 	"sootheEnd":        {"250", "endTime", "clock", true},
 	"sootheWindow":     {"250", "", "window", true},
-	"covered":          {"251", "faceCover", "flag", false},
-	"missing":          {"251", "faceMiss", "flag", false},
+	"covered":          {"251", "faceCover", "faceFlag", true},
+	"missing":          {"251", "faceMiss", "faceFlag", true},
 }
 
 var clockValue = regexp.MustCompile("^([01][0-9]|2[0-3]):[0-5][0-9]$")
@@ -83,7 +83,7 @@ func (p devicePoints) nested(id string) devicePoints {
 
 func (spec settingSpec) valid(value any) bool {
 	switch spec.kind {
-	case "bool":
+	case "bool", "faceFlag":
 		_, ok := value.(bool)
 		return ok
 	case "volume", "card":
@@ -268,11 +268,13 @@ func (p devicePoints) valuesForTracking(v2 bool) map[string]any {
 			continue
 		}
 		var value any
-		if json.Unmarshal(data, &value) == nil && spec.valid(value) {
-			if n, ok := value.(float64); ok && spec.kind == "flag" {
+		if json.Unmarshal(data, &value) == nil {
+			if n, ok := value.(float64); ok && (n == 0 || n == 1) && (spec.kind == "flag" || spec.kind == "faceFlag") {
 				value = n == 1
 			}
-			values[name] = value
+			if spec.valid(value) {
+				values[name] = value
+			}
 		}
 	}
 	if mode, ok := p.trackingTarget(v2); ok {
@@ -319,6 +321,26 @@ func writableDeviceField(field string, values map[string]any) bool {
 		status := values["cardStatus"]
 		return status == float64(1) || status == float64(3)
 	}
+	switch field {
+	case "covered", "missing":
+		if values[field] == true {
+			return true
+		}
+		mode := values["faceMode"]
+		if mode != float64(1) && (mode != float64(0) || values["sleepDetection"] != true) {
+			return false
+		}
+		// Enabling the first face alert can disable tracking in the native app.
+		other := "missing"
+		if field == "missing" {
+			other = "covered"
+		}
+		return values[other] == true || (values[other] == false && values["trackingActive"] == false)
+	case "faceMode":
+		// After-sleep mode can enable the separate sleep detector in the app.
+		return values["faceMode"] == float64(0) || values["sleepDetection"] == true ||
+			(values["covered"] == false && values["missing"] == false)
+	}
 	return true
 }
 
@@ -360,6 +382,11 @@ func (p devicePoints) mutation(field string, expected, next any) (string, any, e
 		object["endTime"] = encodeClock(object["endTime"], window["end"].(string))
 	case "clock":
 		object[spec.member] = encodeClock(object[spec.member], next.(string))
+	case "faceFlag":
+		object[spec.member] = json.RawMessage("0")
+		if next == true {
+			object[spec.member] = json.RawMessage("1")
+		}
 	default:
 		encoded, err := json.Marshal(next)
 		if err != nil {

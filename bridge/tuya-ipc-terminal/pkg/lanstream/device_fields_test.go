@@ -213,10 +213,40 @@ func TestMonaiAIFieldsKeepCoupledSettingsReadOnly(t *testing.T) {
 		!strings.Contains(data.(string), `"detectionOpen":true`) {
 		t.Fatal("cry sensitivity edit changed a sibling setting or wrote the wrong type")
 	}
-	for _, name := range []string{"sleepDetection", "fenceEnabled", "trackingActive", "covered", "missing", "faceMode"} {
+	for _, name := range []string{"sleepDetection", "fenceEnabled", "trackingActive"} {
 		if deviceFields[name].writable {
 			t.Errorf("coupled setting %s advertised writable", name)
 		}
+	}
+}
+
+func TestFaceAlertEditsPreserveRelatedCameraSettings(t *testing.T) {
+	device := &fakeLiveDevice{raw: json.RawMessage(`{"dps":{"239":false,"241":1,"251":"{\"faceCover\":0,\"faceMiss\":0,\"mode\":1,\"other\":37}"}}`)}
+	state := &cameraSettings{}
+	state.bind(device)
+	const enableCover = `{"field":"covered","expected":false,"value":true}`
+	if code, _ := testSettingsCall(state, "/settings", enableCover, ""); code != 409 || device.writes != 0 {
+		t.Fatal("allowed the first face alert with tracking enabled")
+	}
+	device.raw = json.RawMessage(`{"dps":{"239":false,"241":0,"251":"{\"faceCover\":0,\"faceMiss\":0,\"mode\":1,\"other\":37}"}}`)
+	if code, reply := testSettingsCall(state, "/settings", enableCover, ""); code != 200 ||
+		device.writes != 1 || !strings.Contains(reply, `"covered":true`) {
+		t.Fatalf("face alert change did not receive a matching readback: %d", code)
+	}
+	points := parsePoints(device.raw)
+	if string(points["239"]) != "false" || string(points["241"]) != "0" ||
+		string(points.nested("251")["faceCover"]) != "1" || string(points.nested("251")["faceMiss"]) != "0" ||
+		string(points.nested("251")["other"]) != "37" {
+		t.Fatal("face alert changed another setting or used the wrong wire type")
+	}
+	const afterSleep = `{"field":"faceMode","expected":1,"value":0}`
+	if code, _ := testSettingsCall(state, "/settings", afterSleep, ""); code != 409 || device.writes != 1 {
+		t.Fatal("allowed a mode change that would require turning on sleep detection")
+	}
+	points["239"] = json.RawMessage("true")
+	id, _, err := points.mutation("faceMode", float64(1), float64(0))
+	if id != "251" || err != nil {
+		t.Fatal("blocked after-sleep mode with sleep detection already on")
 	}
 }
 

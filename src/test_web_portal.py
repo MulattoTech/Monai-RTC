@@ -173,9 +173,15 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(snapshot['fields']['crySensitivity']['choices']['1'], 'Medium')
         self.assertTrue(snapshot['fields']['crySensitivity']['numeric'])
         self.assertTrue(snapshot['fields']['detectionOverlay']['editable'])
-        for name in ('trackingActive', 'sleepDetection', 'covered', 'faceMode'):
+        for name in ('trackingActive', 'sleepDetection'):
             self.assertFalse(snapshot['fields'][name]['editable'])
             self.assertFalse(valid_setting_request({'field':name, 'expected':False, 'value':True}))
+        self.assertTrue(snapshot['fields']['covered']['editable'])
+        self.assertTrue(snapshot['fields']['faceMode']['editable'])
+        self.assertTrue(valid_setting_request({'field':'covered', 'expected':True, 'value':False}))
+        self.assertFalse(valid_setting_request({'field':'covered', 'expected':1, 'value':0}))
+        self.assertTrue(valid_setting_request({'field':'faceMode', 'expected':0, 'value':1}))
+        self.assertFalse(valid_setting_request({'field':'faceMode', 'expected':False, 'value':True}))
         self.assertTrue(valid_setting_request({'field':'crySensitivity', 'expected':1, 'value':2}))
         self.assertFalse(valid_setting_request({'field':'crySensitivity', 'expected':1, 'value':'2'}))
 

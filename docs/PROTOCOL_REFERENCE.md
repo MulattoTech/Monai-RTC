@@ -160,7 +160,7 @@ hollow/distorted audio compared with the official app.
 |Music stop/close|DP248 `{"action":2}` as string|Current APK closeBarPermanently; physical acceptance pending|
 |Cry detection/soothing|DP250 JSON string; detectionOpen,humOpen,sen,comfortOpen,startTime,endTime|The app sends the times together in seconds since midnight. Scheduling is separate from music playback.|
 |Sleep schedule|DP249 JSON string; open,startTime,endTime|The app uses seconds since midnight. The web editor preserves the existing on/off value and verifies both times after its write.|
-|Face covering/missing|DP251 JSON string; faceCover,faceMiss,mode|Target readback plus APK; enum meanings/defaults need further evidence|
+|Face covering/missing|DP251 JSON string; integer faceCover and faceMiss flags, mode 0 After sleep and 1 All day|Target readback and installed Android app. Standalone edits preserve other fields and require readback.|
 |Virtual fence sensitivity|DP236 integer 1–3|APK writes this field independently. Web read/write supported when reported by the bridge. Target change and reconnect readback pending.|
 |Virtual fence region|DP237 JSON-array string of 3–8 alternating x/y normalized pairs. The app rounds to four decimals and can write DP235, 236 and 241 in the same update.|Web read-only boundary preview. Target region, rotation alignment and coupled writes need live verification.|
 |Light|DP255 JSON appears in APK; absent from target status|Do not invent support/defaults|
@@ -172,8 +172,11 @@ is used even after movement cancellation. DP status8 may precede control13 ACK.
 
 The installed `FaceDetectionActivity` writes the DP251 flags as integers. In
 some changes it also sends DP239 for sleep detection or disables human follow
-through DP241 or the `hfOpen` member of DP250. A single-field face edit can
-miss those dependencies. The portal currently displays these camera values.
+through DP241 or the `hfOpen` member of DP250. The portal can make standalone
+edits when the camera already reports the required state. Enabling the first
+face alert requires tracking to be off, and active after-sleep alerts require
+sleep detection. Changing the mode while both face alerts are off does not
+require sleep detection. Coupled changes and notification parity are pending.
 
 The bridge accepts typed settings from unsolicited status reports on the
 active LAN session. Partial reports update the reported fields in the read

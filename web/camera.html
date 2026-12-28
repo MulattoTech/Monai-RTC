@@ -730,6 +730,20 @@ body.player-expanded{overflow:hidden}
               item.textContent = spec.type === 'boolean' ? (original ? 'On' : 'Off')
                 : (spec.choices?.[original] ?? String(original));
             }
+            const missingSleep = values.sleepDetection !== true;
+            const modeNeedsSleep = key === 'faceMode' && original === 1 && missingSleep &&
+              (values.covered !== false || values.missing !== false);
+            const firstFaceAlert = (key === 'covered' || key === 'missing') && original === false;
+            const alertNeedsSleep = firstFaceAlert && values.faceMode === 0 && missingSleep;
+            const alertNeedsTrackingOff = firstFaceAlert && values.trackingActive !== false &&
+              values[key === 'covered' ? 'missing' : 'covered'] !== true;
+            if (canEdit && (modeNeedsSleep || alertNeedsSleep || alertNeedsTrackingOff)) {
+              const note = document.createElement('p');
+              note.textContent = modeNeedsSleep || alertNeedsSleep
+                ? 'After-sleep alerts require sleep detection.'
+                : 'The first face alert requires camera tracking to be off.';
+              item.append(note);
+            }
           } else {
             const form = document.createElement('form');
             form.className = 'setting-form';

@@ -161,10 +161,14 @@ device. **Read camera** refreshes the values and available controls.
 
 Supported cameras report a device AI overlay switch and cry sensitivity. These
 settings use the camera's control connection and fresh readback. The browser's
-green and blue switches affect only that browser's display. Sleep detection,
-camera auto tracking, virtual fence enablement and face detection are shown
-when available. Their settings stay read-only here because Monai Baby updates
-several related fields together when changing those modes.
+green and blue switches affect only that browser's display. On compatible
+cameras, **Face covered**, **Face missing** and **Face detection mode** appear
+with **Save** when the camera reports the prerequisites for a standalone
+edit. The first face alert requires tracking to be off. Active **After sleep**
+alerts require sleep detection. **Camera tracking target** offers Off, Baby
+only and Everyone with baby priority when the camera supports those modes.
+Sleep detection and virtual fence enablement can be read here. Changes that
+depend on switching multiple features together still use the official app.
 
 If the camera reports a saved virtual fence, **Show saved boundary** previews
 it on the visible video. It can show a saved region while fence detection is

@@ -1102,6 +1102,7 @@ class WebViews(unittest.TestCase):
                     page.route('**/api/detections', lambda route: route.fulfill(
                         json={'online': False, 'ttl': 0, 'boxes': []}))
                     reported = {'watermark': False, 'fenceSensitivity': 2, 'trackingTarget': 2,
+                                'covered': True, 'missing': False, 'faceMode': 0,
                                 'sootheWindow': {'start': '19:00', 'end': '07:00'}}
                     writes, reject, lost_reply, reads = [], False, None, 0
 
@@ -1147,6 +1148,11 @@ class WebViews(unittest.TestCase):
                                 'trackingTarget': {'label': 'Camera tracking target', 'type': 'choice',
                                                    'choices': {'0': 'Off', '1': 'Baby only', '2': 'Everyone, baby first'},
                                                    'editable': True, 'numeric': True},
+                                'covered': {'label': 'Face covered', 'type': 'boolean', 'editable': True},
+                                'missing': {'label': 'Face missing', 'type': 'boolean', 'editable': False},
+                                'faceMode': {'label': 'Face detection mode', 'type': 'choice',
+                                             'choices': {'0': 'After sleep', '1': 'All day'},
+                                             'editable': True, 'numeric': True},
                                 'sootheWindow': {'label': 'Soothing hours', 'type': 'window', 'editable': True},
                             },
                         })
@@ -1200,6 +1206,24 @@ class WebViews(unittest.TestCase):
 
                     page.locator('[data-panel="ai"]').click()
                     page.get_by_text('Camera AI settings', exact=True).click()
+                    self.assertEqual(page.get_by_role('checkbox', name='Face missing').count(), 0)
+                    self.assertIn('After-sleep alerts require sleep detection.',
+                                  page.locator('#setting-missing + dd').inner_text())
+                    before = len(writes)
+                    coverage = page.get_by_role('checkbox', name='Face covered')
+                    coverage.uncheck()
+                    page.locator('#setting-covered + dd').get_by_role('button', name='Save').click()
+                    page.locator('#ai-reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
+                    self.assertFalse(coverage.is_checked())
+                    mode = page.get_by_role('combobox', name='Face detection mode')
+                    mode.select_option('1')
+                    page.locator('#setting-faceMode + dd').get_by_role('button', name='Save').click()
+                    page.locator('#ai-reported-at').get_by_text('Saved and confirmed by the camera.').wait_for()
+                    self.assertEqual(mode.input_value(), '1')
+                    self.assertEqual(writes[before:], [
+                        {'field': 'covered', 'expected': True, 'value': False},
+                        {'field': 'faceMode', 'expected': 0, 'value': 1},
+                    ])
                     target = page.get_by_role('combobox', name='Camera tracking target')
                     self.assertEqual(target.input_value(), '2')
                     self.assertTrue(target.locator('option[value="1"]').is_disabled())
