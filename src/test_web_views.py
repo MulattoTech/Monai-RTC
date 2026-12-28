@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import threading
 import unittest
+from unittest.mock import patch
 from web_portal import Portal, ThreadingHTTPServer, find_media_tool
 
 try:
@@ -174,17 +175,19 @@ class WebViews(unittest.TestCase):
                 server.shutdown()
 
     def test_1080p_is_a_viewer_preference_and_requires_the_relay(self):
-        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw:
+        available, ready = True, True
+        with ThreadingHTTPServer(('127.0.0.1', 0), Portal) as server, sync_playwright() as pw, \
+                patch('web_portal.camera_ready', side_effect=lambda: ready):
             server.metadata = SimpleNamespace(read=lambda: {'online': False, 'ttl': 0, 'boxes': []})
-            threading.Thread(target=server.serve_forever, daemon=True).start()
-            available = True
             server.check_1080p = lambda: available
+            threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 with pw.chromium.launch(channel='chrome', args=['--mute-audio']) as browser:
                     page = browser.new_page()
                     controls = []
                     reader = READER.replace('this.canvas =', 'window.relayURL = options.url; this.canvas =')
-                    serve_ready_camera(page, reader)
+                    page.route('**/reader.js', lambda route: route.fulfill(body=reader, content_type='text/javascript'))
+
                     def capture_control(route):
                         controls.append(route.request.method)
                         route.fulfill(status=204)
@@ -195,15 +198,25 @@ class WebViews(unittest.TestCase):
                     quality.select_option('MonaiBabyCamera1080')
                     page.wait_for_function("window.relayURL?.endsWith('/MonaiBabyCamera1080/whep')")
                     available = False
-                    page.reload()
-                    page.wait_for_function("window.relayURL?.endsWith('/MonaiBabyCameraBrowser/whep')")
-                    self.assertEqual(quality.input_value(), 'MonaiBabyCameraBrowser')
+                    page.evaluate('reloadStream()')
+                    page.wait_for_function("window.relayURL?.endsWith('/MonaiBabyCamera480/whep')", timeout=4000)
+                    self.assertEqual(quality.input_value(), 'MonaiBabyCamera480')
                     self.assertEqual(quality.locator('option[value="MonaiBabyCamera1080"]').count(), 0)
                     self.assertEqual(page.evaluate("localStorage.getItem('monai-view-quality')"), 'MonaiBabyCamera1080')
-                    available = True
+                    self.assertTrue(page.get_by_text('1080p is unavailable. Using 480p.', exact=True).is_visible())
+
+                    # Startup during an ingest outage also needs to discover the
+                    # restored relay without replacing the document.
+                    ready = False
                     page.reload()
+                    page.get_by_text('The bridge is waiting for the camera.', exact=False).wait_for()
+                    page.evaluate("window.samePage = true")
+                    ready = available = True
+                    page.evaluate("window.dispatchEvent(new Event('online'))")
                     page.wait_for_function("window.relayURL?.endsWith('/MonaiBabyCamera1080/whep')")
+                    self.assertTrue(page.evaluate('window.samePage'))
                     self.assertEqual(quality.input_value(), 'MonaiBabyCamera1080')
+                    self.assertTrue(page.get_by_text('1080p is unavailable. Using 480p.', exact=True).is_hidden())
                     self.assertEqual(controls, [])
             finally:
                 server.shutdown()

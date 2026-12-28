@@ -216,6 +216,7 @@ body.player-expanded{overflow:hidden}
           <option value="MonaiBabyCameraBrowser">Full resolution</option>
           <option value="MonaiBabyCamera480">480p</option>
         </select></label>
+        <p id="quality-note" class="notice" role="status"></p>
         <label class="line">Connection<select hidden id="transport" aria-label="Video delivery">
           <option value="rtc">Low latency (WebRTC)</option>
           <option value="http">Buffered HTTP</option>
@@ -1542,13 +1543,22 @@ body.player-expanded{overflow:hidden}
       retryDelay = Math.min(20000, retryDelay * 2);
     }
 
-    if (document.documentElement.hasAttribute('data-1080p')) {
-      quality.add(new Option('Up to 1080p', 'MonaiBabyCamera1080'), quality.options[1]);
+    const cappedQuality = 'MonaiBabyCamera1080';
+    const qualityNote = document.querySelector('#quality-note');
+    let preferredQuality = readPlaybackPreference('monai-view-quality');
+    function syncPlaybackQuality(available) {
+      const cappedOption = quality.querySelector('option[value="' + cappedQuality + '"]');
+      if (available && !cappedOption) quality.add(new Option('Up to 1080p', cappedQuality), quality.options[1]);
+      else if (!available && cappedOption) cappedOption.remove();
+
+      const needsFallback = preferredQuality === cappedQuality && !available;
+      if (needsFallback) quality.value = 'MonaiBabyCamera480';
+      else if (Array.from(quality.options).some(option => option.value === preferredQuality)) {
+        quality.value = preferredQuality;
+      }
+      qualityNote.textContent = needsFallback ? '1080p is unavailable. Using 480p.' : '';
     }
-    const savedQuality = readPlaybackPreference('monai-view-quality');
-    if (Array.from(quality.options).some(option => option.value === savedQuality)) {
-      quality.value = savedQuality;
-    }
+    syncPlaybackQuality(document.documentElement.hasAttribute('data-1080p'));
 
     function setStatus(text, detail = '') {
       document.querySelector('#status, #status-badge').toggleAttribute('data-live', text === 'LIVE');
@@ -1811,16 +1821,23 @@ body.player-expanded{overflow:hidden}
       else if (transport.value === 'rtc') checkRtcPlayoutDelay();
     }, 1500);
 
-    async function cameraReady() {
+    async function cameraReady(onPlaybackCapabilities) {
       try {
+        const headers = {};
+        if (accessView) headers['X-Requested-With'] = 'XMLHttpRequest';
+        if (onPlaybackCapabilities) headers['X-Monai-Playback-Capabilities'] = '1';
         const reply = await fetch('/api/stream-state', {
-          cache: 'no-store', signal: AbortSignal.timeout(2200),
-          ...(accessView ? {redirect:'manual', headers:{'X-Requested-With':'XMLHttpRequest'}} : {})
+          cache: 'no-store', signal: AbortSignal.timeout(2200), headers,
+          ...(accessView ? {redirect:'manual'} : {})
         });
         if (accessView && (reply.type === 'opaqueredirect' || reply.status === 401 || reply.status === 403)) {
           return 'sign-in';
         }
-        if (reply.ok) return (await reply.json()).ready;
+        if (reply.ok) {
+          const state = await reply.json();
+          if (typeof state.playback1080p === 'boolean') onPlaybackCapabilities?.(state.playback1080p);
+          return state.ready;
+        }
       } catch {}
       return null;
     }
@@ -1891,7 +1908,9 @@ body.player-expanded{overflow:hidden}
       }
       const buffered = transport.value === 'http';
       if (sameOrigin) {
-        const ready = await cameraReady();
+        const ready = await cameraReady(available => {
+          if (current === generation && !leaving) syncPlaybackQuality(available);
+        });
         if (current !== generation || leaving) return;
         if (ready === 'sign-in') {
           reconnectButton.hidden = true;
@@ -2001,7 +2020,8 @@ body.player-expanded{overflow:hidden}
     }
 
     quality.addEventListener('change', () => {
-      savePlaybackPreference('monai-view-quality', quality.value);
+      preferredQuality = quality.value;
+      savePlaybackPreference('monai-view-quality', preferredQuality);
       reloadStream();
     });
 

@@ -96,18 +96,20 @@ def camera_ready():
 
 
 def has_1080p_relay():
-    """Advertise the preset only after MediaMTX has its path configured."""
+    """Return whether MediaMTX has the path, or None when it cannot be checked."""
     conn = http.client.HTTPConnection('127.0.0.1', 9997, timeout=1)
     try:
         conn.request('GET', '/v3/config/paths/get/MonaiBabyCamera1080')
         response = conn.getresponse()
-        if response.status != 200:
+        if response.status == 404:
             return False
+        if response.status != 200:
+            return None
         raw = response.read(8193)
         config = json.loads(raw) if len(raw) <= 8192 else None
-        return isinstance(config, dict) and config.get('name') == 'MonaiBabyCamera1080'
+        return True if isinstance(config, dict) and config.get('name') == 'MonaiBabyCamera1080' else None
     except (OSError, http.client.HTTPException, ValueError):
-        return False
+        return None
     finally:
         conn.close()
 
@@ -794,7 +796,16 @@ class Portal(BaseHTTPRequestHandler):
             body = json.dumps({'frames': selected, 'latest': latest}, separators=(',', ':')).encode()
             mime = 'application/json'
         elif path == '/api/stream-state':
-            body = json.dumps({'ready': camera_ready()}).encode()
+            ready = camera_ready()
+            state = {'ready': ready}
+            check_1080p = getattr(self.server, 'check_1080p', None)
+            if ready and check_1080p and self.headers.get_all('X-Monai-Playback-Capabilities') == ['1']:
+                available = check_1080p()
+                if type(available) is bool:
+                    state['playback1080p'] = available
+            if self.expires and self.expires <= time.time():
+                return self.deny()
+            body = json.dumps(state).encode()
             mime = 'application/json'
         elif path == '/api/quality':
             if not self.control_origin():

@@ -69,6 +69,9 @@ and restart the LAN viewer. Choose **Low latency (WebRTC)** under **View →
 Connection**. This requires the browser to reach the media transport on the
 LAN. **Buffered HTTP** remains the initial selection and matches boxes to
 the displayed frame. WebRTC boxes use a separate metadata reader.
+When a saved 1080p preference is temporarily unavailable, the viewer uses
+480p. It checks for the 1080p relay on reconnect and restores the preference
+when it returns.
 On browsers with compatible Media Source or Managed Media Source support,
 the buffered player can catch up while keeping frame timestamps. On Safari
 devices that require Managed Media Source, this mode disables AirPlay while
